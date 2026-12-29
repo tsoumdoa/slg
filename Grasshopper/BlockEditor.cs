@@ -1,6 +1,8 @@
+using System.Text.RegularExpressions;
+
 namespace Slg;
 
-internal sealed class BlockEditor : Form
+internal sealed partial class BlockEditor : Form
 {
     private readonly RichTextBox code;
     private readonly Label status;
@@ -8,13 +10,19 @@ internal sealed class BlockEditor : Form
     private readonly Label header;
     private readonly ListBox choices = new() { Visible = false, IntegralHeight = false, TabStop = false };
     private readonly string[] names;
+    private readonly IReadOnlyDictionary<string, string>? types;
+    private string portSummary = "", hint = "", error = "";
+    private int diagnosticOffset = -1;
+    private bool replacing;
     public Action<bool>? Finish { get; set; }
     public void FocusCode() => code.Focus();
     public string Source => code.Text;
 
-    public BlockEditor(string source, Func<string, PortPlan> plan, string[] names)
+    public BlockEditor(string source, Func<string, PortPlan> plan, string[] names,
+        IReadOnlyDictionary<string, string>? types = null)
     {
         this.names = names;
+        this.types = types;
         this.plan = plan;
         Text = "SLG  /  Edit block";
         StartPosition = FormStartPosition.CenterParent;
@@ -43,7 +51,7 @@ internal sealed class BlockEditor : Form
         status = new Label
         {
             Dock = DockStyle.Bottom, Height = 45, TextAlign = ContentAlignment.MiddleLeft,
-            Text = "The final expression becomes R. Press Ctrl+Enter to apply."
+            AutoEllipsis = true
         };
 
         var buttons = new FlowLayoutPanel
@@ -66,142 +74,176 @@ internal sealed class BlockEditor : Form
         buttons.Controls.AddRange([apply, cancel, format]);
         Controls.AddRange([code, header, status, buttons]);
         CancelButton = cancel;
-        choices.BackColor = BackColor;
-        choices.ForeColor = ForeColor;
-        choices.Font = new Font("Consolas", 10);
-        choices.DrawMode = DrawMode.OwnerDrawFixed;
-        choices.ItemHeight = choices.Font.Height + 6;
-        choices.DrawItem += (_, e) =>
+        status.Click += (_, _) => JumpToDiagnostic();
+        SetupChoices();
+        // Input keys can be consumed by RichEdit before the form handles a command.
+        code.KeyDown += (_, e) =>
         {
-            if (e.Index < 0) return;
-            bool selected = e.State.HasFlag(DrawItemState.Selected);
-            using var fill = new SolidBrush(selected ? Color.FromArgb(184, 208, 148) : BackColor);
-            e.Graphics.FillRectangle(fill, e.Bounds);
-            TextRenderer.DrawText(e.Graphics, choices.Items[e.Index]?.ToString(), choices.Font, e.Bounds,
-                selected ? code.BackColor : ForeColor, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            if (HandleCommand(e.KeyData)) e.SuppressKeyPress = true;
         };
-        choices.Click += (_, _) => AcceptChoice();
-        Controls.Add(choices);
-        choices.BringToFront();
-        code.TextChanged += (_, _) => { ValidateCode(); Suggest(false); };
+        code.TextChanged += (_, _) =>
+        {
+            if (replacing) return;
+            choices.Hide();
+            ValidateCode();
+        };
         code.SelectionChanged += (_, _) =>
         {
+            if (replacing) return;
             choices.Hide();
-            if (status.ForeColor == ForeColor)
-                status.Text = Editing.Signature(Prefix) ?? hint;
+            ShowHint();
         };
         code.KeyUp += (_, e) =>
         {
-            if (!e.Control && (e.KeyCode is >= Keys.A and <= Keys.Z or Keys.OemPeriod or Keys.Back))
+            if (e.Control || e.Alt || e.KeyCode is Keys.Escape or Keys.Tab) return;
+            if (e.KeyCode is >= Keys.A and <= Keys.Z or Keys.OemPeriod or Keys.Decimal or Keys.Back or Keys.OemMinus
+                or Keys.Space or Keys.OemBackslash or Keys.OemPipe)
                 Suggest(false);
         };
+        code.VScroll += (_, _) => HideChoices();
+        code.HScroll += (_, _) => HideChoices();
+        Resize += (_, _) => HideChoices();
         ValidateCode();
         ActiveControl = code;
     }
 
-    private string hint = "";
     private string Prefix => Source[..Math.Min(code.SelectionStart, Source.Length)];
-    private static string Word(string prefix) => System.Text.RegularExpressions.Regex.Match(prefix, @"\w*$").Value;
 
-    private void Suggest(bool force)
-    {
-        string prefix = Prefix;
-        choices.Hide();
-        if (prefix.Split('\n')[^1].Contains("//") || code.SelectionLength != 0) return;
-        if (!force && !prefix.EndsWith('.') && Word(prefix).Length < 2) return;
-        var matches = Editing.Complete(prefix, names);
-        if (matches.Length == 0) return;
-        choices.Items.Clear();
-        choices.Items.AddRange(matches);
-        choices.SelectedIndex = 0;
-        Point pos = code.GetPositionFromCharIndex(code.SelectionStart);
-        int width = Math.Min(code.Width, Math.Clamp(matches.Max(m => m.Length) * 9 + 26, 165, 450));
-        int height = Math.Min(choices.ItemHeight * Math.Min(matches.Length, 5) + 5, Math.Max(25, code.Height / 2));
-        choices.SetBounds(code.Left + Math.Clamp(pos.X, 0, code.Width - width),
-            code.Top + (pos.Y + code.Font.Height + height <= code.Height ? pos.Y + code.Font.Height : Math.Max(0, pos.Y - height)),
-            width, height);
-        choices.Show();
-        if (prefix.EndsWith('.'))
-        {
-            header.Text = "Members   ·   ↑ ↓ select   ·   Tab accepts";
-            status.ForeColor = ForeColor;
-            status.Text = "Select a property or continue typing. Esc closes the menu.";
-        }
-    }
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) =>
+        HandleCommand(keyData) || base.ProcessCmdKey(ref msg, keyData);
 
-    private void AcceptChoice()
-    {
-        if (choices.SelectedItem is not string item) return;
-        string word = Word(Prefix);
-        bool call = item.Contains('(') && !Source[code.SelectionStart..].StartsWith('(');
-        string name = item.Split('(', ' ')[0];
-        code.Select(code.SelectionStart - word.Length, word.Length);
-        code.SelectedText = name + (call ? "()" : "");
-        if (call) code.SelectionStart--;
-        choices.Hide();
-        code.Focus();
-    }
-
-    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    private bool HandleCommand(Keys keyData)
     {
         if (keyData == (Keys.Control | Keys.Space)) Suggest(true);
         else if (keyData == (Keys.Control | Keys.Enter)) ApplyCode();
         else if (keyData == (Keys.Control | Keys.Shift | Keys.F)) FormatCode();
-        else if (choices.Visible && keyData is Keys.Up or Keys.Down)
-            choices.SelectedIndex = Math.Clamp(choices.SelectedIndex + (keyData == Keys.Up ? -1 : 1), 0, choices.Items.Count - 1);
+        else if (keyData == Keys.F8) JumpToDiagnostic();
+        else if (choices.Visible && keyData is Keys.Up or Keys.Down or Keys.PageUp or Keys.PageDown)
+        {
+            int step = keyData is Keys.PageUp or Keys.PageDown ? Math.Max(1, choices.Height / choices.ItemHeight) : 1;
+            if (keyData is Keys.Up or Keys.PageUp) step = -step;
+            choices.SelectedIndex = Math.Clamp(choices.SelectedIndex + step, 0, choices.Items.Count - 1);
+        }
         else if (choices.Visible && keyData == Keys.Tab) AcceptChoice();
-        else if (choices.Visible && keyData == Keys.Escape) choices.Hide();
+        else if (choices.Visible && keyData == Keys.Escape) HideChoices();
         else if (keyData == Keys.Escape && Finish != null) Finish(false);
-        else return base.ProcessCmdKey(ref msg, keyData);
+        else return false;
         return true;
     }
 
-    private void FormatCode()
+    // The formatter changes whitespace. Keep both ends anchored to the same tokens.
+    private static int Remap(string before, string after, int index)
     {
-        if (!ValidateCode()) return;
-        string formatted = Editing.Format(Source);
-        if (formatted != Source)
+        int old = 0, next = 0;
+        while (old < index && old < before.Length)
         {
-            int cursor = code.SelectionStart;
-            code.SelectAll();
-            code.SelectedText = formatted;
-            code.SelectionStart = Math.Min(cursor, formatted.Length);
+            if (char.IsWhiteSpace(before[old++])) continue;
+            while (next < after.Length && char.IsWhiteSpace(after[next])) next++;
+            if (next < after.Length) next++;
         }
+        if (index < before.Length && !char.IsWhiteSpace(before[index]))
+            while (next < after.Length && char.IsWhiteSpace(after[next])) next++;
+        return next;
+    }
+
+    private void FormatCode() => TryFormat();
+
+    private bool TryFormat()
+    {
         choices.Hide();
-        code.Focus();
+        if (!ValidateCode()) { JumpToDiagnostic(); return false; }
+        try
+        {
+            string before = Source, after = Editing.Format(before);
+            if (before != after)
+            {
+                int start = Remap(before, after, code.SelectionStart);
+                int end = Remap(before, after, code.SelectionStart + code.SelectionLength);
+                Replace(0, before.Length, after, start, end - start);
+            }
+            code.Focus();
+            return ValidateCode();
+        }
+        catch (Exception ex) { ReportError(ex.Message); return false; }
+    }
+
+    private void Replace(int index, int count, string text, int start, int length = 0)
+    {
+        replacing = true;
+        try
+        {
+            // SelectedText creates one undoable replacement, unlike assigning Text.
+            code.Select(index, count);
+            code.SelectedText = text;
+            code.Select(start, length);
+            code.ScrollToCaret();
+        }
+        finally { replacing = false; }
     }
 
     private void ApplyCode()
     {
+        if (!TryFormat()) return;
         try
         {
-            if (!ValidateCode()) { code.Focus(); return; }
-            FormatCode();
             if (Finish != null) Finish(true);
             else DialogResult = DialogResult.OK;
         }
-        catch (Exception ex) { status.ForeColor = Color.Salmon; status.Text = ex.Message; }
+        catch (Exception ex) { ReportError(ex.Message); }
     }
+
+    internal void ReportError(string message)
+    {
+        diagnosticOffset = -1;
+        var location = Regex.Match(message, @"(?<!lib: )\bLine (\d+), column (\d+)");
+        if (location.Success && int.TryParse(location.Groups[1].Value, out int line)
+            && int.TryParse(location.Groups[2].Value, out int column) && line > 0)
+        {
+            int first = code.GetFirstCharIndexFromLine(line - 1);
+            if (first >= 0) diagnosticOffset = Math.Clamp(first + column - 1, 0, code.TextLength);
+        }
+        error = message;
+        ShowHint();
+    }
+
+    private void JumpToDiagnostic()
+    {
+        choices.Hide();
+        code.Focus();
+        if (diagnosticOffset < 0) return;
+        code.Select(diagnosticOffset, diagnosticOffset < code.TextLength ? 1 : 0);
+        code.ScrollToCaret();
+    }
+
+    private void ShowHint()
+    {
+        var signature = Editing.Signature(Prefix, types);
+        bool invalid = error.Length != 0;
+        header.Text = invalid ? signature ?? (diagnosticOffset >= 0 ? "Click the error or press F8 to jump to it." : "Edit SLG") : portSummary;
+        status.Cursor = diagnosticOffset >= 0 ? Cursors.Hand : Cursors.Default;
+        status.ForeColor = invalid ? Color.FromArgb(255, 150, 119) : ForeColor;
+        status.Text = invalid ? error : signature ?? hint;
+    }
+
+    private static string Describe(string name, IReadOnlyDictionary<string, string>? hints) =>
+        hints != null && hints.TryGetValue(name, out string? type) ? $"{name}: {type}" : name;
 
     private bool ValidateCode()
     {
         try
         {
             var ports = plan(Source);
-            header.Text = $"In     {string.Join(", ", ports.Inputs.Append("lib"))}\nOut  {string.Join(", ", ports.Outputs)}";
+            var outputs = Editing.InferOutputs(Source, types);
+            string inputs = string.Join(", ", ports.Inputs.Select(n => Describe(n, types)).Append("lib"));
+            portSummary = $"In     {inputs}\nOut  {string.Join(", ", ports.Outputs.Select(n => Describe(n, outputs)))}";
             var kept = ports.KeptInputs.Select(n => $"in {n}").Concat(ports.KeptOutputs.Select(n => $"out {n}"));
-            status.ForeColor = ForeColor;
             hint = kept.Any() ? $"Keeping unused sockets: {string.Join(", ", kept)}"
                 : "Ctrl+Enter applies   ·   Ctrl+Space suggests   ·   Tab accepts   ·   Esc cancels";
-            status.Text = Editing.Signature(Prefix) ?? hint;
+            error = "";
+            diagnosticOffset = -1;
+            ShowHint();
             return true;
         }
-        catch (Exception ex)
-        {
-            status.ForeColor = Color.FromArgb(255, 150, 119);
-            status.Text = ex.Message;
-            header.Text = Editing.Signature(Prefix) ?? "Edit SLG";
-            return false;
-        }
+        catch (Exception ex) { ReportError(ex.Message); return false; }
     }
 }

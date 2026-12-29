@@ -1,0 +1,12 @@
+// Footings
+pads = point([0, 3m, 6m, 9m], 0)
+  |> rec(600mm, 600mm)
+// --- pads
+// Tapered skyline
+base = pads.center
+posts = line(base, base + z * [3m, 4m, 5m])
+// --- posts
+// Shade discs
+roofs = posts.end
+  |> circle(1.3m)
+out { discs: roofs, heights: posts.length }

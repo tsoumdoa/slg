@@ -1,0 +1,96 @@
+# Run in a fresh PowerShell 7 session after a Release build. This is a component
+# integration test with a data-access double, not a Rhino document or scheduler.
+param([string]$Rhino = "C:/Program Files/Rhino 8")
+$ErrorActionPreference = "Stop"
+$gh = "$Rhino/Plug-ins/Grasshopper"
+$bin = "$PSScriptRoot/../Grasshopper/bin/Release/net8.0"
+$refs = "$Rhino/System/RhinoCommon.dll", "$gh/GH_IO.dll", "$gh/Grasshopper.dll"
+foreach ($file in $refs + @("$Rhino/System/Eto.dll", "$bin/Slg.Core.dll", "$bin/Slg.Grasshopper.gha")) {
+    [void][Reflection.Assembly]::LoadFrom($file)
+}
+Add-Type -Path "$PSScriptRoot/SolverAccess.cs" -ReferencedAssemblies ($refs + (Get-ChildItem "$PSHOME/ref/*.dll").FullName)
+
+function New-SolverBlock([string]$source) {
+    $block = [Slg.BlockComponent]::new()
+    $block.CreateAttributes()
+    [void]$block.GetType().GetMethod('ApplySource',36).Invoke($block,@($source))
+    return $block
+}
+function Invoke-Solver($block, [string]$module = "", [string]$expectedError = "") {
+    $block.ClearRuntimeMessages()
+    $access = [SolverAccess]::new($block, $module)
+    [void]$block.GetType().GetMethod('SolveAtScale',36).Invoke($block,@($access,1000.0))
+    $errors = $block.RuntimeMessages([Grasshopper.Kernel.GH_RuntimeMessageLevel]::Error) -join " "
+    if ($expectedError) {
+        if (!$errors.Contains($expectedError)) { throw "Expected '$expectedError', got '$errors'" }
+        if ($access.Published.Count) { throw "Failed solve published partial results" }
+    } elseif ($errors) { throw $errors }
+    return $access.Published
+}
+
+$first = New-SolverBlock 'out { frames: rec([1m,2m], 3m), count: 2 }'
+$second = New-SolverBlock 'out { centers: frames.center, areas: frames.area }'
+Invoke-Solver $second -expectedError 'Missing input: frames' | Out-Null
+$second.Params.Input[0].AddSource($first.Params.Output[0])
+$upstream = Invoke-Solver $first
+if ($upstream[1].Branches[0][0].Value -ne 2) { throw 'Scalar output mismatch' }
+$results = Invoke-Solver $second
+if ($results[0].Branches[0][1].Value.X -ne 1000 -or $results[1].Branches[0][0].Value -ne 3000000) {
+    throw 'Connected rectangle member or model unit mismatch'
+}
+
+# A source edit must not reroute the downstream input when its output index changes.
+[void]$first.GetType().GetMethod('ApplySource',36).Invoke($first,@('out { count: 1, frames: rec(4m, 2m) }'))
+Invoke-Solver $first | Out-Null
+$results = Invoke-Solver $second
+if ($results[1].Branches[0][0].Value -ne 8000000) { throw 'Reordered wire supplied the wrong result' }
+
+$moduleBlock = New-SolverBlock 'scale(5)'
+foreach ($factor in 2,3) {
+    $results = Invoke-Solver $moduleBlock "scale = n -> n * $factor"
+    if ($results[0].Branches[0][0].Value -ne 5 * $factor) { throw 'Module cache was stale' }
+}
+Invoke-Solver (New-SolverBlock 'out { good: 1, bad: n -> n }') -expectedError "Output 'bad'" | Out-Null
+
+$paths = New-SolverBlock 'out { values: a + b, sizes: len(a) }'
+$a = [SolverAccess]::Rows(4, [double[]]@(1,2,3))
+$b = [SolverAccess]::Rows(4, [double[]]@(10,20))
+[void]$paths.Params.Input[0].AddVolatileDataTree($a)
+[void]$paths.Params.Input[1].AddVolatileDataTree($b)
+$results = Invoke-Solver $paths
+if (($results[0].Paths -join ',') -cne '{2;4},{9;1}' -or $results[0].Branches[1].Count -ne 0 -or
+    ($results[0].Branches[0].Value -join ',') -ne '11,22,23' -or $results[1].Branches[1][0].Value -ne 0) {
+    throw 'Sparse tree, empty branch or repeat-last mismatch'
+}
+$paths.Params.Input[1].ClearData()
+[void]$paths.Params.Input[1].AddVolatileDataTree([SolverAccess]::Rows(5, [double[]]@(1)))
+Invoke-Solver $paths -expectedError '2;4' | Out-Null
+Write-Output 'Solver passed connected geometry, units, missing inputs, modules, atomic outputs and sparse trees'
+
+# The language service must be usable before solving, through named upstream
+# ports and multiple intervening blocks. Opening the editor must not solve them.
+function Read-SlgTypes($block) {
+    return $block.GetType().GetMethod('EditorTypes',36).Invoke($block,@())
+}
+$upstream = New-SolverBlock 'out { a: rec(4, 2), b: circle(2) }'
+$middle = New-SolverBlock 'profile |> move(z)'
+$middle.Params.Input[0].AddSource($upstream.Params.Output[0])
+$downstream = New-SolverBlock 'shape.center'
+$downstream.Params.Input[0].AddSource($middle.Params.Output[0])
+$hints = Read-SlgTypes $downstream
+if ($hints['shape'] -ne 'Rectangle' -or $upstream.Params.Output[0].VolatileDataCount) { throw 'Unsolved hints' }
+$choices = [Slg.Editing]::Complete('shape.', $null, $hints)
+if (!($choices -match '^corners') -or ($choices -match '^radius')) { throw 'Wrong rectangle suggestions' }
+$middle.Params.Input[0].RemoveSource($upstream.Params.Output[0])
+$middle.Params.Input[0].AddSource($upstream.Params.Output[1])
+if ((Read-SlgTypes $downstream)['shape'] -ne 'Circle') { throw 'Stale hints after rewiring' }
+$middle.Params.Input[0].AddSource($upstream.Params.Output[0])
+if ((Read-SlgTypes $downstream).ContainsKey('shape')) { throw 'Assumed a homogeneous wire type' }
+if ((Read-SlgTypes $paths)['a'] -ne 'Tree<Number>') { throw 'Lost tree type' }
+$typed = New-SolverBlock 'pts.x'
+$typed.Params.Input[0].AddSource([Grasshopper.Kernel.Parameters.Param_Point]::new())
+if ((Read-SlgTypes $typed)['pts'] -ne 'Point') { throw 'Missing typed GH parameter' }
+$stored = New-SolverBlock 'scale'
+$stored.Params.Input[0].SetPersistentData([Grasshopper.Kernel.Types.GH_Number]::new(3))
+if ((Read-SlgTypes $stored)['scale'] -ne 'Number') { throw 'Missing stored type' }
+Write-Output 'Wire inference passed unsolved chains, rewiring, mixed types, sparse trees and stored values'

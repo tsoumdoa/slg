@@ -24,7 +24,19 @@ pts = point([0, 1, 2, 3] * spacing, 0, elevation)
 out { points: pts, count: len(pts) }
 ```
 
-## Editing blocks in v0.3
+## Wired examples
+
+The local Windows package includes three wired Grasshopper definitions and the single-block [Lifted frame](examples/frame.slg). Open one with SLG installed and zoom to the geometry in Rhino. Each linked script also runs as a single block.
+
+| Example | What to check |
+| --- | --- |
+| [Canopies](examples/canopies.slg) | Four rectangular pads feed three height values. The last height repeats, giving 3, 4, 5 and 5 meters. |
+| [Terraces](examples/terraces.slg) | The middle tree branch stays empty. The schedule reports 3, 0 and 2 beds. |
+| [Braces](examples/braces.slg) | Trimming 10% off both ends leaves four 4-meter braces with 16 meters total length. |
+
+In Canopies, edit the middle block and type `pads.` to see rectangle members. Try `pads.center.` to switch to point members. Press Esc to dismiss suggestions and Esc again to cancel.
+
+## Editing blocks in v0.4
 
 Start a script with a `//` comment to title the panel. Drag the lower-right corner to resize. Right-click **Fit panel to code** to restore automatic sizing. The header minus and plus collapse and expand while keeping the sockets available. Automatic previews show up to 12 rows and 96 characters per row. Resize to see more.
 
@@ -34,12 +46,15 @@ Double-click to type directly over the block, or right-click **Edit SLG…** for
 | --- | --- |
 | Ctrl+Space | Suggest functions, local names, existing inputs and known module exports |
 | Dot after a value | Show members with result types |
-| Up / Down, Tab | Select and insert a completion |
+| Up / Down or Page Up / Page Down, then Tab | Navigate and insert a completion |
+| F8 or click an error | Jump to the indicated line and column in the block |
 | Ctrl+Shift+F | Format a valid draft, aligning pipes two spaces inside their enclosing expression |
 | Ctrl+Enter | Format, update sockets and apply as one undo event |
 | Esc | Close suggestions, then cancel the draft |
 
-Type hints use the local expression and built-in signatures. An unknown input type gets the full member list. SLG checks actual geometry types at runtime. Apply before switching documents because inline drafts are local to the open canvas.
+Opening the editor takes a snapshot of connected data, stored values and declared Grasshopper parameter types. For unsolved SLG outputs it follows upstream scripts without evaluating them. Output hints describe the item type. Unknown or mixed types get a broader list of suggestions. Large generic inputs over 4,096 items skip inspection. Reopen after rewiring to refresh the snapshot.
+
+After a pipe, signature help leaves out the argument supplied by the pipe. For example, `origin |> rec(` prompts for width and height. Hints also follow local functions and lambda parameters in operations such as `map` and `filter`. SLG checks actual geometry types at runtime. Reopening a failed block shows its latest runtime error. Errors marked `lib` refer to the connected module. Apply before switching documents because inline drafts are local to the open canvas.
 
 - Free value names become inputs in first-use order. Names are case-sensitive. Locals, lambda parameters, built-ins, geometry names, properties and public module bindings do not create sockets. Direct calls such as `usable(width)` look up a function at runtime. A misspelled function reports an unknown name. A misspelled value creates a new input.
 - A plain expression returns **R**. Finish with `out { name: expression, other: expression }` for separate outputs. Labels must be unique identifiers. Each expression shares the same locals and gets its own tree. Labels do not bind variables.
@@ -64,15 +79,17 @@ out { outline: frame, axis: axis, tip: axis.end, area: frame.area }
 
 - `rec(width, height)` starts at the origin. `rec(corner, width, height)` extends in positive world X and Y from a point. Both dimensions must be positive.
 - `trim(curve, from, to)` keeps an increasing interval of the normalized parameter domain, with endpoints between 0 and 1. These fractions need not correspond to distance along a nonlinear curve. Lines stay lines. Rectangles and circles produce trimmed curves.
+- `point_at(profile, t)` evaluates a normalized parameter from 0 to 1. A rectangle uses one quarter per edge. For a list of sample points, try `frame |> point_at([0, 0.25, 0.5])`.
 - In a meter model the example returns area 24 and tip (2.4, 1.6, 1.6). Area uses squared model units.
 
 | Receiver | Members |
 | --- | --- |
 | Point | `.x`, `.y`, `.z` |
 | Vector | `.x`, `.y`, `.z`, `.length` |
-| Line or curve | `.start`, `.end`, `.length` |
-| Circle | `.center`, `.radius`, `.area`, `.length` |
-| Rectangle | `.center`, `.width`, `.height`, `.area`, `.length` |
+| Line | `.start`, `.end`, `.length`, `.direction` (end minus start) |
+| Curve | `.start`, `.end`, `.length`, `.closed` |
+| Circle | `.center`, `.radius`, `.diameter`, `.area`, `.length` |
+| Rectangle | `.center`, `.width`, `.height`, `.area`, `.length`, `.corners` (four points) |
 
 ## Lists and trees
 
@@ -116,7 +133,16 @@ dotnet build Slg.sln -c Release
 dotnet test Tests -c Release --no-build
 ```
 
-The plugin outputs are under `Grasshopper/bin/Release/net8.0`. Core tests run without Rhino. On a machine with Rhino 8 installed, run `pwsh -NoProfile -File tools/HostSmoke.ps1` after building. It loads the local assemblies in a separate process and checks component layout, port identity, GH_IO snapshots, v0.1 migration, stored data, module conflicts, RhinoCommon points and empty branch conversion. It does not start Rhino or install the plugin.
+The plugin outputs are under `Grasshopper/bin/Release/net8.0`. Core tests run without Rhino. With Rhino 8 installed, run these additional checks in PowerShell 7 after the Release build.
+
+```powershell
+pwsh -NoProfile -File tools/PanelSmoke.ps1
+pwsh -NoProfile -File tools/GeometrySmoke.ps1
+pwsh -NoProfile -File tools/EditorSmoke.ps1
+pwsh -NoProfile -File tools/BuildExamples.ps1
+```
+
+PanelSmoke includes the host and v0.1 migration checks. EditorSmoke runs SolverSmoke using real components and trees with a test implementation of Grasshopper data access. BuildExamples creates and reads back the four definitions in `artifacts/Examples` and compares their results with the standalone scripts. None of these starts Rhino or installs SLG.
 
 For a live canvas check, load [stations](examples/stations.slg), wire both outputs and swap their declaration order. Check Undo and Redo, save and reopen, then remove and restore a wired name. Try [rows](examples/rows.slg) for empty branches and [columns](examples/columns.slg) for surface previews. Verify shared Panel edits update multiple blocks.
 

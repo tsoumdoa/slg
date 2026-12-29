@@ -6,17 +6,19 @@ namespace Slg;
 public sealed class Parser
 {
     private readonly record struct Token(string Text, int Line, int Column);
-    private static readonly Regex Lexeme = new(
+    internal static readonly Regex Lexeme = new(
         @"\G(?:[ \t]+|\r\n?|\n|//[^\r\n]*|[A-Za-z_][A-Za-z_0-9]*|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[A-Za-z]*|\|>|->|==|!=|<=|>=|[-+*/%(),;.=<>{}:\[\]])",
         RegexOptions.CultureInvariant);
 
     private readonly List<Token> tokens = [];
+    private readonly bool module;
     private int index;
     private int depth;
     private Token Current => tokens[index];
 
-    private Parser(string source)
+    private Parser(string source, bool module = false)
     {
+        this.module = module;
         ArgumentNullException.ThrowIfNull(source);
         int line = 1, start = 0, pos = 0;
         while (pos < source.Length)
@@ -44,6 +46,9 @@ public sealed class Parser
     private static Exception Error(Token token, string message) =>
         new FormatException($"Line {token.Line}, column {token.Column}: {message}.");
 
+    private Name Located(Token token, string? id = null) =>
+        new(id ?? token.Text) { Line = token.Line, Column = token.Column, InModule = module };
+
     private static bool Identifier(string text) =>
         text.Length > 0 && (char.IsAsciiLetter(text[0]) || text[0] == '_');
 
@@ -67,6 +72,8 @@ public sealed class Parser
 
     public static Expr Parse(string source) => new Parser(source).Program();
 
+    internal static Expr ParseModule(string source) => new Parser(source, module: true).Program();
+
     private Expr Program()
     {
         var bindings = new List<(string Id, Expr Value)>();
@@ -76,16 +83,26 @@ public sealed class Parser
             var name = Current;
             if (!defined.Add(name.Text)) throw Error(name, $"Duplicate binding '{name.Text}'");
             index += 2;
+            if (Current.Text is "" or ";") throw Error(Current, $"Expected a value after '{name.Text} ='");
             bindings.Add((name.Text, Expression()));
             if (!Take(";") && Current.Text != "" && Current.Line == tokens[index - 1].Line)
                 throw Error(Current, "Expected a newline or ';' after binding");
         }
 
-        if (Current.Text == "") throw Error(Current, "Expected a result expression");
-        var result = Current.Text == "out" && tokens[index + 1].Text == "{"
-            ? ReadOutputs() : Expression();
-        Take(";");
-        if (Current.Text != "") throw Error(Current, $"Unexpected token '{Current.Text}'");
+        Expr result;
+        if (module)
+        {
+            if (Current.Text != "") throw Error(Current, "Only bindings are allowed in lib. Use name = expression");
+            result = new Number(0);
+        }
+        else
+        {
+            if (Current.Text == "") throw Error(Current, "Expected a result expression or out { name: value }");
+            result = Current.Text == "out" && tokens[index + 1].Text == "{"
+                ? ReadOutputs() : Expression();
+            Take(";");
+            if (Current.Text != "") throw Error(Current, $"Unexpected token '{Current.Text}'");
+        }
         for (int i = bindings.Count - 1; i >= 0; i--)
             result = new Let(bindings[i].Id, bindings[i].Value, result);
 
@@ -130,13 +147,15 @@ public sealed class Parser
         do
         {
             var token = Current;
+            if (!Identifier(token.Text)) throw Error(token, "Expected an output name, e.g. out { points: pts }");
             var label = ReadName();
             if (!names.Add(label)) throw Error(token, $"Duplicate output '{label}'");
             labels.Add(label);
-            Expect(":");
+            if (!Take(":")) throw Error(Current, $"Expected ':' after output '{label}'");
+            if (Current.Text is "," or "}" or "") throw Error(Current, $"Expected a value for output '{label}'");
             values.Add(Expression());
         } while (Take(",") && Current.Text != "}");
-        Expect("}");
+        if (!Take("}")) throw Error(Current, "Expected ',' between outputs or '}' to close out");
         return new Outputs(labels.ToArray(), values.ToArray());
     }
 
@@ -177,20 +196,31 @@ public sealed class Parser
             Expect("->");
             left = new Lambda(parameters, Expression());
         }
-        else if (Take("-")) left = new Call(new Name("neg"), [Expression(6)]);
+        else if (Take("-")) left = new Call(Located(tokens[index - 1], "neg"), [Expression(6)]);
         else if (Take("+")) left = Expression(6);
         else left = Postfix(Atom());
 
         while (Precedence(Current.Text) >= min)
         {
-            var op = tokens[index++].Text;
-            if (op == "|>")
+            var op = tokens[index++];
+            if (op.Text == "|>")
             {
+                if (Current.Text is "" or "." or ")" or "]" or "}" or "," or ";" or "|>")
+                    throw Error(Current, "Expected a function after '|>', e.g. |> move(z)");
+                var start = Current;
                 var target = Atom();
                 Expr[] args = Current.Line == tokens[index - 1].Line && Take("(") ? Arguments(")") : [];
-                left = Postfix(new Call(target, [left, .. args]));
+                left = Postfix(new Call(target, [left, .. args])
+                {
+                    IsPipe = true, Site = target as Name ?? Located(start, "pipe target")
+                });
             }
-            else left = new Call(new Name(op), [left, Expression(Precedence(op) + 1)]);
+            else
+            {
+                if (Current.Text is "" or ")" or "]" or "}" or "," or ";")
+                    throw Error(Current, $"Expected a value after '{op.Text}'");
+                left = new Call(Located(op), [left, Expression(Precedence(op.Text) + 1)]);
+            }
         }
         depth--;
         return left;
@@ -223,7 +253,7 @@ public sealed class Parser
         }
         if (Take("[")) return new Items(Arguments("]"));
         var token = Current;
-        if (Identifier(token.Text)) return new Name(ReadName()) { Line = token.Line, Column = token.Column };
+        if (Identifier(token.Text)) return Located(tokens[index++]);
         if (token.Text.Length == 0 || !(char.IsAsciiDigit(token.Text[0]) || token.Text[0] == '.'))
             throw Error(token, "Expected an expression");
 
@@ -243,11 +273,16 @@ public sealed class Parser
     {
         while (true)
         {
-            if (Current.Line == tokens[index - 1].Line && Take("(")) value = new Call(value, Arguments(")"));
+            if (Current.Line == tokens[index - 1].Line && Take("("))
+            {
+                var site = value as Name ?? Located(tokens[index - 1], "call");
+                value = new Call(value, Arguments(")")) { Site = site };
+            }
             else if (Take("."))
             {
                 var token = Current;
-                value = new Call(new Name("." + ReadName()) { Line = token.Line, Column = token.Column }, [value]);
+                if (!Identifier(token.Text)) throw Error(token, "Expected a member name after '.', e.g. .center");
+                value = new Call(Located(token, "." + ReadName()), [value]);
             }
             else return value;
         }
@@ -257,8 +292,13 @@ public sealed class Parser
     {
         if (Take(close)) return [];
         var args = new List<Expr>();
-        do args.Add(Expression()); while (Take(",") && Current.Text != close);
-        Expect(close);
+        do
+        {
+            if (Current.Text is "," or ")" or "]" or "}" or "")
+                throw Error(Current, $"Expected a value or '{close}'");
+            args.Add(Expression());
+        } while (Take(",") && Current.Text != close);
+        if (!Take(close)) throw Error(Current, $"Expected ',' between values or '{close}'");
         return args.ToArray();
     }
 }

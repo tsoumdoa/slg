@@ -1,0 +1,14 @@
+// Diagonal bays
+left = point([0, 3m, 6m, 9m], 0)
+axes = line(left, left + vector(3m, 0, 4m))
+// --- axes
+// Ten percent end clearance
+braces = axes
+  |> trim(0.1, 0.9)
+// --- braces
+// Connection points
+out {
+  low: braces.start,
+  high: braces.end,
+  total: sum(braces.length)
+}

@@ -61,12 +61,17 @@ public sealed partial class BlockComponent : GH_Component
 
     protected override void SolveInstance(IGH_DataAccess da)
     {
+        var units = RhinoDoc.ActiveDoc?.ModelUnitSystem ?? UnitSystem.Meters;
+        SolveAtScale(da, RhinoMath.UnitScale(UnitSystem.Meters, units));
+    }
+
+    private void SolveAtScale(IGH_DataAccess da, double meters)
+    {
         try
         {
             module = "";
             da.GetData(Params.Input.Count - 1, ref module);
-            var units = RhinoDoc.ActiveDoc?.ModelUnitSystem ?? UnitSystem.Meters;
-            var library = Geometry.Library(RhinoMath.UnitScale(UnitSystem.Meters, units));
+            var library = Geometry.Library(meters);
             if (compiled is null || module != compiledModule)
             {
                 var script = Script.Compile(source, module);
@@ -171,9 +176,19 @@ public sealed partial class BlockComponent : GH_Component
     private string[] EditorNames() => DataInputs.Select(p => p.NickName)
         .Concat(compiled?.ModuleExports.AsEnumerable() ?? []).ToArray();
 
+    private BlockEditor CreateEditor()
+    {
+        var editor = new BlockEditor(source, Plan, EditorNames(), EditorTypes());
+        // Runtime errors come from the last solve, not a speculative evaluation
+        // of a draft. Remove the old diagnostic as soon as the text changes.
+        if (RuntimeMessages(GH_RuntimeMessageLevel.Error).FirstOrDefault() is { } message)
+            editor.ReportError(message);
+        return editor;
+    }
+
     private void Edit()
     {
-        using var editor = new BlockEditor(source, Plan, EditorNames());
+        using var editor = CreateEditor();
         if (editor.ShowDialog(Grasshopper.Instances.ActiveCanvas) == DialogResult.OK)
             ApplySource(editor.Source);
     }
@@ -182,13 +197,13 @@ public sealed partial class BlockComponent : GH_Component
     {
         if (canvas.Controls.OfType<BlockEditor>().FirstOrDefault() is { } open)
         {
-            open.Focus();
+            open.FocusCode();
             return;
         }
-        var editor = new BlockEditor(source, Plan, EditorNames())
-        {
-            TopLevel = false, FormBorderStyle = FormBorderStyle.None, Padding = new Padding(6)
-        };
+        var editor = CreateEditor();
+        editor.TopLevel = false;
+        editor.FormBorderStyle = FormBorderStyle.None;
+        editor.Padding = new Padding(6);
         var document = canvas.Document;
         string original = source;
         void Position()

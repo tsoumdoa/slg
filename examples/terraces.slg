@@ -1,0 +1,14 @@
+// Garden rows
+sites = tree([[0, 3m, 6m], [], [0, 3m]])
+elevations = tree([[0], [], [1m]])
+beds = point(sites, elevations * 3, elevations)
+  |> rec(2.5m, 2m)
+// --- beds
+// Planting schedule
+centers = beds.center
+  |> move(z * 250mm)
+out {
+  plants: centers,
+  counts: len(beds),
+  areas: sum(beds.area)
+}

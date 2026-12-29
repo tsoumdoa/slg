@@ -14,7 +14,7 @@ public sealed class Script
     private Script(string source, string? library)
     {
         program = Parser.Parse(source);
-        try { module = Parser.Parse(library + "\n0"); }
+        try { module = Parser.ParseModule(library ?? ""); }
         catch (FormatException e) { throw new FormatException($"lib: {e.Message}", e); }
         var exports = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
         for (var node = module; node is Let binding; node = binding.Body)
@@ -34,7 +34,7 @@ public sealed class Script
         var known = Builtins.Union(hostNames ?? []).Union(ModuleExports);
 
         var found = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new Dictionary<string, Name>(StringComparer.Ordinal);
         Visit(program, known);
         return found;
 
@@ -42,13 +42,13 @@ public sealed class Script
         {
             switch (expr)
             {
-                case Name n when !n.Id.StartsWith('.') && !scope.Contains(n.Id) && seen.Add(n.Id):
+                case Name n when !n.Id.StartsWith('.') && !scope.Contains(n.Id) && seen.TryAdd(n.Id, n):
                     found.Add(n.Id);
                     break;
                 case Let let:
                     Visit(let.Value, scope);
-                    if (seen.Contains(let.Id))
-                        throw new FormatException($"'{let.Id}' is used before its binding.");
+                    if (seen.TryGetValue(let.Id, out var reference))
+                        throw new FormatException($"{reference.Location}: '{let.Id}' is used before its binding. Move the binding above this expression.");
                     Visit(let.Body, scope.Add(let.Id));
                     break;
                 case Lambda lambda:
@@ -217,18 +217,67 @@ internal sealed class Runtime
         var fn = Eval(call.Target, env);
         var args = Array.ConvertAll(call.Args, e => Eval(e, env));
         try { return Invoke(fn, args); }
-        catch (ArgumentException ex) when (call.Target is Name { Line: > 0 } name)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ArithmeticException
+            && call.Site is { Line: > 0 } name && !ex.Data.Contains(typeof(Runtime)))
         {
-            throw new InvalidOperationException($"Line {name.Line}, column {name.Column}: {name.Id}: {ex.Message}", ex);
+            // Keep the innermost location when a map or other higher-order function calls a lambda.
+            string context = call.IsPipe ? " (pipe supplies the first argument)" : "";
+            string message = name.Id is "+" or "-" or "*" or "/" or "%" or "==" or "!=" or ">" or "<" or ">=" or "<="
+                ? $"{ex.Message} {name.Location}: '{name.Id}'"
+                : $"{name.Location}: {name.Id}: {ex.Message}";
+            throw Located(message + context, ex);
         }
     }
 
-    private InvalidOperationException Unknown(Name name)
+    private static InvalidOperationException Located(string message, Exception? cause = null)
+    {
+        var error = new InvalidOperationException(message, cause);
+        error.Data[typeof(Runtime)] = true;
+        return error;
+    }
+
+    private InvalidOperationException Unknown(Name name, ImmutableDictionary<string, object> env)
     {
         bool member = name.Id.StartsWith('.');
-        string prefix = name.Line == 0 ? "" : $"Line {name.Line}, column {name.Column}: ";
-        string candidates = member ? " Available members: " + string.Join(", ", globals.Keys.Where(k => k.StartsWith('.'))) : "";
-        return new InvalidOperationException($"{prefix}Unknown {(member ? "member" : "name")} '{name.Id}'.{candidates}");
+        var candidates = globals.Keys.Concat(env.Keys)
+            .Where(k => k.StartsWith('.') == member && k.Length > 0 &&
+                (member || char.IsAsciiLetter(k[0]) || k[0] == '_'))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+        int best = name.Id.TrimStart('.').Length switch { < 2 => 0, < 6 => 1, _ => 2 };
+        string? suggestion = null;
+        foreach (var candidate in candidates)
+        {
+            if (name.Id.Length > 64 || Math.Abs(name.Id.Length - candidate.Length) > best) continue;
+            int distance = Distance(name.Id, candidate);
+            if (distance > best) continue;
+            suggestion = candidate;
+            if (distance == 0) break;
+            best = distance - 1;
+        }
+        string help = suggestion != null ? $" Did you mean '{suggestion}'?"
+            : member && candidates.Any() ? " Available members: " + string.Join(", ", candidates) + "."
+            : name.InModule ? " Module functions can only use built-ins and earlier bindings. Pass canvas values as arguments."
+            : "";
+        string prefix = name.Line == 0 ? "" : name.Location + ": ";
+        return Located($"{prefix}Unknown {(member ? "member" : "name")} '{name.Id}'.{help}");
+    }
+
+    // Small, bounded edit distance including transposed adjacent letters.
+    private static int Distance(string a, string b)
+    {
+        if (a.Equals(b, StringComparison.OrdinalIgnoreCase)) return 0;
+        var d = new int[a.Length + 1, b.Length + 1];
+        for (int i = 0; i <= a.Length; i++) d[i, 0] = i;
+        for (int j = 0; j <= b.Length; j++) d[0, j] = j;
+        for (int i = 1; i <= a.Length; i++)
+            for (int j = 1; j <= b.Length; j++)
+            {
+                d[i, j] = Math.Min(Math.Min(d[i - 1, j], d[i, j - 1]) + 1,
+                    d[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1])
+                    d[i, j] = Math.Min(d[i, j], d[i - 2, j - 2] + 1);
+            }
+        return d[a.Length, b.Length];
     }
 
     private Dictionary<string, object> EvaluateOutputs(Outputs outputs, ImmutableDictionary<string, object> env)
@@ -264,7 +313,7 @@ internal sealed class Runtime
                 }),
                 Name n => env.TryGetValue(n.Id, out var local) ? local :
                     globals.TryGetValue(n.Id, out var global) ? global :
-                    throw Unknown(n),
+                    throw Unknown(n, env),
                 Outputs outputs => EvaluateOutputs(outputs, env),
                 Items items => Array.ConvertAll(items.Values, e => Eval(e, env)),
                 Call call => EvaluateCall(call, env),
