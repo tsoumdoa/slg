@@ -4,24 +4,26 @@ internal sealed class BlockEditor : Form
 {
     private readonly RichTextBox code;
     private readonly Label status;
+    private readonly Func<string, PortPlan> plan;
+    private readonly Label header;
     public string Source => code.Text;
 
-    public BlockEditor(string source, IEnumerable<string> inputs)
+    public BlockEditor(string source, Func<string, PortPlan> plan)
     {
+        this.plan = plan;
         Text = "SLG  /  Edit block";
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         MinimizeBox = false;
         AutoScaleMode = AutoScaleMode.Dpi;
-        MinimumSize = new Size(520, 350);
-        ClientSize = new Size(640, 430);
+        MinimumSize = new Size(400, 230);
+        ClientSize = new Size(490, Math.Clamp(185 + 22 * source.Count(c => c == '\n'), 245, 520));
         Padding = new Padding(14);
         KeyPreview = true;
 
-        var header = new Label
+        header = new Label
         {
-            Dock = DockStyle.Top, Height = 32,
-            Text = $"Inputs   {string.Join("   ·   ", inputs)}      |      lib supplies shared bindings",
+            Dock = DockStyle.Top, Height = 42,
             AutoEllipsis = true
         };
         code = new RichTextBox
@@ -47,6 +49,8 @@ internal sealed class BlockEditor : Form
         buttons.Controls.AddRange([apply, cancel]);
         Controls.AddRange([code, header, status, buttons]);
         CancelButton = cancel;
+        code.TextChanged += (_, _) => ValidateCode();
+        ValidateCode();
         ActiveControl = code;
     }
 
@@ -59,16 +63,28 @@ internal sealed class BlockEditor : Form
 
     private void ApplyCode()
     {
+        if (ValidateCode()) DialogResult = DialogResult.OK;
+        else code.Focus();
+    }
+
+    private bool ValidateCode()
+    {
         try
         {
-            Script.Compile(Source);
-            DialogResult = DialogResult.OK;
+            var ports = plan(Source);
+            header.Text = $"In     {string.Join(", ", ports.Inputs.Append("lib"))}\nOut  {string.Join(", ", ports.Outputs)}";
+            var kept = ports.KeptInputs.Select(n => $"in {n}").Concat(ports.KeptOutputs.Select(n => $"out {n}"));
+            status.ForeColor = SystemColors.ControlText;
+            status.Text = kept.Any() ? $"Keeping unused sockets: {string.Join(", ", kept)}"
+                : "Ctrl+Enter applies   ·   Esc cancels   ·   out { points: pts, count: len(pts) }";
+            return true;
         }
         catch (Exception ex)
         {
             status.ForeColor = Color.Firebrick;
             status.Text = ex.Message;
-            code.Focus();
+            header.Text = "Edit SLG";
+            return false;
         }
     }
 }

@@ -8,6 +8,8 @@ public sealed record Let(string Id, Expr Value, Expr Body) : Expr;
 public sealed record Lambda(string[] Parameters, Expr Body) : Expr;
 public sealed record Call(Expr Target, Expr[] Args) : Expr;
 
+internal sealed record Outputs(string[] Labels, Expr[] Values) : Expr;
+
 // Native functions operate on single items. Raw functions consume entire shapes.
 public delegate object Native(object[] args);
 public delegate object Raw(object[] args);

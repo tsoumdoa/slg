@@ -17,11 +17,24 @@ This produces four uncapped surfaces. The last three radii are all 200 mm. The p
 2. Open Grasshopper's **File → Special Folders → Components Folder**. Close Rhino. Put **Slg.Grasshopper.gha** and **Slg.Core.dll** together in an SLG subfolder there, then reopen Rhino.
 3. Search for **SLG Block** under **Maths → Script**. Wire R to a Panel. The starter script should return 1, 4, 9.
 4. Double-click the component or choose **Edit SLG…**. Paste the example above and press **Ctrl+Enter**. The last expression becomes R. Source is saved with the definition.
-5. For a wired example, connect points to a and a number slider to b. Try the following expression. Rename the three optional inputs a, b, c using valid identifiers as needed.
+5. Try the following script. Apply it first, then connect sliders to **spacing** and **elevation**. With values 200 and 50, the last point is (600, 0, 50) and the count is 4.
 
 ```slg
-a |> filter(p -> p.z > b) |> sort_by(p -> p.x)
+pts = point([0, 1, 2, 3] * spacing, 0, elevation)
+out { points: pts, count: len(pts) }
 ```
+
+## Editing blocks in v0.2
+
+The canvas shows up to three code lines. Double-click for a compact modal editor over the block, or right-click **Edit SLG…** for a resizable dialog. Review the socket preview and parser diagnostics as you type. **Ctrl+Enter** applies one edit and records a Grasshopper undo event. **Esc** discards the draft. Typing never solves the graph.
+
+- Free value names become inputs in first-use order. Names are case-sensitive. Locals, lambda parameters, built-ins, geometry names, properties and public module bindings do not create sockets. Direct calls such as `usable(width)` look up a function at runtime. A misspelled function reports an unknown name. A misspelled value creates a new input.
+- A plain expression returns **R**. Finish with `out { name: expression, other: expression }` for separate outputs. Labels must be unique identifiers. Each expression shares the same locals and gets its own tree. Labels do not bind variables.
+- Reordering preserves sockets by name. Renaming creates a new socket. A removed input with wires or stored data, or a removed output with recipients, stays visible and unused. Restore the name to reuse it, or disconnect it, clear stored data and apply again to prune it. To keep the original result wire, include `R` as one of the output labels.
+- Saved v0.1 blocks keep their editable inputs until the first Apply. Check the preview before migrating. Keep a copy of the original definition if you need to open it again with v0.1.
+- Connect **lib** before editing so the preview sees its last solved bindings. Reapply after changing which names a module exports. Port changes only happen on Apply. The solver never edits wiring.
+
+For a filter, try `points |> filter(p -> p.z > cutoff) |> sort_by(p -> p.x)`.
 
 ## Lists and trees
 
@@ -54,7 +67,7 @@ With a width wired to a, write `a |> usable()` in each block. Names starting wit
 - Bind once with `=`. Separate statements with newlines or semicolons. Use `//` for comments. Lambdas accept one or more parameters, e.g. `(a,b) -> a + b`.
 - Length literals accept mm, cm and m. The host converts them to active model units. deg and rad produce radians. Values are numbers without dimensional type checks.
 - Geometry includes `point`, `vector`, `line`, `circle`, `move`, `divide`, `polyline` and `extrude`. Use `origin`, axis vectors `x`, `y`, `z`, and coordinate properties such as `p.z`. A move copies reference geometry before translation.
-- The MVP has three editable data inputs, one module input and one result. No automatic ports, document-wide module discovery or live syntax highlighting yet. Large operations can still occupy the Rhino UI thread.
+- The editor does not yet highlight syntax or support direct typing into the canvas text. Large operations can still occupy the Rhino UI thread.
 
 ## Build and test
 
@@ -65,6 +78,8 @@ dotnet build Slg.sln -c Release
 dotnet test Tests -c Release --no-build
 ```
 
-The plugin outputs are under `Grasshopper/bin/Release/net8.0`. Core tests run without Rhino. To check the host, try both scripts in [examples](examples), confirm that the empty branch survives, change a shared module, undo an edit, then save and reopen the definition.
+The plugin outputs are under `Grasshopper/bin/Release/net8.0`. Core tests run without Rhino. On a machine with Rhino 8 installed, run `pwsh -NoProfile -File tools/HostSmoke.ps1` after building. It loads the local assemblies in a separate process and checks component layout, port identity, GH_IO snapshots, v0.1 migration, stored data, module conflicts, RhinoCommon points and empty branch conversion. It does not start Rhino or install the plugin.
+
+For a live canvas check, load [stations](examples/stations.slg), wire both outputs and swap their declaration order. Check Undo and Redo, save and reopen, then remove and restore a wired name. Try [rows](examples/rows.slg) for empty branches and [columns](examples/columns.slg) for surface previews. Verify shared Panel edits update multiple blocks.
 
 MIT licensed. See [LICENSE](LICENSE).

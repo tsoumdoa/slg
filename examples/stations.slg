@@ -1,0 +1,2 @@
+pts = point([0, 1, 2, 3] * spacing, 0, elevation)
+out { points: pts, count: len(pts) }

@@ -7,13 +7,76 @@ public sealed class Script
     private readonly Expr program;
     private readonly Expr module;
 
+    public IReadOnlyList<string> OutputNames { get; }
+    public IReadOnlySet<string> ModuleExports { get; }
+    private readonly bool named;
+
     private Script(string source, string? library)
     {
         program = Parser.Parse(source);
-        module = Parser.Parse(library + "\n0");
+        try { module = Parser.Parse(library + "\n0"); }
+        catch (FormatException e) { throw new FormatException($"lib: {e.Message}", e); }
+        var exports = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+        for (var node = module; node is Let binding; node = binding.Body)
+            if (!binding.Id.StartsWith('_')) exports.Add(binding.Id);
+        ModuleExports = exports.ToImmutable();
+        var result = program;
+        while (result is Let binding) result = binding.Body;
+        named = result is Outputs;
+        OutputNames = Array.AsReadOnly(result is Outputs outputs ? outputs.Labels : ["R"]);
     }
 
     public static Script Compile(string source, string? moduleSource = null) => new(source, moduleSource);
+
+    // Only values can arrive on GH wires. Direct function calls resolve in SLG or lib.
+    public IReadOnlyList<string> InputNames(IEnumerable<string>? hostNames = null)
+    {
+        var known = Builtins.Union(hostNames ?? []).Union(ModuleExports);
+
+        var found = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        Visit(program, known);
+        return found;
+
+        void Visit(Expr expr, ImmutableHashSet<string> scope)
+        {
+            switch (expr)
+            {
+                case Name n when !n.Id.StartsWith('.') && !scope.Contains(n.Id) && seen.Add(n.Id):
+                    found.Add(n.Id);
+                    break;
+                case Let let:
+                    Visit(let.Value, scope);
+                    if (seen.Contains(let.Id))
+                        throw new FormatException($"'{let.Id}' is used before its binding.");
+                    Visit(let.Body, scope.Add(let.Id));
+                    break;
+                case Lambda lambda:
+                    Visit(lambda.Body, scope.Union(lambda.Parameters));
+                    break;
+                case Call call:
+                    if (call.Target is not Name) Visit(call.Target, scope);
+                    foreach (var arg in call.Args) Visit(arg, scope);
+                    break;
+                case Items items:
+                    foreach (var value in items.Values) Visit(value, scope);
+                    break;
+                case Outputs outputs:
+                    foreach (var value in outputs.Values) Visit(value, scope);
+                    break;
+            }
+        }
+    }
+
+    private static readonly ImmutableHashSet<string> Builtins = new Runtime(null).Names.ToImmutableHashSet();
+
+    public IReadOnlyDictionary<string, object> RunOutputs(IReadOnlyDictionary<string, object>? inputs = null,
+        IReadOnlyDictionary<string, object>? library = null)
+    {
+        var value = Run(inputs, library);
+        return named ? (IReadOnlyDictionary<string, object>)value
+            : new Dictionary<string, object> { ["R"] = value };
+    }
 
     public object Run(IReadOnlyDictionary<string, object>? inputs = null,
         IReadOnlyDictionary<string, object>? library = null)
@@ -37,6 +100,7 @@ public sealed class Script
 internal sealed class Runtime
 {
     readonly Dictionary<string, object> globals = new();
+    internal IEnumerable<string> Names => globals.Keys;
     readonly double meter;
     int depth;
     int remaining = 2_000_000;
@@ -148,6 +212,18 @@ internal sealed class Runtime
         if (--remaining < 0) throw new InvalidOperationException("Evaluation budget exceeded.");
     }
 
+    private Dictionary<string, object> EvaluateOutputs(Outputs outputs, ImmutableDictionary<string, object> env)
+    {
+        var results = new Dictionary<string, object>(StringComparer.Ordinal);
+        for (int i = 0; i < outputs.Labels.Length; i++)
+        {
+            var label = outputs.Labels[i];
+            try { results.Add(label, Eval(outputs.Values[i], env)); }
+            catch (Exception e) { throw new InvalidOperationException($"Output '{label}': {e.Message}", e); }
+        }
+        return results;
+    }
+
     public object Eval(Expr expr, ImmutableDictionary<string, object> env)
     {
         Tick();
@@ -170,6 +246,7 @@ internal sealed class Runtime
                 Name n => env.TryGetValue(n.Id, out var local) ? local :
                     globals.TryGetValue(n.Id, out var global) ? global :
                     throw new InvalidOperationException($"Unknown name '{n.Id}'."),
+                Outputs outputs => EvaluateOutputs(outputs, env),
                 Items items => Array.ConvertAll(items.Values, e => Eval(e, env)),
                 Call call => Invoke(Eval(call.Target, env), Array.ConvertAll(call.Args, e => Eval(e, env))),
                 Lambda lambda => (Raw)(args =>

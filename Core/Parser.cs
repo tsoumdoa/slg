@@ -7,7 +7,7 @@ public sealed class Parser
 {
     private readonly record struct Token(string Text, int Line, int Column);
     private static readonly Regex Lexeme = new(
-        @"\G(?:[ \t]+|\r\n?|\n|//[^\r\n]*|[A-Za-z_][A-Za-z_0-9]*|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[A-Za-z]*|\|>|->|==|!=|<=|>=|[-+*/%(),;.=<>\[\]])",
+        @"\G(?:[ \t]+|\r\n?|\n|//[^\r\n]*|[A-Za-z_][A-Za-z_0-9]*|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[A-Za-z]*|\|>|->|==|!=|<=|>=|[-+*/%(),;.=<>{}:\[\]])",
         RegexOptions.CultureInvariant);
 
     private readonly List<Token> tokens = [];
@@ -82,7 +82,8 @@ public sealed class Parser
         }
 
         if (Current.Text == "") throw Error(Current, "Expected a result expression");
-        var result = Expression();
+        var result = Current.Text == "out" && tokens[index + 1].Text == "{"
+            ? ReadOutputs() : Expression();
         Take(";");
         if (Current.Text != "") throw Error(Current, $"Unexpected token '{Current.Text}'");
         for (int i = bindings.Count - 1; i >= 0; i--)
@@ -109,12 +110,34 @@ public sealed class Parser
                     pending.Push((call.Target, level + 1));
                     foreach (var arg in call.Args) pending.Push((arg, level + 1));
                     break;
+                case Outputs outputs:
+                    foreach (var value in outputs.Values) pending.Push((value, level + 1));
+                    break;
                 case Items items:
                     foreach (var value in items.Values) pending.Push((value, level + 1));
                     break;
             }
         }
         return result;
+    }
+
+    private Outputs ReadOutputs()
+    {
+        index += 2;
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var labels = new List<string>();
+        var values = new List<Expr>();
+        do
+        {
+            var token = Current;
+            var label = ReadName();
+            if (!names.Add(label)) throw Error(token, $"Duplicate output '{label}'");
+            labels.Add(label);
+            Expect(":");
+            values.Add(Expression());
+        } while (Take(",") && Current.Text != "}");
+        Expect("}");
+        return new Outputs(labels.ToArray(), values.ToArray());
     }
 
     private static int Precedence(string op) => op switch

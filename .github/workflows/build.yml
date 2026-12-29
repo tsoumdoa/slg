@@ -18,5 +18,7 @@ jobs:
           path: |
             Grasshopper/bin/Release/net8.0/Slg.Grasshopper.gha
             Grasshopper/bin/Release/net8.0/Slg.Core.dll
+            README.md
+            examples/*.slg
             LICENSE
           if-no-files-found: error
