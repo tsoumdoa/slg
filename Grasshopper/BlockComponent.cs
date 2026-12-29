@@ -345,7 +345,8 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
         .Concat(compiled?.ModuleExports.AsEnumerable() ?? []).ToArray();
 
     private BlockEditor NewEditor(bool inlineMode) => new(source, Plan, EditorNames(), EditorTypes(), module,
-        DataInputs.Select(p => p.NickName).ToArray(), Params.Output.Select(p => legacy ? "R" : p.NickName).ToArray(), inlineMode);
+        DataInputs.Select(p => p.NickName).ToArray(), Params.Output.Select(p => legacy ? "R" : p.NickName).ToArray(), inlineMode)
+        { CurrentModule = () => module };
 
     private BlockEditor CreateEditor()
     {

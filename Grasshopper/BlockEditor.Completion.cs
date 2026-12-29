@@ -53,32 +53,6 @@ internal sealed partial class BlockEditor
     private Editing.CompletionScope? choiceScope;
     private bool choiceCallback;
 
-    // Only a bare name at the start of a callback slot should be inserted as
-    // a value. In a lambda body or nested expression calls still need "()".
-    private static bool AtCallback(string left, Editing.CompletionScope? scope)
-    {
-        if (left.Contains('"') || left.Contains("//", StringComparison.Ordinal))
-            left = Regex.Replace(left, """//[^\r\n]*|"(?:\\.|[^"\\])*["]""", m => m.Value[0] == '/' ? "" : "0").TrimEnd();
-        if (!left.EndsWith('(') && !left.EndsWith(',')) return false;
-        int depth = 0, argument = 0;
-        for (int i = left.Length - 1; i >= 0; i--)
-        {
-            char c = left[i];
-            if (c is ')' or ']' or '}') depth++;
-            if (c == ',' && depth == 0) argument++;
-            if (c is not ('(' or '[' or '{')) continue;
-            if (depth > 0) { depth--; continue; }
-            if (c != '(') return false;
-            var before = left.AsSpan(0, i).TrimEnd();
-            int start = before.Length;
-            while (start > 0 && (char.IsAsciiLetterOrDigit(before[start - 1]) || before[start - 1] == '_')) start--;
-            var op = before[start..].ToString();
-            if (before[..start].TrimEnd().EndsWith("|>", StringComparison.Ordinal)) argument++;
-            return scope?.IsCallback(op, argument) == true;
-        }
-        return false;
-    }
-
     private void Suggest(bool force)
     {
         HideChoices();
@@ -96,10 +70,11 @@ internal sealed partial class BlockEditor
         if (member && left.Length >= 2 && char.IsDigit(left[^2]) && Regex.IsMatch(left, @"(?:^|\W)\d+\.$")) return;
         string receiver = "";
         choiceScope = null;
+        choiceCallback = false;
         var matches = rename.Success
             ? (rename.Groups[1].Value == "in" ? inputNames : outputNames)
                 .Where(n => n.StartsWith(word, StringComparison.OrdinalIgnoreCase)).ToArray()
-            : Editing.CompleteWithReceiver(prefix, inputNames, types, out receiver, ModuleHints, out choiceScope);
+            : Editing.CompleteWithReceiver(prefix, inputNames, types, out receiver, ModuleHints, out choiceScope, out choiceCallback);
         if (matches.Length == 0) return;
         choices.BeginUpdate();
         try
@@ -109,13 +84,17 @@ internal sealed partial class BlockEditor
             // An empty pipe or member prefix should never insert an arbitrary
             // first item. Any highlighted suggestion is accepted by Enter.
             bool exactValue = matches.Any(x => x == word || x.StartsWith(word + " →", StringComparison.Ordinal));
-            choices.SelectedIndex = force || word.Length > 0 && !exactValue ? 0 : -1;
+            // A complete user function is itself a valid assignment value.
+            // Leave it unselected until the user explicitly requests a call.
+            bool functionValue = choiceScope?.IsCustom(word) == true &&
+                Regex.IsMatch(left, @"(?:^|[^!=<>])=$") &&
+                matches.Any(m => m.StartsWith(word + "(", StringComparison.Ordinal));
+            choices.SelectedIndex = force || word.Length > 0 && !exactValue && !functionValue ? 0 : -1;
             choices.TopIndex = 0;
         }
         finally { choices.EndUpdate(); }
         if (!PlaceChoices(matches)) return;
         explicitChoice = force;
-        choiceCallback = AtCallback(left, choiceScope);
         SetHover(null);
         choiceMember = member;
         choicePipe = pipe;

@@ -4,8 +4,9 @@ internal sealed partial class BlockEditor
 {
     // Ranges live only during one insertion. Keep the concrete example as
     // valid SLG throughout, never write snippet syntax into a user's draft.
-    private sealed class Snippet(string source, List<(int Start, int Length)> slots, int end)
+    private sealed class Snippet(string source, List<(int Start, int Length)> slots, int end, Snippet? parent)
     {
+        internal readonly Snippet? Parent = parent;
         internal string Text = source;
         internal readonly List<(int Start, int Length)> Slots = slots;
         internal int End = end;
@@ -18,6 +19,11 @@ internal sealed partial class BlockEditor
     private static List<(int Start, int Length)> ArgumentSlots(string example, int offset)
     {
         var result = new List<(int, int)>();
+        if (example.StartsWith("f = overload(", StringComparison.Ordinal) && example.Contains(";\n", StringComparison.Ordinal))
+        {
+            int end = example.IndexOf(";\n", StringComparison.Ordinal);
+            return ArgumentSlots(example[4..end], offset + 4);
+        }
         int open = example.IndexOf('(');
         if (open < 1 || !example.EndsWith(')') ||
             !example[..open].All(c => char.IsAsciiLetterOrDigit(c) || c == '_')) return result;
@@ -47,14 +53,30 @@ internal sealed partial class BlockEditor
     {
         if (snippetSession is not { } session) return;
         string text = Source;
-        var (start, length) = session.Current;
+        // Update the innermost field and all ancestors. A click may have
+        // moved to a sibling field before this edit.
+        while (session != null && !UpdateField(session, text))
+            snippetSession = session = session.Parent;
+        for (var parent = session?.Parent; parent != null; parent = parent.Parent)
+            if (!UpdateField(parent, text)) { snippetSession = null; break; }
+    }
+
+    private static bool UpdateField(Snippet session, string text)
+    {
         int delta = text.Length - session.Text.Length;
-        if (length + delta < 0 || !text.AsSpan(0, start).SequenceEqual(session.Text.AsSpan(0, start))
-            || !text.AsSpan(start + length + delta).SequenceEqual(session.Text.AsSpan(start + length)))
+        bool Matches((int Start, int Length) slot)
         {
-            snippetSession = null;
-            return;
+            var (start, length) = slot;
+            return length + delta >= 0 && text.AsSpan(0, start).SequenceEqual(session.Text.AsSpan(0, start))
+                && text.AsSpan(start + length + delta).SequenceEqual(session.Text.AsSpan(start + length));
         }
+        if (!Matches(session.Current))
+        {
+            int index = session.Slots.FindIndex(Matches);
+            if (index < 0) return false;
+            session.Index = index;
+        }
+        var (start, length) = session.Current;
         session.Text = text;
         session.Slots[session.Index] = (start, length + delta);
         session.End += delta;
@@ -63,26 +85,29 @@ internal sealed partial class BlockEditor
             var slot = session.Slots[i];
             session.Slots[i] = (slot.Start + delta, slot.Length);
         }
+        return true;
     }
 
     private bool NavigateSnippet(Keys key)
     {
-        if (snippetSession is not { } session) return false;
-        var (start, length) = session.Current;
-        if (code.SelectionStart < start || code.SelectionStart + code.SelectionLength > start + length)
-        {
-            snippetSession = null;
-            return false;
-        }
+        if (snippetSession == null) return false;
         if (key is not (Keys.Tab or (Keys.Shift | Keys.Tab) or Keys.Enter or Keys.Escape)) return false;
+        while (snippetSession != null)
+        {
+            int index = snippetSession.Slots.FindIndex(slot => code.SelectionStart >= slot.Start &&
+                code.SelectionStart + code.SelectionLength <= slot.Start + slot.Length);
+            if (index >= 0) { snippetSession.Index = index; break; }
+            snippetSession = snippetSession.Parent;
+        }
+        if (snippetSession is not { } session) return false;
         if (key == Keys.Escape && choices.Visible) return false;
-        if (choices.Visible && (explicitChoice || key == Keys.Enter && choices.SelectedIndex >= 0)) return false;
+        if (choices.Visible && (key == Keys.Tab && explicitChoice || key == Keys.Enter && choices.SelectedIndex >= 0)) return false;
         HideChoices();
         int next = key == Keys.Tab ? session.Index + 1
             : key == (Keys.Shift | Keys.Tab) ? Math.Max(0, session.Index - 1) : session.Slots.Count;
         if (next == session.Slots.Count)
         {
-            snippetSession = null;
+            snippetSession = session.Parent;
             code.Select(session.End, 0);
         }
         else

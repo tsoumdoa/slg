@@ -30,7 +30,7 @@ internal sealed partial class BlockEditor
             bool twoRows = area.Height >= Font.Height + keysFont.Height;
             bool wrap = twoRows && TextRenderer.MeasureText(e.Graphics, preview, Font, Size.Empty,
                 Flags | TextFormatFlags.SingleLine).Width > area.Width;
-            if (twoRows && !wrap)
+            if (twoRows && (!wrap || area.Height >= 2 * Font.Height + keysFont.Height))
             {
                 var bottom = new Rectangle(area.Left, area.Bottom - keysFont.Height, area.Width, keysFont.Height);
                 TextRenderer.DrawText(e.Graphics, keys, keysFont, bottom, PanelSyntax.Colors[0],
@@ -48,8 +48,9 @@ internal sealed partial class BlockEditor
         if (choiceLegend is not { IsDisposed: false } legend || !choices.Visible) return;
         bool selected = choices.SelectedIndex >= 0;
         string preview = selected ? (exampleInsertion ?? ChoiceName()).ReplaceLineEndings(" ") : "newline";
+        string tab = snippetSession != null && !explicitChoice ? "next field" : choiceCallback ? "function" : "name";
         string keys = selected
-            ? $"↑↓ select  ·  Tab {(choiceCallback ? "function" : "name")}  ·  F1 help  ·  Esc"
+            ? $"↑↓ select  ·  Tab {tab}  ·  F1 help  ·  Esc"
             : "↑↓ select  ·  Esc close";
         legend.SetContent("Enter  " + preview, keys, Font);
         hover.SetToolTip(legend, legend.Text);
@@ -126,7 +127,8 @@ internal sealed partial class BlockEditor
         {
             int row = choices.Font.Height + Px(6);
             int full = row + Math.Max(Font.Height, choices.Font.Height) + Px(2);
-            if (available >= choices.ItemHeight + full) footer = full;
+            if (available >= 6 * choices.ItemHeight + full + choices.Font.Height) footer = full + choices.Font.Height;
+            else if (available >= choices.ItemHeight + full) footer = full;
             else if (available >= choices.ItemHeight + row) footer = row;
         }
         int count = Math.Min(Math.Min(matches.Length, 6), (available - footer) / choices.ItemHeight);

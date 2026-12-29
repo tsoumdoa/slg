@@ -31,5 +31,8 @@ try {
     if (!$list.Visible -or $list.FindString('x →') -lt 0 -or $list.FindString('area →') -ge 0) { throw 'Module return type lost' }
     Show-ModuleMatches 'mark = a -> a; mar'
     if (!$list.Visible -or $list.Items[0] -cne 'mark(a)') { throw 'Local failed to shadow module' }
+    [void](Invoke-Solver $block 'mark = n -> n; updated = n -> n + 1')
+    Show-ModuleMatches 'upd'
+    if (!$list.Visible -or $list.Items[0] -notlike 'updated(n)*') { throw 'Stale module after upstream solve' }
     Write-Output 'Module signatures, private aliases, callbacks, return types and shadowing passed.'
 } finally { $editor.Dispose() }

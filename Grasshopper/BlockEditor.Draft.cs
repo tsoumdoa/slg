@@ -19,6 +19,7 @@ internal sealed partial class BlockEditor
             if (choices.Visible)
             {
                 if (choices.SelectedIndex < 0) return "↑↓ select · Enter newline";
+                if (snippetSession != null && !explicitChoice) return "Enter insert · Tab next field";
                 return exampleInsertion == null ? "Enter or Tab · insert" : "Enter example · Tab name";
             }
             if (error.Length > 0) return activeSignature == null ? error : $"{error} · {activeSignature}";

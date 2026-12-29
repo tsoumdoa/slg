@@ -8,7 +8,7 @@ $round=0
 $failed=0
 $set='WorkflowSoak','DraftSafetySmoke','PopupSmoke','InlineInputSmoke','InputSmoke','WorkflowSoak','CanvasPixelsSmoke','InlineDiagnosticSmoke','MenuSmoke','OutputRenameSmoke','WorkflowSoak','CompletionSmoke','TreeWireSmoke','DraftSizeSmoke','EditorSmoke','ScrubSmoke',
     'WorkflowSoak','IndentSmoke','SaveKeySmoke','PortSwapSmoke','WireDataSmoke','CallbackCompletionSmoke','ContrastSmoke',
-    'SnippetSmoke','TemplateSmoke','ModuleHintSmoke','SnippetSmoke'
+    'SnippetSmoke','TemplateSmoke','ModuleHintSmoke','SnippetSmoke','BuiltinTemplateSmoke','CompletionPrioritySmoke'
 function Invoke-Check([string]$name,[int]$number) {
     $info=[Diagnostics.ProcessStartInfo]::new("$PSHOME/pwsh.exe")
     $info.UseShellExecute=$false

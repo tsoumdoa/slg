@@ -291,10 +291,42 @@ public static partial class Editing
         CompleteWithReceiver(prefix, extra, types, out receiver, null, out _);
 
     public static string[] CompleteWithReceiver(string prefix, IEnumerable<string>? extra,
-        IReadOnlyDictionary<string, string>? types, out string receiver, ModuleInfo? module, out CompletionScope context)
+        IReadOnlyDictionary<string, string>? types, out string receiver, ModuleInfo? module, out CompletionScope context) =>
+        CompleteWithReceiver(prefix, extra, types, out receiver, module, out context, out _);
+
+    // Inspect only a bare name at the start of a slot. CodePrefix has already
+    // removed comments and quoted delimiters. Skip nested calls and lists so
+    // their commas don't start a new output label or change callback arity.
+    private static (bool Label, bool Callback) Slot(string left, CompletionScope scope)
+    {
+        if (!left.EndsWith('(') && !left.EndsWith(',') && !left.EndsWith('{')) return default;
+        int depth = 0, argument = 0;
+        for (int i = left.Length - 1; i >= 0; i--)
+        {
+            char c = left[i];
+            if (c is ')' or ']' or '}') depth++;
+            if (c == ',' && depth == 0) argument++;
+            if (c is not ('(' or '[' or '{')) continue;
+            if (depth > 0) { depth--; continue; }
+            if (c == '[') return default;
+            var before = left.AsSpan(0, i).TrimEnd();
+            int start = before.Length;
+            while (start > 0 && (char.IsAsciiLetterOrDigit(before[start - 1]) || before[start - 1] == '_')) start--;
+            var op = before[start..];
+            if (c == '{') return (op is "in" or "out", false);
+            if (before[..start].TrimEnd().EndsWith("|>", StringComparison.Ordinal)) argument++;
+            return (false, scope.IsCallback(op.ToString(), argument));
+        }
+        return default;
+    }
+
+    public static string[] CompleteWithReceiver(string prefix, IEnumerable<string>? extra,
+        IReadOnlyDictionary<string, string>? types, out string receiver, ModuleInfo? module, out CompletionScope context,
+        out bool callback)
     {
         context = EmptyScope;
         receiver = "";
+        callback = false;
         if (CodePrefix(prefix) is not string code) return [];
         string word = Regex.Match(code, @"\w*\z").Value;
         string left = code[..(code.Length - word.Length)].TrimEnd();
@@ -320,6 +352,9 @@ public static partial class Editing
             // Keep a final newline so the probe starts a new expression after
             // a binding instead of joining the caret to the previous token.
             var scope = context = ScopeAt(code[..(code.Length - word.Length)], module);
+            var slot = Slot(left, scope);
+            if (slot.Label) return [];
+            callback = slot.Callback;
             var locals = scope.Symbols.Keys;
             bool pipe = left.EndsWith("|>", StringComparison.Ordinal);
             string kind = "";
@@ -328,6 +363,7 @@ public static partial class Editing
             bool Compatible(Overload candidate)
             {
                 if (!pipe) return true;
+                if (!SupportsReceiver(candidate, type, kind, rank)) return false;
                 if (candidate.Name is "bounds" or "bounds_all" && type == "Plane") return false;
                 if (candidate.Name == "at" && kind == "Tree") return false;
                 if (rank > 1 && candidate.Name is "sum" or "average" or "min" or "max" or "sort_by" or "join") return false;
@@ -342,9 +378,12 @@ public static partial class Editing
                 .Select(s => s.Describe(pipe, type));
             var values = locals.Concat(extra ?? []).Concat(types?.Keys ?? []).Except(names)
                 .Select(id => types != null && types.TryGetValue(id, out string? hint) && hint.Length > 0 ? id + " → " + hint : id);
-            candidates = functions.Concat(pipe ? values.Where(v => !v.Contains(" → ")) : values);
+            candidates = pipe ? functions.Concat(values.Where(v => !v.Contains(" → "))) :
+                callback ? functions.Concat(values) : values.Concat(functions);
             if (!pipe) candidates = candidates.Concat(["origin", "x", "y", "z", "world_xy", "world_yz", "world_zx", "pi",
-                "true", "false", "and", "or", "not", "out"]);
+                "true", "false", "not", "out"]);
+            if (!pipe && left.Length > 0 && (char.IsAsciiLetterOrDigit(left[^1]) || left[^1] is ')' or ']'))
+                candidates = candidates.Concat(["and", "or"]);
             if (left.Length == 0 && word == "in") candidates = candidates.Prepend("in { profile: Curve, height: Number }");
         }
         return candidates.Where(s => s.StartsWith(word, StringComparison.OrdinalIgnoreCase)).Distinct().ToArray();

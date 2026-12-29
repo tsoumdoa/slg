@@ -10,6 +10,7 @@ internal sealed class DiagnosticTextBox : RichTextBox
 {
     private string? highlighted;
     private bool coloring, canvas;
+    internal event Action? SuggestAfterInput;
     internal bool Composing { get; private set; }
     internal event Action<string>? CompositionChanged;
 
@@ -226,6 +227,12 @@ internal sealed class DiagnosticTextBox : RichTextBox
         if (m.Msg == 0x10E) EndComposition(); // WM_IME_ENDCOMPOSITION
         if (m.Msg == PasteMessage) { PasteText(); return; }
         base.WndProc(ref m);
+        // WM_CHAR finishes inserting before the physical key is released.
+        // A fast Enter or Tab must see the popup for the current character.
+        if (!IsDisposed && !Composing && (m.Msg == 0x10E ||
+            m.Msg == 0x102 && (ModifierKeys & (Keys.Control | Keys.Alt)) == 0 &&
+            (char.IsAsciiLetter((char)m.WParam) || (char)m.WParam is '.' or '\b' or '_' or ' ' or ':' or '|' or '>')))
+            SuggestAfterInput?.Invoke();
         if (canvas || m.Msg is not (Paint or PrintClient) || MarkerStart < 0 || IsDisposed ||
             !IsHandleCreated || MarkerStart + MarkerLength > TextLength) return;
         var first = GetPositionFromCharIndex(MarkerStart);

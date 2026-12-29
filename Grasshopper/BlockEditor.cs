@@ -8,7 +8,8 @@ internal sealed partial class BlockEditor : Form
     private readonly Label header;
     private readonly ListBox choices = new() { Visible = false, IntegralHeight = false, TabStop = false };
     private readonly string[] names, inputNames, outputNames;
-    private readonly string module;
+    private string module;
+    internal Func<string>? CurrentModule { get; init; }
     private readonly IReadOnlyDictionary<string, string>? types;
     private string portSummary = "", hint = "", error = "";
     private int diagnosticOffset = -1;
@@ -70,13 +71,7 @@ internal sealed partial class BlockEditor : Form
             choices.Hide();
             ShowHint();
         };
-        code.KeyUp += (_, e) =>
-        {
-            if (code.Composing || e.Control || e.Alt || e.KeyCode is Keys.Escape or Keys.Tab) return;
-            if (e.KeyCode is >= Keys.A and <= Keys.Z or Keys.OemPeriod or Keys.Decimal or Keys.Back or Keys.OemMinus
-                or Keys.Space or Keys.OemSemicolon or Keys.OemBackslash or Keys.OemPipe)
-                Suggest(false);
-        };
+        code.SuggestAfterInput += () => { if (!replacing) Suggest(false); };
         code.VScroll += (_, _) => HideChoices();
         code.HScroll += (_, _) => HideChoices();
         Resize += (_, _) => HideChoices();
@@ -126,6 +121,11 @@ internal sealed partial class BlockEditor : Form
             return HandleIndent(keyData);
         }
         else if (choices.Visible && (keyData == Keys.Enter || keyData == (Keys.Control | Keys.Tab))) InsertExample();
+        else if (choices.Visible && keyData == Keys.Tab && choices.SelectedIndex < 0)
+        {
+            HideChoices();
+            return HandleIndent(keyData);
+        }
         else if (choices.Visible && keyData == Keys.Tab) AcceptChoice();
         else if (choices.Visible && keyData == Keys.Escape) HideChoices();
         else if (keyData == Keys.Escape) RequestCancel();
@@ -247,6 +247,11 @@ internal sealed partial class BlockEditor : Form
         try
         {
             ClearTypeHints();
+            if (CurrentModule?.Invoke() is { } latest && latest != module)
+            {
+                module = latest;
+                moduleHints = null;
+            }
             var source = Source;
             analyzedSource = source;
             var script = Editing.AnalyzeDraft(source, module, types, out var hints, out var outputs);

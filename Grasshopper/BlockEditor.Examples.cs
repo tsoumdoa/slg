@@ -40,6 +40,9 @@ internal sealed partial class BlockEditor
             else if (example.StartsWith(name + "(", StringComparison.Ordinal) || Source.Trim() == Word(Prefix))
                 exampleInsertion = example;
         }
+        if (item == "out" && !choicePipe && !choiceMember && !choiceCallback &&
+            Prefix[..(Prefix.Length - Word(Prefix).Length)].Split('\n')[^1].Trim().Length == 0)
+            exampleInsertion = example = "out { result: 1 }";
         if (call && exampleInsertion == null)
         {
             exampleInsertion = SignatureSnippet(name, item);
@@ -69,6 +72,7 @@ internal sealed partial class BlockEditor
         {
             "explode" when Has("box") => "explode(box(4m, 2m, 3m))",
             "explode" when Has("mesh") => "explode(mesh(rec(2, 3).corners, [[0, 1, 2, 3]]))",
+            "explode" => "explode(solid_extrude(rec(4, 3), :Z * 2))",
             "bounds" when Has("plane:") => "bounds(rec(2, 3), world_xy)",
             "bounds_all" when Has("plane:") => "bounds_all([origin, point(2, 3)], world_xy)",
             "rec" when Has("corner:") => "rec(origin, 3m, 2m)",
@@ -105,6 +109,23 @@ internal sealed partial class BlockEditor
         bool face = type is "Brep" or "Surface" or "Mesh" or "Rectangle" or "Circle";
         string? args = name switch
         {
+            // Supply only the arguments remaining after the implicit receiver.
+            "point" or "vector" when signature.Contains("(y,") => "2",
+            "ellipse" => signature.Contains("radius_x") ? "4, 2" : "2",
+            "interval" => "10",
+            "box" when signature.Contains("xInterval") => "interval(0, 3), interval(0, 2), interval(0, 1)",
+            "box" when signature.Contains("yInterval") => "interval(0, 2), interval(0, 1)",
+            "rgb" => "180, 90",
+            "lerp" when type == "Point" => "point(4, 2), 0.5",
+            "lerp" when type == "Vector" => ":Z, 0.5",
+            "lerp" => "10, 0.5",
+            "atan2" => "1",
+            "min" or "max" => "10",
+            "if" => "1, 0",
+            "contains" => "\"a\"",
+            "intersections" => "line(point(1, -2), point(1, 3))",
+            "sweep" => "circle(1)",
+            "union" or "difference" or "intersection" => "sphere(point(1, 0), 2)",
             "rec" => signature.StartsWith("rec(height)", StringComparison.Ordinal) ? "2m" : "3m, 2m",
             "circle" or "sphere" => "1m",
             "bounds" or "bounds_all" => "world_xy",
@@ -142,6 +163,10 @@ internal sealed partial class BlockEditor
             "pairwise" when type == "Point" => "line",
             "pairwise" when type == "Number" => "(a, b) -> b - a",
             "pairwise" => "(a, b) -> [a, b]",
+            "shortest" or "longest" or "cycle" when type == "Number" => "[1, 2], (a, b) -> a + b",
+            "shortest" or "longest" or "cycle" => "[1, 2], (a, b) -> [a, b]",
+            "strict" when type == "Number" => "2, (a, b) -> a * b",
+            "strict" => "2, (a, b) -> [a, b]",
             "zip" => "[1, 2]",
             "concat" => "[]",
             "group_by" when type == "Number" => "n -> n % 2",
@@ -152,10 +177,11 @@ internal sealed partial class BlockEditor
             "map_branches" => "(items, path) -> len(items)",
             "filter_branches" => "(items, path) -> len(items) > 0",
             "repath" => "path -> [last(path)]",
-            "parent_branch" => "[0, 2, 7]",
-            "item_at" => "[0, 2], 0",
-            "match_parent" => "parents, (v, p) -> v + p",
-            "align_parent" => "parents",
+            "branch" or "parent_branch" => "[0]",
+            "item_at" => "[0], 0",
+            "match_parent" when type == "Number" => "tree([[10], [20]]), (v, p) -> v + p",
+            "match_parent" => "tree([[10], [20]]), (v, p) -> [v, p]",
+            "align_parent" => "tree([[10], [20]])",
             "at" => "0",
             "take" or "drop" or "chunk" => "2",
             _ => null
@@ -193,10 +219,10 @@ internal sealed partial class BlockEditor
         }
         choices.Hide();
         var slots = ArgumentSlots(snippet, start);
+        if (snippet == "out { result: 1 }") slots = [(start + 6, 6), (start + 14, 1)];
         var first = slots.Count > 0 ? slots[0] : (Start: start + snippet.Length, Length: 0);
-        snippetSession = null;
         Replace(start, end - start, snippet, first.Start, first.Length);
-        if (slots.Count > 0) snippetSession = new Snippet(Source, slots, start + snippet.Length);
+        if (slots.Count > 0) snippetSession = new Snippet(Source, slots, start + snippet.Length, snippetSession);
         ValidateCode();
         code.Focus();
     }

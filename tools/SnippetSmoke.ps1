@@ -27,6 +27,31 @@ foreach ($inline in $true,$false) {
             if($list.SelectedIndex -lt 0){throw "Missing selection for $prefix $choice"}
             Send-EditorKey Enter
         }
+        # Deliver characters without key-up. Enter can arrive while C is still down.
+        function Type-Characters([string]$text) {
+            foreach ($c in $text.ToCharArray()) {
+                $m = [Windows.Forms.Message]::Create($box.Handle,0x102,[IntPtr][int]$c,[IntPtr]::Zero)
+                $box.GetType().GetMethod('WndProc',36).Invoke($box,@($m))
+            }
+        }
+        $box.Text=''
+        Type-Characters 'rec'
+        if(!$list.Visible){throw 'No popup before key release'}
+        Send-EditorKey Enter
+        Assert-Slot '3m'
+        Type-Characters 'sq'
+        Send-EditorKey Enter
+        Assert-Slot '25'
+        Type-Characters '16'
+        Send-EditorKey Tab
+        Send-EditorKey Tab
+        Assert-Slot '2m'
+        if($box.Text -cne 'rec(sqrt(16), 2m)'){throw 'Nested snippet changed its outer call'}
+        Start-Example 'circ' 'circle(center:'
+        $box.Select($box.Text.IndexOf('2m'),2)
+        Type-Characters '5'
+        Send-EditorKey Tab
+        if ($box.Text -cne 'circle(origin, 5)' -or $box.SelectionStart -ne $box.TextLength){throw 'Clicked field lost its tab stop'}
         Start-Example 'rec'
         Assert-Slot '3m'
         $box.SelectedText='width'
@@ -41,6 +66,15 @@ foreach ($inline in $true,$false) {
         Assert-Slot 'depth * 1mm'
         Send-EditorKey Tab
         if($box.Text -cne 'rec(w, depth * 1mm)' -or $box.SelectionStart -ne $box.TextLength){throw 'Tab stop after a resized field'}
+        Start-Example 'ou' 'out'
+        Assert-Slot 'result'
+        $box.SelectedText='width'
+        Send-EditorKey Tab
+        Assert-Slot '1'
+        Start-Example 'ov' 'overload('
+        Assert-Slot '(p: Point) -> p.z'
+        Send-EditorKey Tab
+        Assert-Slot '(p: Plane) -> p.origin.z'
         Start-Example 'bo' 'box(base:'
         Assert-Slot 'world_xy'
         Send-EditorKey Tab
