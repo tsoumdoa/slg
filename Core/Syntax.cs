@@ -2,7 +2,11 @@ namespace Slg;
 
 public abstract record Expr;
 public sealed record Number(double Value, string Unit = "") : Expr;
-public sealed record Name(string Id) : Expr;
+public sealed record Name(string Id) : Expr
+{
+    internal int Line { get; init; }
+    internal int Column { get; init; }
+}
 public sealed record Items(Expr[] Values) : Expr;
 public sealed record Let(string Id, Expr Value, Expr Body) : Expr;
 public sealed record Lambda(string[] Parameters, Expr Body) : Expr;

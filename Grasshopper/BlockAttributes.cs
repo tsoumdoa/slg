@@ -1,0 +1,232 @@
+using System.Text.RegularExpressions;
+using Grasshopper.GUI;
+using Grasshopper.GUI.Canvas;
+using Grasshopper.Kernel;
+using Grasshopper.Kernel.Attributes;
+
+namespace Slg;
+
+public sealed partial class BlockComponent
+{
+    private bool compact;
+    private float codeWidth, codeHeight;
+
+    private sealed class BlockAttributes(BlockComponent owner) : GH_ComponentAttributes(owner)
+    {
+        private const float Header = 23, Row = 15, Cell = 6.6f;
+        private static readonly Regex Tokens = new(
+            @"//.*|[a-zA-Z_]\w*|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[a-zA-Z]*|\|>|->|\S",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        private record Run(int Start, string Text, int ColorIndex);
+        private record Line(int Index, Run[] Runs);
+        private Line[] lines = [];
+        private string title = "";
+        private RectangleF toggle;
+        private PointF? dragStart;
+        private PointF originalPivot;
+        private SizeF originalSize;
+
+        private bool OnGrip(PointF point) => !owner.compact &&
+            new RectangleF(Bounds.Right - 13, Bounds.Bottom - 12, 13, 12).Contains(point);
+
+        private static Line Highlight(string text, int number, int limit)
+        {
+            if (text.Length > limit) text = text[..(limit - 1)] + "…";
+            var runs = new List<Run>();
+            foreach (Match token in Tokens.Matches(text))
+            {
+                string word = token.Value;
+                int color = word switch
+                {
+                    "out" or "|>" or "->" => 2,
+                    _ when word.StartsWith("//") => 3,
+                    _ when char.IsDigit(word[0]) || word.Length > 1 && word[0] == '.' => 1,
+                    _ when char.IsLetter(word[0]) && text.AsSpan(token.Index + word.Length).StartsWith("(") => 2,
+                    _ => 0
+                };
+                if (runs.Count > 0 && runs[^1].ColorIndex == color)
+                {
+                    var previous = runs[^1];
+                    runs[^1] = previous with { Text = text[previous.Start..(token.Index + word.Length)] };
+                }
+                else runs.Add(new(token.Index, word, color));
+            }
+            return new(number, runs.ToArray());
+        }
+
+        protected override void Layout()
+        {
+            var source = owner.source.TrimEnd().ReplaceLineEndings("\n").Replace("\t", "    ").Split('\n');
+            bool caption = source[0].TrimStart().StartsWith("//");
+            title = owner.NickName != "SLG" ? owner.NickName :
+                caption ? source[0].TrimStart()[2..].Split('|')[0].Trim() : "";
+            int start = caption ? 1 : 0;
+            bool resized = !owner.compact && owner.codeWidth > 0;
+            int rows = resized ? Math.Max(1, (int)((owner.codeHeight - 12) / Row)) : 12;
+            int count = Math.Min(source.Length - start, owner.compact ? 1 : rows);
+            int limit = owner.compact ? 30 : resized ? (int)((owner.codeWidth - 42) / Cell) : 96;
+            lines = new Line[count];
+            int width = 0;
+            for (int i = 0; i < count; i++)
+            {
+                int index = start + i;
+                if (count > 1 && i == count - 1 && !owner.compact && index < source.Length - 1) index = source.Length - 1;
+                string text = source[index].TrimEnd();
+                width = Math.Max(width, Math.Min(limit, text.Length));
+                lines[i] = Highlight(text, index + 1, limit);
+            }
+            float w = resized ? owner.codeWidth : Math.Max(143, width * Cell + 42);
+            float h = Math.Max(LayoutComponentBox(owner).Height, resized ? owner.codeHeight : count * Row + 12);
+            m_innerBounds = new RectangleF(Pivot.X - w / 2, Pivot.Y - (h + Header) / 2 + Header, w, h);
+            LayoutInputParams(owner, m_innerBounds);
+            LayoutOutputParams(owner, m_innerBounds);
+            // Reserve room for complete port labels even when GH abbreviates them.
+            ExpandPorts(owner.Params.Input, true);
+            ExpandPorts(owner.Params.Output, false);
+            var body = LayoutBounds(owner, m_innerBounds);
+            Bounds = RectangleF.FromLTRB(body.Left, body.Top - Header, body.Right, body.Bottom);
+            toggle = new RectangleF(Bounds.Right - 25, Bounds.Top, 25, Header);
+        }
+
+        private static void ExpandPorts(List<IGH_Param> ports, bool input)
+        {
+            float width = 12 + Math.Min(24, ports.Max(p => p.NickName.Length)) * 5.8f;
+            foreach (var port in ports)
+            {
+                var rect = port.Attributes.Bounds;
+                if (input) rect.X = rect.Right - width;
+                rect.Width = width;
+                port.Attributes.Bounds = rect;
+            }
+        }
+
+        protected override void Render(GH_Canvas canvas, Graphics g, GH_CanvasChannel channel)
+        {
+            if (channel != GH_CanvasChannel.Objects)
+            {
+                base.Render(canvas, g, channel);
+                return;
+            }
+            var box = Bounds;
+            var accent = owner.RuntimeMessageLevel switch
+            {
+                GH_RuntimeMessageLevel.Error => Color.FromArgb(255, 131, 101),
+                GH_RuntimeMessageLevel.Warning => Color.FromArgb(252, 193, 100),
+                _ when owner.Locked => Color.Gray,
+                _ => Color.FromArgb(184, 208, 148)
+            };
+            using var paper = new SolidBrush(Color.FromArgb(37, 36, 33));
+            using var bar = new SolidBrush(Color.FromArgb(48, 47, 43));
+            using var stripe = new SolidBrush(Color.FromArgb(41, 40, 37));
+            using var ivory = new SolidBrush(Color.FromArgb(239, 234, 221));
+            using var amber = new SolidBrush(Color.FromArgb(236, 186, 119));
+            using var sage = new SolidBrush(Color.FromArgb(184, 208, 148));
+            using var muted = new SolidBrush(Color.FromArgb(161, 157, 145));
+            using var state = new SolidBrush(accent);
+            using var rule = new Pen(Color.FromArgb(74, 72, 65), .65f);
+            using var outline = new Pen(Selected ? Color.FromArgb(203, 236, 128) :
+                owner.RuntimeMessageLevel is GH_RuntimeMessageLevel.Warning or GH_RuntimeMessageLevel.Error ? accent : Color.FromArgb(26, 25, 22),
+                Selected ? 2 : 1);
+            using var mono = new Font("Consolas", 12, FontStyle.Regular, GraphicsUnit.Pixel);
+            using var ui = new Font("Segoe UI", 10, FontStyle.Regular, GraphicsUnit.Pixel);
+            using var bold = new Font("Segoe UI", 10, FontStyle.Bold, GraphicsUnit.Pixel);
+            using var fmt = new StringFormat(StringFormat.GenericTypographic);
+            fmt.Alignment = StringAlignment.Near;
+            fmt.FormatFlags |= StringFormatFlags.NoWrap;
+            fmt.LineAlignment = StringAlignment.Center;
+            fmt.Trimming = StringTrimming.EllipsisCharacter;
+            Brush[] inks = [ivory, amber, sage, muted];
+            float y = box.Top + Header;
+            g.FillRectangle(paper, box);
+            g.FillRectangle(bar, box.Left, box.Top, box.Width, Header);
+            g.FillRectangle(state, box.Left, box.Top, 2.5f, Header);
+            g.DrawLine(rule, box.Left, y, box.Right, y);
+            g.DrawString("SLG", bold, state, new RectangleF(box.Left + 10, box.Top, 28, Header), fmt);
+            g.DrawString(title, ui, ivory, new RectangleF(box.Left + 40, box.Top, box.Width - 68, Header), fmt);
+            float tx = toggle.Left + 12, ty = toggle.Top + Header / 2;
+            using var glyph = new Pen(ivory, 1.2f);
+            g.DrawLine(glyph, tx - 4, ty, tx + 4, ty);
+            if (owner.compact) g.DrawLine(glyph, tx, ty - 4, tx, ty + 4);
+
+            float x = m_innerBounds.Left;
+            float top = m_innerBounds.Top + (owner.compact ? (m_innerBounds.Height - lines.Length * Row) / 2 : 6);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                float lineY = top + i * Row;
+                if (i % 2 == 1) g.FillRectangle(stripe, x, lineY, m_innerBounds.Width, Row);
+                fmt.Alignment = StringAlignment.Far;
+                g.DrawString(lines[i].Index.ToString(), ui, muted, new RectangleF(x, lineY, 17, Row), fmt);
+                fmt.Alignment = StringAlignment.Near;
+                foreach (var run in lines[i].Runs)
+                    g.DrawString(run.Text, mono, inks[run.ColorIndex],
+                        new PointF(x + 30 + run.Start * Cell, lineY + Row / 2), fmt);
+            }
+            g.DrawLine(rule, x + 22, y + 4, x + 22, box.Bottom - 4);
+            g.DrawRectangle(outline, box.X, box.Y, box.Width, box.Height);
+            if (!owner.compact)
+                for (int n = 5; n <= 10; n += 4)
+                    g.DrawLine(glyph, box.Right - n, box.Bottom - 2, box.Right - 2, box.Bottom - n);
+            foreach (var param in owner.Params.Input) Port(param, true);
+            foreach (var param in owner.Params.Output) Port(param, false);
+
+            void Port(IGH_Param param, bool input)
+            {
+                var attr = param.Attributes;
+                var grip = input ? attr.InputGrip : attr.OutputGrip;
+                var label = attr.Bounds;
+                fmt.Alignment = input ? StringAlignment.Near : StringAlignment.Far;
+                label.Inflate(-6, 0);
+                g.DrawString(param.NickName, ui, input ? muted : sage, label, fmt);
+                g.FillEllipse(paper, grip.X - 4, grip.Y - 4, 8, 8);
+                g.FillEllipse(input ? ivory : sage, grip.X - 2.5f, grip.Y - 2.5f, 5, 5);
+            }
+        }
+
+        public override GH_ObjectResponse RespondToMouseDown(GH_Canvas sender, GH_CanvasMouseEvent e)
+        {
+            if (e.Button == MouseButtons.Left && OnGrip(e.CanvasLocation))
+            {
+                owner.RecordUndoEvent("Resize SLG panel");
+                dragStart = e.CanvasLocation;
+                originalPivot = Pivot;
+                originalSize = m_innerBounds.Size;
+                return GH_ObjectResponse.Capture;
+            }
+            if (e.Button != MouseButtons.Left || !toggle.Contains(e.CanvasLocation))
+                return base.RespondToMouseDown(sender, e);
+            owner.RecordUndoEvent("Toggle SLG panel");
+            owner.compact = !owner.compact;
+            ExpireLayout();
+            owner.OnDisplayExpired(true);
+            return GH_ObjectResponse.Handled;
+        }
+
+        public override GH_ObjectResponse RespondToMouseMove(GH_Canvas sender, GH_CanvasMouseEvent e)
+        {
+            if (dragStart is not PointF start)
+                return base.RespondToMouseMove(sender, e);
+            owner.codeWidth = Math.Clamp(originalSize.Width + e.CanvasX - start.X, 143, 1800);
+            owner.codeHeight = Math.Clamp(originalSize.Height + e.CanvasY - start.Y,
+                LayoutComponentBox(owner).Height, Math.Max(1600, originalSize.Height));
+            Pivot = new PointF(originalPivot.X + (owner.codeWidth - originalSize.Width) / 2,
+                originalPivot.Y + (owner.codeHeight - originalSize.Height) / 2);
+            ExpireLayout();
+            owner.OnDisplayExpired(true);
+            return GH_ObjectResponse.Handled;
+        }
+
+        public override GH_ObjectResponse RespondToMouseUp(GH_Canvas sender, GH_CanvasMouseEvent e)
+        {
+            if (dragStart == null) return base.RespondToMouseUp(sender, e);
+            dragStart = null;
+            return GH_ObjectResponse.Release;
+        }
+
+        public override GH_ObjectResponse RespondToMouseDoubleClick(GH_Canvas sender, GH_CanvasMouseEvent e)
+        {
+            if (e.Button != MouseButtons.Left) return base.RespondToMouseDoubleClick(sender, e);
+            if (!toggle.Contains(e.CanvasLocation) && !OnGrip(e.CanvasLocation)) owner.EditInline(sender);
+            return GH_ObjectResponse.Handled;
+        }
+    }
+}

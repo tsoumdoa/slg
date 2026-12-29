@@ -24,9 +24,22 @@ pts = point([0, 1, 2, 3] * spacing, 0, elevation)
 out { points: pts, count: len(pts) }
 ```
 
-## Editing blocks in v0.2
+## Editing blocks in v0.3
 
-The canvas shows up to three code lines. Double-click for a compact modal editor over the block, or right-click **Edit SLG…** for a resizable dialog. Review the socket preview and parser diagnostics as you type. **Ctrl+Enter** applies one edit and records a Grasshopper undo event. **Esc** discards the draft. Typing never solves the graph.
+Start a script with a `//` comment to title the panel. Drag the lower-right corner to resize. Right-click **Fit panel to code** to restore automatic sizing. The header minus and plus collapse and expand while keeping the sockets available. Automatic previews show up to 12 rows and 96 characters per row. Resize to see more.
+
+Double-click to type directly over the block, or right-click **Edit SLG…** for a separate dialog. The editor shows ports and syntax diagnostics without executing the draft.
+
+| Key | Action |
+| --- | --- |
+| Ctrl+Space | Suggest functions, local names, existing inputs and known module exports |
+| Dot after a value | Show members with result types |
+| Up / Down, Tab | Select and insert a completion |
+| Ctrl+Shift+F | Format a valid draft, aligning pipes two spaces inside their enclosing expression |
+| Ctrl+Enter | Format, update sockets and apply as one undo event |
+| Esc | Close suggestions, then cancel the draft |
+
+Type hints use the local expression and built-in signatures. An unknown input type gets the full member list. SLG checks actual geometry types at runtime. Apply before switching documents because inline drafts are local to the open canvas.
 
 - Free value names become inputs in first-use order. Names are case-sensitive. Locals, lambda parameters, built-ins, geometry names, properties and public module bindings do not create sockets. Direct calls such as `usable(width)` look up a function at runtime. A misspelled function reports an unknown name. A misspelled value creates a new input.
 - A plain expression returns **R**. Finish with `out { name: expression, other: expression }` for separate outputs. Labels must be unique identifiers. Each expression shares the same locals and gets its own tree. Labels do not bind variables.
@@ -35,6 +48,31 @@ The canvas shows up to three code lines. Double-click for a compact modal editor
 - Connect **lib** before editing so the preview sees its last solved bindings. Reapply after changing which names a module exports. Port changes only happen on Apply. The solver never edits wiring.
 
 For a filter, try `points |> filter(p -> p.z > cutoff) |> sort_by(p -> p.x)`.
+
+## Reading geometry and piping operations
+
+Dots read properties. A pipe passes its left side as the first argument, so `frame.center |> move(z)` means `move(frame.center, z)`. Both work on lists and trees. Operations return new geometry for preview without baking. Try [Lifted frame](examples/frame.slg).
+
+```slg
+frame = origin
+  |> rec(6m, 4m)
+  |> move(z * 2m)
+axis = line(origin, frame.center)
+  |> trim(0.2, 0.8)
+out { outline: frame, axis: axis, tip: axis.end, area: frame.area }
+```
+
+- `rec(width, height)` starts at the origin. `rec(corner, width, height)` extends in positive world X and Y from a point. Both dimensions must be positive.
+- `trim(curve, from, to)` keeps an increasing interval of the normalized parameter domain, with endpoints between 0 and 1. These fractions need not correspond to distance along a nonlinear curve. Lines stay lines. Rectangles and circles produce trimmed curves.
+- In a meter model the example returns area 24 and tip (2.4, 1.6, 1.6). Area uses squared model units.
+
+| Receiver | Members |
+| --- | --- |
+| Point | `.x`, `.y`, `.z` |
+| Vector | `.x`, `.y`, `.z`, `.length` |
+| Line or curve | `.start`, `.end`, `.length` |
+| Circle | `.center`, `.radius`, `.area`, `.length` |
+| Rectangle | `.center`, `.width`, `.height`, `.area`, `.length` |
 
 ## Lists and trees
 
@@ -67,7 +105,7 @@ With a width wired to a, write `a |> usable()` in each block. Names starting wit
 - Bind once with `=`. Separate statements with newlines or semicolons. Use `//` for comments. Lambdas accept one or more parameters, e.g. `(a,b) -> a + b`.
 - Length literals accept mm, cm and m. The host converts them to active model units. deg and rad produce radians. Values are numbers without dimensional type checks.
 - Geometry includes `point`, `vector`, `line`, `circle`, `move`, `divide`, `polyline` and `extrude`. Use `origin`, axis vectors `x`, `y`, `z`, and coordinate properties such as `p.z`. A move copies reference geometry before translation.
-- The editor does not yet highlight syntax or support direct typing into the canvas text. Large operations can still occupy the Rhino UI thread.
+- Syntax colors are shown on the saved panel. Draft text is monochrome. Large operations can still occupy the Rhino UI thread.
 
 ## Build and test
 

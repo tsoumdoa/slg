@@ -69,6 +69,32 @@ public static class Geometry
                 [Point3d a, Point3d b] when a != b => new Line(a, b),
                 _ => throw Expected("line(start, end) with distinct points")
             }),
+            ["rec"] = (Native)(args => args switch
+            {
+                [double w, double h] => Rectangle(Point3d.Origin, w, h),
+                [Point3d corner, double w, double h] => Rectangle(corner, w, h),
+                _ => throw Expected("rec([corner: Point], width, height)")
+            }),
+            ["trim"] = (Native)(args => args switch
+            {
+                [var shape, double a, double b] when a >= 0 && a < b && b <= 1 =>
+                    shape is Line l ? new Line(l.PointAt(a), l.PointAt(b)) :
+                        WithCurve(shape, c => c.Trim(c.Domain.ParameterAt(a), c.Domain.ParameterAt(b))
+                            ?? throw new InvalidOperationException("trim could not produce a curve.")),
+                _ => throw Expected("trim(curve, from, to) with 0 <= from < to <= 1")
+            }),
+            [".center"] = Member("center", v => v switch { Circle c => c.Center, Rectangle3d r => r.Center, _ => null }),
+            [".area"] = Member("area", v => v switch { Circle c => Math.PI * c.Radius * c.Radius, Rectangle3d r => r.Area, _ => null }),
+            [".width"] = Member("width", v => v is Rectangle3d r ? r.Width : null),
+            [".height"] = Member("height", v => v is Rectangle3d r ? r.Height : null),
+            [".radius"] = Member("radius", v => v is Circle c ? c.Radius : null),
+            [".start"] = Member("start", v => v switch { Line l => l.From, Curve c => c.PointAtStart, _ => null }),
+            [".end"] = Member("end", v => v switch { Line l => l.To, Curve c => c.PointAtEnd, _ => null }),
+            [".length"] = Member("length", v => v switch
+            {
+                Line l => l.Length, Vector3d d => d.Length, Curve c => c.GetLength(),
+                Circle c => c.Circumference, Rectangle3d r => r.Circumference, _ => null
+            }),
             ["move"] = (Native)Move,
             ["polyline"] = (Raw)(args => args is [var points]
                 ? MakePolyline(points) : throw Expected("polyline(points)")),
@@ -93,6 +119,19 @@ public static class Geometry
         };
     }
 
+    private static Rectangle3d Rectangle(Point3d corner, double width, double height)
+    {
+        if (!(width > 0 && height > 0 && double.IsFinite(width) && double.IsFinite(height)))
+            throw Expected("rec with positive finite width and height");
+        var plane = Plane.WorldXY;
+        plane.Origin = corner;
+        return new Rectangle3d(plane, width, height);
+    }
+
+    private static Native Member(string name, Func<object, object?> read) => args =>
+        args is [var value] ? read(value) ?? throw Expected($"a valid .{name} receiver, got {value.GetType().Name}")
+            : throw Expected($".{name} without arguments");
+
     private static Native Coordinate(int index) => args => args switch
     {
         [Point3d p] => p[index],
@@ -114,6 +153,10 @@ public static class Geometry
                 return new Line(line.From + v, line.To + v);
             case Circle circle when circle.Translate(v):
                 return circle;
+            case Rectangle3d rectangle:
+                var plane = rectangle.Plane;
+                plane.Origin += v;
+                return new Rectangle3d(plane, rectangle.X, rectangle.Y);
             case GeometryBase source:
                 var copy = source.Duplicate();
                 if (copy != null && copy.Translate(v)) return copy;
@@ -130,6 +173,7 @@ public static class Geometry
         using Curve temporary = profile switch
         {
             Circle circle => new ArcCurve(circle),
+            Rectangle3d rectangle => new PolylineCurve(rectangle.ToPolyline()),
             Line line => new LineCurve(line),
             _ => throw Expected("a curve, circle or line")
         };

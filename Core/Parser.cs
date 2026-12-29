@@ -223,7 +223,7 @@ public sealed class Parser
         }
         if (Take("[")) return new Items(Arguments("]"));
         var token = Current;
-        if (Identifier(token.Text)) return new Name(ReadName());
+        if (Identifier(token.Text)) return new Name(ReadName()) { Line = token.Line, Column = token.Column };
         if (token.Text.Length == 0 || !(char.IsAsciiDigit(token.Text[0]) || token.Text[0] == '.'))
             throw Error(token, "Expected an expression");
 
@@ -244,7 +244,11 @@ public sealed class Parser
         while (true)
         {
             if (Current.Line == tokens[index - 1].Line && Take("(")) value = new Call(value, Arguments(")"));
-            else if (Take(".")) value = new Call(new Name("." + ReadName()), [value]);
+            else if (Take("."))
+            {
+                var token = Current;
+                value = new Call(new Name("." + ReadName()) { Line = token.Line, Column = token.Column }, [value]);
+            }
             else return value;
         }
     }

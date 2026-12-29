@@ -109,6 +109,9 @@ public sealed partial class BlockComponent
     public override bool Write(GH_IWriter writer)
     {
         writer.SetString("SlgSource", source);
+        writer.SetSingle("SlgWidth", codeWidth);
+        writer.SetSingle("SlgHeight", codeHeight);
+        writer.SetBoolean("SlgCompact", compact);
         writer.SetBoolean("SlgAutomatic", !legacy);
         writer.SetInt32("SlgInputCount", Params.Input.Count - 1);
         writer.SetInt32("SlgOutputCount", Params.Output.Count);
@@ -118,6 +121,10 @@ public sealed partial class BlockComponent
     public override bool Read(GH_IReader reader)
     {
         reader.TryGetString("SlgSource", ref source);
+        codeWidth = reader.ItemExists("SlgWidth") ? reader.GetSingle("SlgWidth") : 0;
+        codeHeight = reader.ItemExists("SlgHeight") ? reader.GetSingle("SlgHeight") : 0;
+        if (!(codeWidth is >= 143 and <= 1800 && codeHeight >= 0)) codeWidth = codeHeight = 0;
+        compact = reader.ItemExists("SlgCompact") && reader.GetBoolean("SlgCompact");
         compiled = null;
         module = "";
         // GH restores parameter IDs, wires and persistent values by index.

@@ -36,8 +36,8 @@ public sealed partial class BlockComponent : GH_Component
         var bitmap = new Bitmap(24, 24);
         using var graphics = Graphics.FromImage(bitmap);
         graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        graphics.Clear(Color.FromArgb(23, 45, 57));
-        using var pen = new Pen(Color.FromArgb(123, 246, 194), 2.5f);
+        graphics.Clear(Color.FromArgb(37, 36, 33));
+        using var pen = new Pen(Color.FromArgb(188, 211, 152), 2.5f);
         graphics.DrawLine(pen, 6, 4, 6, 20);
         graphics.DrawLines(pen, new Point[] { new(10, 5), new(19, 12), new(10, 19) });
         return bitmap;
@@ -158,73 +158,72 @@ public sealed partial class BlockComponent : GH_Component
     {
         base.AppendAdditionalComponentMenuItems(menu);
         Menu_AppendItem(menu, "Edit SLG…", (_, _) => Edit());
+        Menu_AppendItem(menu, "Fit panel to code", (_, _) =>
+        {
+            RecordUndoEvent("Fit SLG panel");
+            codeWidth = codeHeight = 0;
+            compact = false;
+            Attributes.ExpireLayout();
+            OnDisplayExpired(true);
+        });
     }
 
-    private void Edit(bool quick = false)
+    private string[] EditorNames() => DataInputs.Select(p => p.NickName)
+        .Concat(compiled?.ModuleExports.AsEnumerable() ?? []).ToArray();
+
+    private void Edit()
     {
-        using var editor = new BlockEditor(source, Plan);
-        var canvas = Grasshopper.Instances.ActiveCanvas;
-        if (quick && canvas != null)
-        {
-            editor.FormBorderStyle = FormBorderStyle.None;
-            editor.Padding = new Padding(6);
-            var anchor = canvas.PointToScreen(Point.Round(canvas.Viewport.ProjectPoint(Attributes.Bounds.Location)));
-            var area = Screen.FromPoint(anchor).WorkingArea;
-            editor.StartPosition = FormStartPosition.Manual;
-            editor.Location = new Point(Math.Clamp(anchor.X, area.Left, Math.Max(area.Left, area.Right - editor.Width)),
-                Math.Clamp(anchor.Y, area.Top, Math.Max(area.Top, area.Bottom - editor.Height)));
-        }
-        if (editor.ShowDialog(canvas) == DialogResult.OK)
+        using var editor = new BlockEditor(source, Plan, EditorNames());
+        if (editor.ShowDialog(Grasshopper.Instances.ActiveCanvas) == DialogResult.OK)
             ApplySource(editor.Source);
     }
 
-    private sealed class BlockAttributes(BlockComponent owner) : GH_ComponentAttributes(owner)
+    private void EditInline(GH_Canvas canvas)
     {
-        private string[] lines = [];
-
-        protected override void Layout()
+        if (canvas.Controls.OfType<BlockEditor>().FirstOrDefault() is { } open)
         {
-            lines = owner.source.ReplaceLineEndings("\n").Split('\n')
-                .Select(s => s.Trim()).Where(s => s.Length != 0 && !s.StartsWith("//")).Take(4).ToArray();
-            if (lines.Length == 0) lines = ["SLG"];
-            if (lines.Length > 3) lines = [lines[0], lines[1], lines[2] + " …"];
-            var box = LayoutComponentBox(owner);
-            float width = Math.Clamp(lines.Max(s => s.Length) * 6.7f + 18, 68, 210);
-            float height = Math.Max(box.Height, lines.Length * 14 + 10);
-            m_innerBounds = new RectangleF(Pivot.X - width / 2, Pivot.Y - height / 2, width, height);
-            LayoutInputParams(owner, m_innerBounds);
-            LayoutOutputParams(owner, m_innerBounds);
-            Bounds = LayoutBounds(owner, m_innerBounds);
+            open.Focus();
+            return;
         }
-
-        protected override void Render(GH_Canvas canvas, Graphics graphics, GH_CanvasChannel channel)
+        var editor = new BlockEditor(source, Plan, EditorNames())
         {
-            if (channel != GH_CanvasChannel.Objects)
-            {
-                base.Render(canvas, graphics, channel);
-                return;
-            }
-            RenderComponentCapsule(canvas, graphics, true, false, true, true, true, false);
-            var box = RectangleF.Inflate(m_innerBounds, -3, -3);
-            using var background = new SolidBrush(Color.FromArgb(23, 45, 57));
-            graphics.FillRectangle(background, box);
-            using var font = new Font("Consolas", 11, FontStyle.Regular, GraphicsUnit.Pixel);
-            using var ink = new SolidBrush(Color.FromArgb(182, 249, 218));
-            using var format = new StringFormat { FormatFlags = StringFormatFlags.NoWrap,
-                Trimming = StringTrimming.EllipsisCharacter, LineAlignment = StringAlignment.Center };
-            float top = box.Top + (box.Height - 14 * lines.Length) / 2;
-            foreach (var line in lines)
-            {
-                graphics.DrawString(line, font, ink, new RectangleF(box.Left + 4, top, box.Width - 8, 14), format);
-                top += 14;
-            }
-        }
-
-        public override GH_ObjectResponse RespondToMouseDoubleClick(GH_Canvas sender, GH_CanvasMouseEvent e)
+            TopLevel = false, FormBorderStyle = FormBorderStyle.None, Padding = new Padding(6)
+        };
+        var document = canvas.Document;
+        string original = source;
+        void Position()
         {
-            if (e.Button != MouseButtons.Left) return base.RespondToMouseDoubleClick(sender, e);
-            owner.Edit(quick: true);
-            return GH_ObjectResponse.Handled;
+            var box = Attributes.Bounds;
+            var corner = canvas.Viewport.ProjectPoint(box.Location);
+            var end = canvas.Viewport.ProjectPoint(new PointF(box.Right, box.Bottom));
+            int w = Math.Min(canvas.Width, Math.Max(440, (int)(end.X - corner.X)));
+            int h = Math.Min(canvas.Height, Math.Max(245, (int)(end.Y - corner.Y)));
+            editor.SetBounds(Math.Clamp((int)corner.X, 0, canvas.Width - w),
+                Math.Clamp((int)corner.Y, 0, canvas.Height - h), w, h);
         }
+        void Reposition(object? sender, EventArgs e) => Position();
+        void Changed(GH_Canvas sender, GH_CanvasDocumentChangedEventArgs e) => editor.Dispose();
+        editor.Disposed += (_, _) =>
+        {
+            canvas.DocumentChanged -= Changed;
+            canvas.Resize -= Reposition;
+            canvas.ViewportChanged -= Reposition;
+        };
+        editor.Finish = apply =>
+        {
+            if (apply && (source != original || document != OnPingDocument()))
+                throw new InvalidOperationException("Block changed. Copy the draft, cancel and reopen.");
+            if (apply) ApplySource(editor.Source);
+            editor.Dispose();
+            canvas.Focus();
+        };
+        canvas.Controls.Add(editor);
+        canvas.DocumentChanged += Changed;
+        canvas.Resize += Reposition;
+        canvas.ViewportChanged += Reposition;
+        Position();
+        editor.Show();
+        editor.BringToFront();
+        editor.FocusCode();
     }
 }

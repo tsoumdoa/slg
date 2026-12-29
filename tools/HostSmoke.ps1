@@ -61,6 +61,25 @@ Assert-Slg ($block.Attributes.Bounds.Width -gt 100) "Code preview layout failed"
 Write-Output "Grasshopper component, wires, layout and GH_IO snapshots passed"
 
 $block = New-SlgBlock
+Set-SlgCode "// Panel`nout { first: 10, second: 20, third: 30 }"
+$block.Attributes.PerformLayout()
+$full = $block.Attributes.Bounds
+$target = [Drawing.PointF]::new(($full.Right - 12), ($full.Top + 11))
+$click = [Grasshopper.GUI.GH_CanvasMouseEvent]::new([Drawing.Point]::Empty, $target, [Windows.Forms.MouseButtons]::Left, 1, 0)
+$canvas = [Grasshopper.GUI.Canvas.GH_Canvas]::new()
+try {
+    [void]$block.Attributes.RespondToMouseDown($canvas, $click)
+    $block.Attributes.PerformLayout()
+    Assert-Slg ($block.Attributes.Bounds.Width -lt $full.Width) "Panel did not collapse"
+    $copy = New-SlgBlock
+    Read-SlgBlock $copy (Save-SlgBlock)
+    $copy.Attributes.PerformLayout()
+    Assert-Slg ($copy.Attributes.Bounds.Width -eq $block.Attributes.Bounds.Width) "Lost compact state"
+    Assert-Slg ($copy.Params.Output.Count -eq 3) "Lost collapsed outputs"
+    Write-Output "Panel collapse and saved layout passed"
+} finally { $canvas.Dispose() }
+
+$block = New-SlgBlock
 Set-SlgCode 'radius'
 $radius = $block.Params.Input[0]
 $radius.SetPersistentData([Grasshopper.Kernel.Types.GH_Number]::new(5.0))
@@ -100,3 +119,57 @@ $rows = [Slg.Script]::Compile("out { rows: [[1,2], [], [3]] }").RunOutputs()
 $tree = $convert.Invoke($null, @('rows', $rows['rows']))
 Assert-Slg ($tree.PathCount -eq 3 -and $tree.Branches[1].Count -eq 0) "Empty branch lost"
 Write-Output "GH point and empty branch conversions passed"
+
+$frame = [Slg.Script]::Compile([IO.File]::ReadAllText("$PSScriptRoot/../examples/frame.slg"))
+$geo = $frame.RunOutputs($null, [Slg.Geometry]::Library(1))
+Assert-Slg ($convert.Invoke($null,@('outline',$geo['outline'])).Branches[0][0] -is [Grasshopper.Kernel.Types.GH_Rectangle]) "Rectangle conversion"
+Assert-Slg ($geo['area'] -eq 24 -and $geo['tip'].Z -eq 1.6) "Rectangle and line trim"
+Assert-Slg ($geo['outline'].Center.Z -eq 2) "Move before center"
+try {
+    [Slg.Script]::Compile("line(origin, point(1,0))`n  |> trim(0.8, 0.2)").Run($null, $library)
+    throw "Invalid trim accepted"
+} catch { if ($_.Exception.ToString() -notmatch "Line 2, column 6: trim") { throw } }
+
+$block = New-SlgBlock
+Set-SlgCode "out { width: 2, depth: 4 }"
+$canvas = [Grasshopper.GUI.Canvas.GH_Canvas]::new()
+try {
+    $attr = $block.Attributes
+    $attr.PerformLayout()
+    $before = $attr.Bounds
+    function New-SlgMouse($x, $y) {
+        [Grasshopper.GUI.GH_CanvasMouseEvent]::new([Drawing.Point]::Empty,
+            [Drawing.PointF]::new($x, $y), [Windows.Forms.MouseButtons]::Left, 1, 0)
+    }
+    $start = New-SlgMouse ($before.Right-5) ($before.Bottom-4)
+    $end = New-SlgMouse ($before.Right+65) ($before.Bottom+46)
+    Assert-Slg ($attr.RespondToMouseDown($canvas,$start) -eq 'Capture') "Resize capture"
+    [void]$attr.RespondToMouseMove($canvas,$end)
+    Assert-Slg ($attr.RespondToMouseUp($canvas,$end) -eq 'Release') "Resize release"
+    $attr.PerformLayout()
+    Assert-Slg ($attr.Bounds.Location -eq $before.Location -and $attr.Bounds.Width -eq ($before.Width + 70)) "Resize anchor"
+    $copy = New-SlgBlock
+    Read-SlgBlock $copy (Save-SlgBlock)
+    $copy.Attributes.PerformLayout()
+    Assert-Slg ($copy.Attributes.Bounds.Size -eq $attr.Bounds.Size) "Resize persistence"
+    $saved = Save-SlgBlock
+    $click = New-SlgMouse ($before.Left+50) ($before.Top+30)
+    [void]$attr.RespondToMouseDoubleClick($canvas,$click)
+    $editor = $canvas.Controls | Where-Object { $_.GetType().Name -eq 'BlockEditor' }
+    Assert-Slg ($editor.Parent -eq $canvas) "Editor missing from canvas"
+    $code = $editor.Controls | Where-Object { $_ -is [Windows.Forms.RichTextBox] }
+    $code.Text = "bad("
+    $editor.GetType().GetMethod('ApplyCode',36).Invoke($editor,@())
+    Assert-Slg (!$editor.IsDisposed) "Invalid code closed the editor"
+    $editor.Finish.Invoke($false)
+    Assert-Slg ((Save-SlgBlock) -eq $saved -and $editor.IsDisposed) "Cancel modified the block"
+    [void]$attr.RespondToMouseDoubleClick($canvas,$click)
+    $editor = $canvas.Controls | Where-Object { $_.GetType().Name -eq 'BlockEditor' }
+    $code = $editor.Controls | Where-Object { $_ -is [Windows.Forms.RichTextBox] }
+    $code.Text = "origin |> rec(3,2) |> move(z)"
+    $editor.GetType().GetMethod('ApplyCode',36).Invoke($editor,@())
+    Assert-Slg ($editor.IsDisposed -and $block.Params.Output.Count -eq 1) "Apply did not update ports"
+    $src = $block.GetType().GetField('source',36).GetValue($block)
+    Assert-Slg ($src -ceq "origin`n  |> rec(3, 2)`n  |> move(z)") "Apply did not format"
+} finally { $canvas.Dispose() }
+Write-Output "Geometry, resize, inline editing, cancel and auto-format passed"

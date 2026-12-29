@@ -212,6 +212,25 @@ internal sealed class Runtime
         if (--remaining < 0) throw new InvalidOperationException("Evaluation budget exceeded.");
     }
 
+    private object EvaluateCall(Call call, ImmutableDictionary<string, object> env)
+    {
+        var fn = Eval(call.Target, env);
+        var args = Array.ConvertAll(call.Args, e => Eval(e, env));
+        try { return Invoke(fn, args); }
+        catch (ArgumentException ex) when (call.Target is Name { Line: > 0 } name)
+        {
+            throw new InvalidOperationException($"Line {name.Line}, column {name.Column}: {name.Id}: {ex.Message}", ex);
+        }
+    }
+
+    private InvalidOperationException Unknown(Name name)
+    {
+        bool member = name.Id.StartsWith('.');
+        string prefix = name.Line == 0 ? "" : $"Line {name.Line}, column {name.Column}: ";
+        string candidates = member ? " Available members: " + string.Join(", ", globals.Keys.Where(k => k.StartsWith('.'))) : "";
+        return new InvalidOperationException($"{prefix}Unknown {(member ? "member" : "name")} '{name.Id}'.{candidates}");
+    }
+
     private Dictionary<string, object> EvaluateOutputs(Outputs outputs, ImmutableDictionary<string, object> env)
     {
         var results = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -245,10 +264,10 @@ internal sealed class Runtime
                 }),
                 Name n => env.TryGetValue(n.Id, out var local) ? local :
                     globals.TryGetValue(n.Id, out var global) ? global :
-                    throw new InvalidOperationException($"Unknown name '{n.Id}'."),
+                    throw Unknown(n),
                 Outputs outputs => EvaluateOutputs(outputs, env),
                 Items items => Array.ConvertAll(items.Values, e => Eval(e, env)),
-                Call call => Invoke(Eval(call.Target, env), Array.ConvertAll(call.Args, e => Eval(e, env))),
+                Call call => EvaluateCall(call, env),
                 Lambda lambda => (Raw)(args =>
                 {
                     Arity("Function", args, lambda.Parameters.Length);

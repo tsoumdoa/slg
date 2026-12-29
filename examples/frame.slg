@@ -1,0 +1,7 @@
+// Lifted frame
+frame = origin
+  |> rec(6m, 4m)
+  |> move(z * 2m)
+axis = line(origin, frame.center)
+  |> trim(0.2, 0.8)
+out { outline: frame, axis: axis, tip: axis.end, area: frame.area }
