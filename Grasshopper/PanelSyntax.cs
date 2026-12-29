@@ -4,6 +4,7 @@ namespace Slg;
 
 internal static class PanelSyntax
 {
+    internal const float Row = 15, Cell = 6.6f;
     internal static readonly Color[] Colors =
     [
         Color.FromArgb(239, 234, 221), Color.FromArgb(236, 186, 119),

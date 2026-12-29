@@ -13,14 +13,14 @@ public sealed partial class BlockComponent
     private sealed partial class BlockAttributes(BlockComponent owner) : GH_ComponentAttributes(owner)
     {
         internal RectangleF CodeBounds => m_innerBounds;
-        private static float GridPitch(float pitch, GH_Canvas canvas)
-        {
-            float zoom = (float)canvas.Viewport.Zoom;
-            // At overview scales, extra rounding can run past the panel edge.
-            return zoom >= 1.5f ? MathF.Round(pitch * zoom) / zoom : pitch;
-        }
+        internal PointF Local(PointF p) => new(p.X - m_innerBounds.Left, p.Y - m_innerBounds.Top);
+        private float TextTop => owner.compact ? (m_innerBounds.Height - lines.Length * Row) / 2 : 6;
+        private int VisibleRows => Math.Max(1, (int)((m_innerBounds.Height - 12) / Row));
+        private int VisibleColumns => Math.Max(1, (int)((m_innerBounds.Width - 32) / Cell));
+        internal void ConfigureGrid(BlockEditor editor) =>
+            editor.SetGrid(VisibleRows, VisibleColumns, TextTop, previewStart);
 
-        private const float Header = 23, Row = 15, Cell = 6.6f, Grip = 12;
+        private const float Header = 23, Row = PanelSyntax.Row, Cell = PanelSyntax.Cell, Grip = 12;
         private readonly record struct Line(string Number, PanelSyntax.Run[] Runs);
         private Line[] lines = [];
         private string title = "", folded = "";
@@ -139,7 +139,7 @@ public sealed partial class BlockComponent
                 _ => Color.FromArgb(184, 208, 148)
             };
             using var paper = new SolidBrush(Color.FromArgb(37, 36, 33));
-            bool engaged = Selected || owner.inline != null;
+            bool engaged = Selected;
             using var bar = new SolidBrush(engaged ? Color.FromArgb(65, 73, 47) : Color.FromArgb(48, 47, 43));
             using var ivory = new SolidBrush(PanelSyntax.Colors[0]);
             using var amber = new SolidBrush(PanelSyntax.Colors[1]);
@@ -149,7 +149,7 @@ public sealed partial class BlockComponent
             using var rule = new Pen(Color.FromArgb(74, 72, 65), .65f);
             using var outline = new Pen(engaged ? Color.FromArgb(203, 236, 128) :
                 owner.RuntimeMessageLevel is GH_RuntimeMessageLevel.Warning or GH_RuntimeMessageLevel.Error ? accent : Color.FromArgb(26, 25, 22),
-                engaged ? 2 : 1);
+                1.5f);
             using var mono = new Font("Consolas", 12, FontStyle.Regular, GraphicsUnit.Pixel);
             using var ui = new Font("Segoe UI", 10, FontStyle.Regular, GraphicsUnit.Pixel);
             using var bold = new Font("Segoe UI", 10, FontStyle.Bold, GraphicsUnit.Pixel);
@@ -190,39 +190,69 @@ public sealed partial class BlockComponent
             g.DrawLine(glyph, tx - 4, ty, tx + 4, ty);
             if (owner.compact) g.DrawLine(glyph, tx, ty - 4, tx, ty + 4);
 
-            // RichEdit lays out monospace cells and lines in device pixels.
-            // Snap before multiplying by the column/row so rounding cannot
-            // accumulate across a long expression or a tall panel.
-            float step = GridPitch(Row, canvas);
-            float advance = GridPitch(Cell, canvas);
-            float x = m_innerBounds.Left;
-            float top = m_innerBounds.Top + (owner.compact ? (m_innerBounds.Height - lines.Length * Row) / 2 : 6);
-            for (int i = 0; i < lines.Length; i++)
+            float x = m_innerBounds.Left, top = m_innerBounds.Top + TextTop;
+            var draft = owner.inline;
+            int first = draft?.FirstRow ?? 0, offset = draft?.FirstColumn ?? 0;
+            bool preview = draft == null || (!draft.Dirty && first == draft.InitialRow && offset == 0);
+            int count = preview ? lines.Length : Math.Min(VisibleRows, draft!.RowTotal - first);
+            var saved = g.Save();
+            g.SetClip(m_innerBounds, System.Drawing.Drawing2D.CombineMode.Intersect);
+            using var selection = new SolidBrush(Color.FromArgb(85, 98, 65));
+            for (int i = 0; i < count; i++)
             {
-                float lineY = top + i * step;
+                int row = first + i;
+                float lineY = top + i * Row;
+                Line line;
+                if (preview) line = lines[i];
+                else
+                {
+                    string text = draft!.RowText(row);
+                    line = Highlight(text[Math.Min(offset, text.Length)..].TrimEnd(), draft.Number(row), VisibleColumns);
+                }
+                if (draft != null && draft.Start != draft.End)
+                {
+                    int left = Math.Max(0, draft.Column(row, draft.Start) - offset);
+                    int right = draft.Column(row, draft.End) - offset;
+                    if (right > left) g.FillRectangle(selection, x + 30 + left * Cell, lineY, (right - left) * Cell, Row);
+                }
                 if (scrub is { } active && i == active.RowIndex)
-                    g.DrawLine(glyph, x + 30 + active.Column * advance, lineY + Row - 1,
-                        x + 30 + (active.Column + active.Width) * advance, lineY + Row - 1);
+                    g.DrawLine(glyph, x + 30 + active.Column * Cell, lineY + Row - 1,
+                        x + 30 + (active.Column + active.Width) * Cell, lineY + Row - 1);
                 fmt.Alignment = StringAlignment.Far;
-                g.DrawString(lines[i].Number, ui, muted, new RectangleF(x, lineY, 17, Row), fmt);
+                g.DrawString(line.Number, ui, muted, new RectangleF(x, lineY, 17, Row), fmt);
                 fmt.Alignment = StringAlignment.Near;
-                foreach (var run in lines[i].Runs)
+                foreach (var run in line.Runs)
                     g.DrawString(run.Text, mono, inks[run.ColorIndex],
-                        new PointF(x + 30 + run.Start * advance, lineY + Row / 2), fmt);
+                        new PointF(x + 30 + run.Start * Cell, lineY + Row / 2), fmt);
             }
-            if (owner.errorSite is { } site && site.Line > previewStart && site.Line <= previewStart + lines.Length)
+            if (draft != null && draft.Start == draft.End)
+            {
+                int row = draft.RowOf(draft.Start);
+                float cx = x + 30 + (draft.Column(row, draft.Start) - offset) * Cell;
+                float cy = top + (row - first) * Row;
+                if (row >= first && cx >= x + 30) g.DrawLine(glyph, cx, cy, cx, cy + Row - 1);
+            }
+            if (!preview && draft is { Marker: >= 0 })
+            {
+                int row = draft.RowOf(draft.Marker);
+                float left = x + 30 + (draft.Column(row, draft.Marker) - offset) * Cell;
+                float right = x + 30 + (draft.Column(row, draft.MarkerEnd) - offset) * Cell;
+                CodeDiagnostic.Wave(g, Math.Max(x + 30, left), Math.Max(left + Cell, right), top + (row - first + 1) * Row - 1);
+            }
+            else if (preview && owner.errorSite is { } site && site.Line > previewStart && site.Line <= previewStart + lines.Length)
             {
                 int row = site.Line - 1 - previewStart;
                 int pos = site.Column - 1;
                 int end = Math.Min(previewLimit, pos + Math.Max(1, site.Length));
-                CodeDiagnostic.Wave(g, x + 30 + pos * advance, x + 30 + end * advance, top + (row + 1) * step - 1);
+                CodeDiagnostic.Wave(g, x + 30 + pos * Cell, x + 30 + end * Cell, top + (row + 1) * Row - 1);
             }
+            g.Restore(saved);
             g.DrawLine(rule, x + 22, y + 4, x + 22, m_innerBounds.Bottom - 4);
             if (PreviewHeight > 0)
             {
                 var inset = new RectangleF(box.Left + 8, m_innerBounds.Bottom + 5, box.Width - 16, PreviewHeight - 6);
                 g.DrawLine(rule, box.Left + 8, inset.Top - 4, box.Right - 8, inset.Top - 4);
-                if (owner.preview is { } preview) preview.Draw(g, inset);
+                if (owner.preview is { } geometry) geometry.Draw(g, inset);
                 else
                 {
                     fmt.Alignment = StringAlignment.Center;

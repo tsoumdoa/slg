@@ -20,13 +20,48 @@ public sealed partial class BlockComponent
             AssignHandle(canvas.Handle);
         }
 
+        private bool selecting;
+
         protected override void WndProc(ref Message m)
         {
-            const int LeftDown = 0x201;
-            if (m.Msg == LeftDown && !editor.IsDisposed)
+            const int Move = 0x200, LeftDown = 0x201, LeftUp = 0x202, DoubleClick = 0x203, Wheel = 0x20A;
+            if (m.Msg == 0x215) selecting = false; // WM_CAPTURECHANGED
+            if ((m.Msg is Move or LeftDown or LeftUp or DoubleClick or Wheel) && !editor.IsDisposed)
             {
-                var point = canvas.Viewport.UnprojectPoint(new Point((int)m.LParam));
+                var pixel = new Point(unchecked((int)(long)m.LParam));
+                if (m.Msg == Wheel) pixel = canvas.PointToClient(pixel);
+                var point = canvas.Viewport.UnprojectPoint(pixel);
                 var attr = (BlockAttributes)block.Attributes;
+                var local = attr.Local(point);
+                if (selecting && m.Msg is Move or LeftUp)
+                {
+                    if (m.Msg == LeftUp) { selecting = false; canvas.Capture = false; }
+                    else editor.CanvasSelect(local, true);
+                    return;
+                }
+                if (!canvas.Capture && attr.CodeBounds.Contains(point))
+                {
+                    if (m.Msg == Move)
+                    {
+                        Cursor.Current = Cursors.IBeam;
+                        editor.CanvasHover(local, pixel);
+                        return;
+                    }
+                    if (m.Msg == Wheel)
+                    {
+                        editor.ScrollRows((short)((long)m.WParam >> 16) > 0 ? -3 : 3);
+                        return;
+                    }
+                    if (m.Msg is LeftDown or DoubleClick)
+                    {
+                        editor.CanvasSelect(local, Control.ModifierKeys.HasFlag(Keys.Shift), m.Msg == DoubleClick);
+                        selecting = true;
+                        canvas.Capture = true;
+                        return;
+                    }
+                }
+                if (m.Msg == Move) editor.ClearCanvasTip();
+                if (m.Msg != LeftDown) { base.WndProc(ref m); return; }
                 for (int i = 0; i < 3; i++)
                 {
                     if (!attr.ActionBox(i).Contains(point)) continue;

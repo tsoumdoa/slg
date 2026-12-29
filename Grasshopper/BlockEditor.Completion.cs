@@ -69,7 +69,7 @@ internal sealed partial class BlockEditor
             choices.TopIndex = 0;
         }
         finally { choices.EndUpdate(); }
-        Point pos = code.GetPositionFromCharIndex(code.SelectionStart);
+        Point pos = MenuAnchor();
         int width = Math.Min(code.Width, Math.Clamp(matches.Max(m => m.Length) * choices.Font.Height / 2 + Px(26), Px(165), Px(520)));
         int below = code.Height - pos.Y - code.Font.Height;
         int available = Math.Max(pos.Y, below);

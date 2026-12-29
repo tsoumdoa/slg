@@ -17,8 +17,8 @@ public sealed partial class BlockComponent
             var block = (BlockComponent)Owner;
             if (block.compact || block.Locked || block.source != sourceCache || dragStart != null ||
                 !m_innerBounds.Contains(e.CanvasLocation) || canvas.Controls.OfType<BlockEditor>().Any()) return false;
-            int row = (int)Math.Floor((e.CanvasY - m_innerBounds.Top - 6) / GridPitch(Row, canvas));
-            int col = (int)Math.Floor((e.CanvasX - m_innerBounds.Left - 30) / GridPitch(Cell, canvas));
+            int row = (int)Math.Floor((e.CanvasY - m_innerBounds.Top - 6) / Row);
+            int col = (int)Math.Floor((e.CanvasX - m_innerBounds.Left - 30) / Cell);
             if (row < 0 || row >= lines.Length || col < 0) return false;
             scrub = NumericScrub.TryStart(block.source, previewStart + row, row, col, previewLimit, e.ControlX);
             if (scrub == null) return false;

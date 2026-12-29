@@ -32,12 +32,8 @@ internal sealed partial class BlockEditor
             code.ClearUndo();
         }
         baseline = Source;
+        InstallCanvasInput();
         status.TextChanged += (_, _) => Parent?.Invalidate();
-        void UpdateDetails(object? sender, EventArgs e) =>
-            hover.SetToolTip(this, status.Text + Environment.NewLine + header.Text);
-        status.TextChanged += UpdateDetails;
-        header.TextChanged += UpdateDetails;
-        UpdateDetails(null, EventArgs.Empty);
         LayoutPanel();
     }
 
@@ -126,19 +122,7 @@ internal sealed partial class BlockEditor
         int left = Math.Max(6, (int)Math.Round(fontSize * 2.5));
         int top = toolbar + Math.Max(2, (int)Math.Round(fontSize / 2));
         code.SetBounds(left, top, Math.Max(1, w - left - 2), Math.Max(1, ClientSize.Height - top));
-        if (toolbar == 0)
-        {
-            // Leave the header rule, outer stroke and gutter separator on
-            // the canvas. A child HWND otherwise covers the parent paint.
-            int gap = Math.Max(1, (int)Math.Ceiling(grid));
-            int rule = (int)Math.Round(22 * grid);
-            var region = new Region(new Rectangle(gap, gap, Math.Max(0, w - 2 * gap),
-                Math.Max(0, ClientSize.Height - 2 * gap)));
-            region.Exclude(new Rectangle(rule - gap, 0, 2 * gap + 1, ClientSize.Height));
-            Region = region;
-            Invalidate();
-            return;
-        }
+        if (toolbar == 0) return;
         bool compact = w < Px(250);
         int button = Math.Min(Px(compact ? 30 : 59), w / 3);
         format.Text = compact ? "≡" : "Format";
@@ -153,22 +137,12 @@ internal sealed partial class BlockEditor
         Invalidate();
     }
 
-    public void FocusCode(Point? click = null)
-    {
-        code.Focus();
-        if (click is not Point point) return;
-        // Showing RichEdit can scroll to a previous selection. Hit test
-        // against the same first row that was visible on the panel.
-        code.ScrollPosition = Point.Empty;
-        point.Offset(-Left - code.Left, -Top - code.Top);
-        code.Select(code.GetCharIndexFromPosition(point), 0);
-        code.ScrollPosition = Point.Empty;
-    }
+    public void FocusCode() => code.Focus();
 
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        if (code == null || !code.IsHandleCreated) return;
+        if (toolbar == 0 || code == null || !code.IsHandleCreated) return;
         var g = e.Graphics;
         int y = toolbar;
         using var bar = new SolidBrush(header.BackColor);

@@ -304,7 +304,9 @@ public sealed partial class BlockComponent : GH_Component
         string original = source;
         void Position()
         {
-            var box = ((BlockAttributes)Attributes).CodeBounds;
+            var attributes = (BlockAttributes)Attributes;
+            attributes.ConfigureGrid(editor);
+            var box = attributes.CodeBounds;
             Point Project(PointF p) => Point.Round(canvas.Viewport.ProjectPoint(p));
             var corner = Project(box.Location);
             var end = Project(new PointF(box.Right, box.Bottom));
@@ -341,6 +343,6 @@ public sealed partial class BlockComponent : GH_Component
         canvas.Invalidate();
         editor.Show();
         editor.BringToFront();
-        editor.FocusCode(Point.Round(canvas.Viewport.ProjectPoint(click)));
+        editor.PlaceCaret(((BlockAttributes)Attributes).Local(click));
     }
 }
