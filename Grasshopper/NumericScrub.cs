@@ -110,10 +110,10 @@ public sealed partial class BlockComponent
                 // A leading minus can continue the preceding expression. Keep
                 // subtraction intact when a multiline right operand crosses zero.
                 if (start > 0 && display.TrimStart().StartsWith('-'))
-                    foreach (Match token in Tokens.Matches(source[..start]))
+                    foreach (Match token in PanelSyntax.Tokens.Matches(source[..start]))
                         if (!token.Value.StartsWith("//", StringComparison.Ordinal)) previous = token.Value;
                 int minus = -1;
-                foreach (Match token in Tokens.Matches(display))
+                foreach (Match token in PanelSyntax.Tokens.Matches(display))
                 {
                     if (token.Index > col) break;
                     if (col < token.Index + token.Length)

@@ -13,7 +13,7 @@ internal sealed partial class BlockEditor : Form
     private int diagnosticOffset = -1;
     private bool replacing;
     public Action<bool>? Finish { get; set; }
-    public void FocusCode() => code.Focus();
+
     public string Source => code.Text;
 
     public BlockEditor(string source, Func<string, PortPlan> plan, string[] names,
@@ -29,49 +29,19 @@ internal sealed partial class BlockEditor : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         MinimumSize = new Size(400, 230);
         ClientSize = new Size(490, Math.Clamp(185 + 22 * source.Count(c => c == '\n'), 245, 520));
-        Padding = new Padding(14);
         KeyPreview = true;
-        BackColor = Color.FromArgb(48, 47, 43);
+        BackColor = Color.FromArgb(37, 36, 33);
         ForeColor = Color.FromArgb(239, 234, 221);
-
-        header = new Label
-        {
-            Dock = DockStyle.Top, Height = 42,
-            AutoEllipsis = true
-        };
+        header = new Label { AutoEllipsis = true };
         code = new DiagnosticTextBox
         {
-            Dock = DockStyle.Fill, AcceptsTab = true, WordWrap = false, DetectUrls = false,
+            AcceptsTab = true, WordWrap = false, DetectUrls = false,
             BorderStyle = BorderStyle.None, Font = new Font("Consolas", 12),
             ForeColor = Color.FromArgb(239, 234, 221), BackColor = Color.FromArgb(37, 36, 33),
-            Text = source
+            ScrollBars = RichTextBoxScrollBars.None, Text = source
         };
-        status = new Label
-        {
-            Dock = DockStyle.Bottom, Height = 45, TextAlign = ContentAlignment.MiddleLeft,
-            AutoEllipsis = true
-        };
-
-        var buttons = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Bottom, Height = 38, FlowDirection = FlowDirection.RightToLeft
-        };
-        var apply = new Button { Text = "Apply", Width = 90, Height = 30 };
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 90, Height = 30 };
-        var format = new Button { Text = "Format", Width = 80, Height = 30 };
-        format.Click += (_, _) => FormatCode();
-        cancel.Click += (_, _) => Finish?.Invoke(false);
-        foreach (var button in new[] { apply, cancel, format })
-        {
-            button.FlatStyle = FlatStyle.Flat;
-            button.FlatAppearance.BorderSize = 0;
-            button.BackColor = button == apply ? Color.FromArgb(184, 208, 148) : Color.FromArgb(74, 72, 65);
-            button.ForeColor = button == apply ? code.BackColor : ForeColor;
-        }
-        apply.Click += (_, _) => ApplyCode();
-        buttons.Controls.AddRange([apply, cancel, format]);
-        Controls.AddRange([code, header, status, buttons]);
-        CancelButton = cancel;
+        status = new Label { AutoEllipsis = true };
+        SetupPanel();
         status.Click += (_, _) => JumpToDiagnostic();
         SetupChoices();
         SetupTypeHints();
@@ -108,8 +78,13 @@ internal sealed partial class BlockEditor : Form
 
     private string Prefix => Source[..Math.Min(code.SelectionStart, Source.Length)];
 
+    // GH previews keys on its document window and sends letters and digits
+    // to Rhino. End preview here but let RichEdit process the original key.
+    protected override bool ProcessKeyPreview(ref Message msg) =>
+        TopLevel && base.ProcessKeyPreview(ref msg);
+
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData) =>
-        HandleCommand(keyData) || base.ProcessCmdKey(ref msg, keyData);
+        HandleCommand(keyData) || (TopLevel && base.ProcessCmdKey(ref msg, keyData));
 
     private bool HandleCommand(Keys keyData)
     {
@@ -233,7 +208,7 @@ internal sealed partial class BlockEditor : Form
         status.ForeColor = invalid ? Color.FromArgb(255, 150, 119) : ForeColor;
         var context = TypeAt(code.SelectionStart, allowEnd: true);
         status.Text = invalid ? error : context != null
-            ? DescribeHint(context) + (signature != null ? "\n" + signature : "")
+            ? DescribeHint(context) + (signature != null ? "   ·   " + signature : "")
             : signature ?? hint;
     }
 
@@ -249,10 +224,10 @@ internal sealed partial class BlockEditor : Form
             var ports = plan(source);
             typeHints = Editing.InferHints(source, types, out var outputs);
             string inputs = string.Join(", ", ports.Inputs.Select(n => Describe(n, types)).Append("lib"));
-            portSummary = $"In     {inputs}\nOut  {string.Join(", ", ports.Outputs.Select(n => Describe(n, outputs)))}";
+            portSummary = $"In   {inputs}     →     Out   {string.Join(", ", ports.Outputs.Select(n => Describe(n, outputs)))}";
             var kept = ports.KeptInputs.Select(n => $"in {n}").Concat(ports.KeptOutputs.Select(n => $"out {n}"));
             hint = kept.Any() ? $"Keeping unused sockets: {string.Join(", ", kept)}"
-                : "Ctrl+Enter applies   ·   Ctrl+Space suggests   ·   F1 help   ·   Esc cancels";
+                : "Ctrl+Space suggests   ·   F1 help";
             error = "";
             diagnosticOffset = -1;
             code.Mark(-1);

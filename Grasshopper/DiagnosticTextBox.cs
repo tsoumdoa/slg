@@ -1,12 +1,99 @@
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
 namespace Slg;
 
-// RichEdit formatting changes the document, selection and undo stack. Paint a
-// transient marker after the control paints, using its own scrolled positions.
+// Paint diagnostic markers independently of syntax colors, using RichEdit's
+// own scrolled positions.
 internal sealed class DiagnosticTextBox : RichTextBox
 {
+    private string? highlighted;
+    private bool coloring;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr wParam, out IntPtr lParam);
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        highlighted = null;
+        Highlight();
+    }
+
+    protected override void OnFontChanged(EventArgs e)
+    {
+        base.OnFontChanged(e);
+        highlighted = null;
+        Highlight();
+    }
+
+    protected override void OnTextChanged(EventArgs e)
+    {
+        if (coloring) return;
+        Highlight();
+        base.OnTextChanged(e);
+    }
+
+    // RichEdit's Text Object Model formats independent ranges without moving
+    // the selection, caret or viewport. Keep these edits out of undo history.
+    internal void Highlight()
+    {
+        if (!IsHandleCreated || coloring || IsDisposed) return;
+        string text = Text;
+        if (text == highlighted) return;
+        int first = 0, last = text.Length;
+        if (highlighted is { } old)
+        {
+            while (first < last && first < old.Length && text[first] == old[first]) first++;
+            int end = old.Length;
+            while (last > first && end > first && text[last - 1] == old[end - 1]) { last--; end--; }
+            // Only whole lines can be reused. A quote or comment changes everything after it.
+            while (first > 0 && text[first - 1] != '\n') first--;
+            while (last < text.Length && text[last] != '\n') last++;
+        }
+        highlighted = text;
+        const int GetOleInterface = 0x043C, Suspend = -9999995, Resume = -9999994;
+        if (first == last || SendMessageW(Handle, GetOleInterface, IntPtr.Zero, out var ole) == IntPtr.Zero) return;
+        coloring = true;
+        try
+        {
+            dynamic doc = Marshal.GetObjectForIUnknown(ole);
+            doc.Undo(Suspend);
+            try
+            {
+                doc.Freeze();
+                try
+                {
+                    doc.Range(first, last).Font.ForeColor = ColorTranslator.ToOle(ForeColor);
+                    foreach (string line in text[first..last].Split('\n'))
+                    {
+                        foreach (var run in PanelSyntax.Runs(line))
+                        {
+                            if (run.ColorIndex == 0) continue;
+                            int start = first + run.Start;
+                            doc.Range(start, start + run.Text.Length).Font.ForeColor =
+                                ColorTranslator.ToOle(PanelSyntax.Colors[run.ColorIndex]);
+                        }
+                        first += line.Length + 1;
+                    }
+                }
+                finally { doc.Unfreeze(); }
+            }
+            finally { doc.Undo(Resume); }
+        }
+        catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        {
+            // Older RichEdit implementations may not expose TOM via IDispatch.
+            // Leave plain editing available.
+        }
+        finally
+        {
+            Marshal.Release(ole);
+            coloring = false;
+        }
+    }
+
     internal int MarkerStart { get; private set; } = -1;
     internal int MarkerLength { get; private set; }
 

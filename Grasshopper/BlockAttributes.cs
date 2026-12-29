@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Grasshopper.GUI;
 using Grasshopper.GUI.Canvas;
 using Grasshopper.Kernel;
@@ -13,12 +12,9 @@ public sealed partial class BlockComponent
 
     private sealed partial class BlockAttributes(BlockComponent owner) : GH_ComponentAttributes(owner)
     {
+        internal RectangleF CodeBounds => m_innerBounds;
         private const float Header = 23, Row = 15, Cell = 6.6f, Grip = 12;
-        private static readonly Regex Tokens = new(
-            @"""(?:\\.|[^""\\])*""|//.*|:[XYZ]\b|[a-zA-Z_]\w*|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[a-zA-Z]*|\|>|->|\S",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant);
-        private readonly record struct Run(int Start, string Text, int ColorIndex);
-        private readonly record struct Line(string Number, Run[] Runs);
+        private readonly record struct Line(string Number, PanelSyntax.Run[] Runs);
         private Line[] lines = [];
         private string title = "", folded = "";
         private string? sourceCache;
@@ -36,34 +32,7 @@ public sealed partial class BlockComponent
         private static Line Highlight(string text, int number, int limit)
         {
             if (text.Length > limit) text = text[..(limit - 1)] + "…";
-            var runs = new List<Run>();
-            int start = 0, end = 0, color = -1;
-            void Flush()
-            {
-                if (color >= 0) runs.Add(new(start, text[start..end], color));
-            }
-            foreach (Match token in Tokens.Matches(text))
-            {
-                string word = token.Value;
-                int next = word switch
-                {
-                    "out" or "|>" or "->" or "if" or "and" or "or" or "not" or "true" or "false" => 2,
-                    _ when word[0] is '"' or ':' && word.Length > 1 => 1,
-                    _ when word.StartsWith("//") => 3,
-                    _ when char.IsDigit(word[0]) || word.Length > 1 && word[0] == '.' => 1,
-                    _ when char.IsLetter(word[0]) && text.AsSpan(token.Index + word.Length).StartsWith("(") => 2,
-                    _ => 0
-                };
-                if (next != color)
-                {
-                    Flush();
-                    color = next;
-                    start = token.Index;
-                }
-                end = token.Index + token.Length;
-            }
-            Flush();
-            return new(number.ToString(), runs.ToArray());
+            return new(number.ToString(), PanelSyntax.Runs(text).ToArray());
         }
 
         // Moving a block, or dragging within the same row/column, needs only
@@ -160,10 +129,10 @@ public sealed partial class BlockComponent
             using var paper = new SolidBrush(Color.FromArgb(37, 36, 33));
             using var bar = new SolidBrush(Selected ? Color.FromArgb(65, 73, 47) : Color.FromArgb(48, 47, 43));
             using var stripe = new SolidBrush(Color.FromArgb(41, 40, 37));
-            using var ivory = new SolidBrush(Color.FromArgb(239, 234, 221));
-            using var amber = new SolidBrush(Color.FromArgb(236, 186, 119));
-            using var sage = new SolidBrush(Color.FromArgb(184, 208, 148));
-            using var muted = new SolidBrush(Color.FromArgb(161, 157, 145));
+            using var ivory = new SolidBrush(PanelSyntax.Colors[0]);
+            using var amber = new SolidBrush(PanelSyntax.Colors[1]);
+            using var sage = new SolidBrush(PanelSyntax.Colors[2]);
+            using var muted = new SolidBrush(PanelSyntax.Colors[3]);
             using var state = new SolidBrush(accent);
             using var rule = new Pen(Color.FromArgb(74, 72, 65), .65f);
             using var outline = new Pen(Selected ? Color.FromArgb(203, 236, 128) :
@@ -183,11 +152,12 @@ public sealed partial class BlockComponent
             g.FillRectangle(bar, box.Left, box.Top, box.Width, Header);
             g.FillRectangle(state, box.Left, box.Top, 2.5f, Header);
             g.DrawLine(rule, box.Left, y, box.Right, y);
-            g.DrawString("SLG", bold, state, new RectangleF(box.Left + 10, box.Top, 28, Header), fmt);
+            DrawMark(g, box.Left + 6, box.Top + 3, 17, accent);
+            g.DrawString("SLG", bold, state, new RectangleF(box.Left + 26, box.Top, 26, Header), fmt);
             float badge = folded.Length == 0 || scrub != null ? 0 : 60;
             g.DrawString(scrub == null ? owner.errorCaption ?? title : $"{scrub.Value}   ↔   Esc cancels",
                 scrub == null ? ui : bold, scrub == null ? (owner.errorCaption == null ? ivory : state) : amber,
-                new RectangleF(box.Left + 40, box.Top, box.Width - 68 - badge, Header), fmt);
+                new RectangleF(box.Left + 54, box.Top, box.Width - 82 - badge, Header), fmt);
             if (badge > 0)
             {
                 fmt.Alignment = StringAlignment.Far;
@@ -321,7 +291,7 @@ public sealed partial class BlockComponent
         {
             if (e.Button != MouseButtons.Left) return base.RespondToMouseDoubleClick(sender, e);
             if (!toggle.Contains(e.CanvasLocation) && !OnGrip(e.CanvasLocation) && !Control.ModifierKeys.HasFlag(Keys.Alt))
-                owner.EditInline(sender);
+                owner.EditInline(sender, e.CanvasLocation);
             return GH_ObjectResponse.Handled;
         }
     }

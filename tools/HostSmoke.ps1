@@ -158,6 +158,24 @@ try {
     $editor = $canvas.Controls | Where-Object { $_.GetType().Name -eq 'BlockEditor' }
     Assert-Slg ($editor.Parent -eq $canvas) "Editor missing from canvas"
     $code = $editor.Controls | Where-Object { $_ -is [Windows.Forms.RichTextBox] }
+    # Exercise the same parent preview route that forwards typing to Rhino.
+    $parent = [Windows.Forms.Form]::new()
+    $parent.KeyPreview = $true
+    $parent.Controls.Add($canvas)
+    $script:escaped = 0
+    $parent.add_KeyDown({ $script:escaped++ })
+    $process = [Windows.Forms.Control].GetMethod('ProcessKeyMessage',36)
+    foreach ($key in [Windows.Forms.Keys]::A,[Windows.Forms.Keys]::D7,[Windows.Forms.Keys]::Delete) {
+        $msg = [Windows.Forms.Message]::Create($code.Handle,0x100,[IntPtr][int]$key,[IntPtr]0)
+        [void]$process.Invoke($code,@($msg))
+    }
+    Assert-Slg ($script:escaped -eq 0) "Editor forwarded typing to host"
+    $probe = [Windows.Forms.TextBox]::new()
+    $parent.Controls.Add($probe)
+    [void]$process.Invoke($probe,@($msg))
+    Assert-Slg ($script:escaped -eq 1) "Preview test failed to detect ordinary forwarded key"
+    $parent.Controls.Remove($canvas)
+    $parent.Dispose()
     $code.Text = "bad("
     $editor.GetType().GetMethod('ApplyCode',36).Invoke($editor,@())
     Assert-Slg (!$editor.IsDisposed) "Invalid code closed the editor"

@@ -17,7 +17,7 @@ This produces four uncapped surfaces. The last three radii are all 200 mm. The p
 2. Open Grasshopper's **File → Special Folders → Components Folder**. Close Rhino. Put **Slg.Grasshopper.gha** and **Slg.Core.dll** together in an SLG subfolder there, then reopen Rhino.
 3. Search for **SLG Block** under **Maths → Script**. Wire R to a Panel. The starter script should return 1, 4, 9.
 4. Double-click the component or choose **Edit SLG…**. Paste the example above and press **Ctrl+Enter**. The last expression becomes R. Source is saved with the definition.
-5. Try the following script. Apply it first, then connect sliders to **spacing** and **elevation**. With values 200 and 50, the last point is (600, 0, 50) and the count is 4.
+5. Try the following script. Run it first, then connect sliders to **spacing** and **elevation**. With values 200 and 50, the last point is (600, 0, 50) and the count is 4.
 
 ```slg
 pts = point([0, 1, 2, 3] * spacing, 0, elevation)
@@ -38,7 +38,7 @@ The generator renders real Grasshopper components offscreen and checks the catal
 
 ## Working with real inputs
 
-Start with [sliders, faces and tree addresses](docs/Inputs.md). Type `rec(width, depth)`, apply with Ctrl+Enter, then connect two Number Sliders to the new inputs. Use `explode()` on Breps, meshes or boxes to get sortable faces. Right-click **Tree access** to preserve a singleton tree on a specific socket.
+Start with [sliders, faces and tree addresses](docs/Inputs.md). Type `rec(width, depth)`, run with Ctrl+Enter, then connect two Number Sliders to the new inputs. Use `explode()` on Breps, meshes or boxes to get sortable faces. Right-click **Tree access** to preserve a singleton tree on a specific socket.
 
 ## Wired examples
 
@@ -62,7 +62,7 @@ The local Windows package includes fourteen Grasshopper definitions, including t
 
 In Canopies, edit the middle block and type `pads.` to see rectangle members. Try `pads.center.` to switch to point members. Press Esc to dismiss suggestions and Esc again to cancel.
 
-## Editing blocks in v0.8
+## Editing blocks in v0.8.1
 
 **Alt+drag a number** horizontally on an expanded saved panel. Eight screen pixels change the last written digit by one. For example, drag `1.20m` right 16 pixels for `1.22m`. The header shows the pending value. Release to apply once, or press Esc to cancel. Units, precision and exponent spelling survive. Strings and comments are excluded.
 
@@ -72,7 +72,7 @@ Hover a name or move the caret onto it for its inferred type. **F1** opens the s
 
 Start a script with a `//` comment to title the panel. Drag the lower-right corner to resize. Right-click **Fit panel to code** to restore automatic sizing. The header minus and plus collapse and expand while keeping the sockets available. Automatic previews show up to 12 rows and 96 characters per row. Resize to see more.
 
-Double-click to type directly over the block, or right-click **Edit SLG…** for a separate dialog. The editor shows ports and syntax diagnostics without executing the draft.
+Double-click a line to edit it in place. The editor follows the canvas zoom and shares the panel’s line numbers and syntax colors. **Format** tidies the draft, **Cancel** discards it and **▶ Run** formats and solves it. Right-click **Edit SLG…** for a separate dialog. The editor shows ports and syntax diagnostics without executing the draft.
 
 | Key | Action |
 | --- | --- |
@@ -82,20 +82,20 @@ Double-click to type directly over the block, or right-click **Edit SLG…** for
 | Up / Down or Page Up / Page Down, then Tab | Navigate and insert a completion |
 | F8 or click an error | Select the underlined token. Shared module errors belong to the connected Panel |
 | Ctrl+Shift+F | Format a valid draft, aligning pipes two spaces inside their enclosing expression |
-| Ctrl+Enter | Format, update sockets and apply as one undo event |
+| Ctrl+Enter | Format, update sockets and run as one undo event |
 | Esc | Close suggestions, then cancel the draft |
 
 A coral wave marks the offending token in the editor and the last runtime failure on the saved panel. Try `circel(origin, 1m)` to see the suggested correction. Syntax errors appear while typing. Runtime checks run on solve. Editing clears stale runtime messages.
 
 Opening the editor takes a snapshot of connected data, stored values and declared Grasshopper parameter types. For unsolved SLG outputs it follows upstream scripts without evaluating them. Output hints describe the item type. Unknown or mixed types get a broader list of suggestions. Large generic inputs over 4,096 items skip inspection. Reopen after rewiring to refresh the snapshot.
 
-After a pipe, signature help leaves out the argument supplied by the pipe. For example, `origin |> rec(` prompts for width and height. Hints also follow local functions and lambda parameters in operations such as `map` and `filter`. SLG checks actual geometry types at runtime. Reopening a failed block shows its latest runtime error. Errors marked `lib` refer to the connected module. Apply before switching documents because inline drafts are local to the open canvas.
+After a pipe, signature help leaves out the argument supplied by the pipe. For example, `origin |> rec(` prompts for width and height. Hints also follow local functions and lambda parameters in operations such as `map` and `filter`. SLG checks actual geometry types at runtime. Reopening a failed block shows its latest runtime error. Errors marked `lib` refer to the connected module. Run before switching documents because inline drafts are local to the open canvas.
 
 - Free value names become inputs in first-use order. Names are case-sensitive. Locals, lambda parameters, built-ins, geometry names, properties and public module bindings do not create sockets. Direct calls such as `usable(width)` look up a function at runtime. A misspelled function reports an unknown name. A misspelled value creates a new input.
 - A plain expression returns **R**. Finish with `out { name: expression, other: expression }` for separate outputs. Labels must be unique identifiers. Each expression shares the same locals and gets its own tree. Labels do not bind variables.
 - Reordering preserves sockets by name. Renaming creates a new socket. A removed input with wires or stored data, or a removed output with recipients, stays visible and unused. Restore the name to reuse it, or disconnect it, clear stored data and apply again to prune it. To keep the original result wire, include `R` as one of the output labels.
-- Saved v0.1 blocks keep their editable inputs until the first Apply. Check the preview before migrating. Keep a copy of the original definition if you need to open it again with v0.1.
-- Connect **lib** before editing so the preview sees its last solved bindings. Reapply after changing which names a module exports. Port changes only happen on Apply. The solver never edits wiring.
+- Saved v0.1 blocks keep their editable inputs until the first Run. Check the preview before migrating. Keep a copy of the original definition if you need to open it again with v0.1.
+- Connect **lib** before editing so the preview sees its last solved bindings. Reapply after changing which names a module exports. Port changes only happen on Run. The solver never edits wiring.
 
 For a filter, try `points |> filter(p -> p.z > cutoff) |> sort_by(p -> p.x)`.
 

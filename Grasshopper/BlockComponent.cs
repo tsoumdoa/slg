@@ -61,10 +61,20 @@ public sealed partial class BlockComponent : GH_Component
         using var graphics = Graphics.FromImage(bitmap);
         graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         graphics.Clear(Color.FromArgb(37, 36, 33));
-        using var pen = new Pen(Color.FromArgb(188, 211, 152), 2.5f);
-        graphics.DrawLine(pen, 6, 4, 6, 20);
-        graphics.DrawLines(pen, new Point[] { new(10, 5), new(19, 12), new(10, 19) });
+        DrawMark(graphics, 0, 0, 24, Color.FromArgb(184, 208, 148));
         return bitmap;
+    }
+
+    internal static void DrawMark(Graphics g, float x, float y, float size, Color color)
+    {
+        var state = g.Save();
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        g.TranslateTransform(x, y);
+        g.ScaleTransform(size / 24, size / 24);
+        using var pen = new Pen(color, 2.6f);
+        g.DrawLine(pen, 5, 4, 5, 20);
+        g.DrawLines(pen, new Point[] { new(10, 5), new(19, 12), new(10, 19) });
+        g.Restore(state);
     }
 
     protected override void RegisterInputParams(GH_InputParamManager p)
@@ -270,7 +280,7 @@ public sealed partial class BlockComponent : GH_Component
             ApplySource(editor.Source);
     }
 
-    private void EditInline(GH_Canvas canvas)
+    private void EditInline(GH_Canvas canvas, PointF click)
     {
         if (canvas.Controls.OfType<BlockEditor>().FirstOrDefault() is { } open)
         {
@@ -280,18 +290,18 @@ public sealed partial class BlockComponent : GH_Component
         var editor = CreateEditor();
         editor.TopLevel = false;
         editor.FormBorderStyle = FormBorderStyle.None;
-        editor.Padding = new Padding(6);
+        editor.MinimumSize = Size.Empty;
+        editor.AutoScaleMode = AutoScaleMode.None;
         var document = canvas.Document;
         string original = source;
         void Position()
         {
-            var box = Attributes.Bounds;
-            var corner = canvas.Viewport.ProjectPoint(box.Location);
-            var end = canvas.Viewport.ProjectPoint(new PointF(box.Right, box.Bottom));
-            int w = Math.Min(canvas.Width, Math.Max(440, (int)(end.X - corner.X)));
-            int h = Math.Min(canvas.Height, Math.Max(245, (int)(end.Y - corner.Y)));
-            editor.SetBounds(Math.Clamp((int)corner.X, 0, canvas.Width - w),
-                Math.Clamp((int)corner.Y, 0, canvas.Height - h), w, h);
+            var box = ((BlockAttributes)Attributes).CodeBounds;
+            Point Project(PointF p) => Point.Round(canvas.Viewport.ProjectPoint(p));
+            var corner = Project(box.Location);
+            var end = Project(new PointF(box.Right, box.Bottom));
+            editor.AnchorToCode(Rectangle.FromLTRB(corner.X, corner.Y, end.X, end.Y),
+                canvas.ClientSize, canvas.Viewport.Zoom);
         }
         void Reposition(object? sender, EventArgs e) => Position();
         void Changed(GH_Canvas sender, GH_CanvasDocumentChangedEventArgs e) => editor.Dispose();
@@ -316,6 +326,6 @@ public sealed partial class BlockComponent : GH_Component
         Position();
         editor.Show();
         editor.BringToFront();
-        editor.FocusCode();
+        editor.FocusCode(Point.Round(canvas.Viewport.ProjectPoint(click)));
     }
 }
