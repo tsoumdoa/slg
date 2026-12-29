@@ -1,0 +1,66 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SLG · Syntax field guide</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:var(--foreground,#f0eee5);font:14px/1.45 var(--font-sans,system-ui);--line:var(--border,#494840);--soft:var(--muted-foreground,#c3bfb1);--leaf:#c3dc96;--coal:#252421}
+main{max-width:1000px;margin:auto}
+input,select,button{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:7px;padding:7px 10px;min-width:0}
+input,select{width:100%}option{background:var(--background,#20201e);color:var(--foreground,#efebdc)}
+button,select{cursor:pointer}button:hover,button:focus-visible,select:focus,input:focus{border-color:#a5b780}button:disabled{opacity:.4;cursor:default}
+.filters{display:grid;grid-template-columns:1.6fr 1fr;gap:8px}
+nav,.tools{display:flex;align-items:center;gap:7px;margin:9px 0}nav select{flex:1;font-weight:600}nav button{font-size:18px;padding:3px 12px}
+small,#position,footer{color:var(--soft);font-size:12px}#position{font-variant-numeric:tabular-nums;white-space:nowrap}
+.tools button{font-size:12px;padding:5px 9px}.on{background:var(--leaf);color:var(--coal);border-color:transparent}
+#state{font-size:12px;margin-left:auto;text-align:right}
+#view{background:var(--coal);color:#eeeade;border-radius:9px;overflow:auto;max-height:430px}
+img{width:100%;display:block;object-fit:contain;max-height:430px;background:#d4d0c7}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 var(--font-mono,Consolas,monospace);margin:0}
+#view pre{padding:18px;color:var(--leaf)}#note{white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0}
+#readout{border-top:1px solid var(--line);padding-top:9px;margin-top:8px}#value{margin-top:4px;max-height:138px;overflow:auto}
+footer{margin:10px 0 0}button:focus-visible{outline:2px solid #a5b780}#lib{margin-top:9px}#lib pre{padding:10px}#lib button{float:right}#none{padding:15px 0}
+@media(max-width:520px){.filters{grid-template-columns:1fr 1fr}.tools{flex-wrap:wrap}#state{width:100%;text-align:left}nav{gap:4px}nav button{padding:4px 8px}#position{font-size:11px}input,select{font-size:13px}}
+</style></head><body><main>
+<div class="filters"><input id="search" type="search" placeholder="Search syntax, e.g. .radius" aria-label="Search examples"><select id="topic" aria-label="Topic"><option value="">All topics</option></select></div>
+<nav><button id="prev" aria-label="Previous example">←</button><select id="pick" aria-label="Example"></select><button id="next" aria-label="Next example">→</button><span id="position"></span></nav>
+<div id="none" hidden>No matching examples. <button id="reset">Clear filters</button></div>
+<article><div id="view"><img alt="" id="panel"><pre id="code" hidden></pre></div>
+<div class="tools"><button id="canvas" class="on">Canvas</button><button id="source">Code</button><button id="copy">Copy code</button><span id="state"></span></div>
+<div id="note"></div><section id="lib" hidden><button id="copylib">Copy module</button><b>Panel → lib</b><pre id="module"></pre></section>
+<div id="readout"><small>OUTPUT · MILLIMETER MODEL</small><pre id="value"></pre></div></article>
+<footer>SLG 0.7 · Offscreen Grasshopper renders · ← → browse · / search</footer>
+</main><script>
+const data=/*CARDS*/[], $=id=>document.getElementById(id);
+if(location.protocol==='file:'){document.body.style.background='#1f1e1b';document.body.style.padding='18px';document.documentElement.style.colorScheme='dark'}
+for(const t of new Set(data.map(d=>d.group)))$('topic').add(new Option(t+' ('+data.filter(d=>d.group===t).length+')',t));
+let hits=[],index=0,showCode=false;
+function filter(){
+ const q=$('search').value.trim().toLowerCase(),topic=$('topic').value;
+ hits=data.filter(d=>(!topic||d.group===topic)&&[d.name,d.code,d.module,d.help].join(' ').toLowerCase().includes(q));
+ if(q)hits.sort((a,b)=>rank(a)-rank(b));
+ function rank(d){const n=d.name.toLowerCase();return n===q?0:n.startsWith(q)?1:d.code.toLowerCase().includes(q)?2:3}
+ $('pick').replaceChildren(...hits.map((d,i)=>new Option(d.name,i)));
+ show(0)
+}
+function show(i){
+ index=i;const d=hits[i];$('none').hidden=!!d;document.querySelector('article').hidden=!d;
+ $('prev').disabled=i<=0;$('next').disabled=i>=hits.length-1;$('pick').disabled=!d;
+ $('position').textContent=(d?i+1:0)+' / '+hits.length;
+ if(!d)return;
+ $('pick').selectedIndex=i;$('panel').src='data:image/png;base64,'+d.png;$('panel').alt=d.code;
+ $('note').textContent=d.help;$('code').textContent=d.code;$('module').textContent=d.module;$('lib').hidden=!d.module;
+ $('value').textContent=d.result;$('readout').hidden=d.native;
+ $('state').textContent=d.native?'Compiled only · needs Rhino':'Evaluated offscreen';
+ $('copy').textContent='Copy code';$('copylib').textContent='Copy module';mode(showCode)
+}
+function mode(code){showCode=code;$('panel').hidden=code;$('panel').style.display=code?'none':'block';$('code').hidden=!code;$('canvas').classList.toggle('on',!code);$('source').classList.toggle('on',code);$('view').scrollTop=0}
+async function copy(id,button){
+ const node=$(id);
+ try{await navigator.clipboard.writeText(node.textContent);$(button).textContent='Copied'}
+ catch{if(id==='code')mode(true);const r=document.createRange();r.selectNodeContents(node);getSelection().removeAllRanges();getSelection().addRange(r);$(button).textContent='Press Ctrl/Cmd+C'}
+}
+$('search').oninput=filter;$('topic').onchange=filter;$('pick').onchange=e=>show(e.target.selectedIndex);
+$('prev').onclick=()=>show(index-1);$('next').onclick=()=>show(index+1);
+$('source').onclick=()=>mode(true);$('canvas').onclick=()=>mode(false);
+$('copy').onclick=()=>copy('code','copy');$('copylib').onclick=()=>copy('module','copylib');
+$('reset').onclick=()=>{$('search').value=$('topic').value='';filter()};
+document.onkeydown=e=>{if(e.target.matches('input,select')||e.ctrlKey||e.metaKey||e.altKey)return;if(e.key==='ArrowRight')$('next').click();if(e.key==='ArrowLeft')$('prev').click();if(e.key==='/'){e.preventDefault();$('search').focus()}};
+filter()
+</script></body></html>

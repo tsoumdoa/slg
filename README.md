@@ -24,6 +24,18 @@ pts = point([0, 1, 2, 3] * spacing, 0, elevation)
 out { points: pts, count: len(pts) }
 ```
 
+## Offscreen syntax gallery
+
+After a Release build on Windows with Rhino 8 installed, run the following command in a fresh process.
+
+```powershell
+pwsh -NoProfile -File tools/BuildGallery.ps1
+```
+
+Open `artifacts/SyntaxGallery/index.html` offline. Choose **Syntax tour** for the guided examples. Use the arrow keys to browse, press / to search and choose **Code** to read or copy the source. Each panel also has its own `.slg` file. The shared library example includes a separate `.lib.slg` for the multiline Panel connected to **lib**.
+
+The generator renders real Grasshopper components offscreen and checks the catalog against registered functions and member names. Evaluated examples use a millimeter model. Results summarize geometry by type and round numbers to six decimals. Examples needing the native Rhino kernel show their code and signatures with a compile-only label. No live Grasshopper document is opened.
+
 ## Wired examples
 
 The local Windows package includes eleven Grasshopper definitions, including the single-block [Lifted frame](examples/frame.slg). Open one with SLG installed and zoom to the geometry in Rhino. The [rail workshop](docs/Workshop.md) includes three blocks and a shared Panel. Each other linked example also runs as a single block.

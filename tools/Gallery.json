@@ -1,0 +1,118 @@
+[
+  {
+    "name": "A row of arches",
+    "help": "A pipe passes its left side as the first argument. The radii match the five center points.",
+    "code": "centers = point(range(5) * 2m, 0)\narches = centers |> map(p -> arc(plane(p), 900mm, 180deg))\nout { curves: arches, count: len(arches) }"
+  },
+  {
+    "name": "Automatic inputs",
+    "help": "Using spacing as a free name creates a socket. Connect a slider. This example supplies 400 in a millimeter model.",
+    "code": "pts = point(range(4) * spacing, 0)\nout { points: pts, count: len(pts) }"
+  },
+  {
+    "name": "One expression",
+    "help": "The last expression becomes R. Bind once with =. Separate statements with a newline or semicolon.",
+    "code": "a = 3; b = 4\n// Diagonal of a right triangle\nsqrt(a * a + b * b)"
+  },
+  {
+    "name": "Numbers and units",
+    "help": "Plain numbers follow the model. Length suffixes convert to model units. Angles become radians.",
+    "code": "out {\n lengths: [2m, 30cm, 45mm, meter],\n angles: [180deg, 1rad, pi],\n numbers: [-2, +4, .75, 1.25e3]\n}"
+  },
+  {
+    "name": "Arithmetic and comparisons",
+    "help": "Parentheses group expressions. % is the remainder. Use == for equality.",
+    "code": "n = (3 + 7) * 2 / 5 - 1\nout { even: n % 2 == 0, tests: [n != 0, n < 4, n <= 3, n > 1, n >= 2] }"
+  },
+  {
+    "name": "Local and world directions",
+    "help": "The frame’s X axis points along world Y. The first shift follows that axis. The second follows world Z.",
+    "code": "p = plane(origin, :Y, :Z)\na = p |> p.x |> 60mm\nb = p |> :Z |> 60mm\nout { local: rec(a, 30mm, 20mm), global: rec(b, 30mm, 20mm) }"
+  },
+  {
+    "name": "Four ways to move",
+    "help": "Use the normal, a displacement vector, a direction with a distance or three world offsets.",
+    "code": "p = world_yz\nout {\nnormal: move(p, 2m).origin,\nvector: move(p, :Z * 2m).origin,\naxis: move(p, :Y, 2m).origin,\nxyz: move(p, 20, 30, 40).origin\n}"
+  },
+  {
+    "name": "Members and chaining",
+    "help": "Read properties with a dot. Use a pipe for a function call. The result of a call can have properties too.",
+    "code": "frame = world_xy |> rotate(25deg) |> rec(4m, 2m)\naxis = line(origin, frame.center) |> trim(0.1, 0.9)\nout { shape: frame, inset: axis, tip: axis.end.x, area: frame.area }"
+  },
+  {
+    "name": "Escaped text",
+    "help": "Use double quotes and backslash escapes. Concatenate text with + and convert numbers with text().",
+    "code": "tag = \"Bay \\\"A\\\"\"\ntag + \"\\nLength\\t\" + text(125) + \" mm\""
+  },
+  {
+    "name": "Lazy conditions",
+    "help": "Only the chosen branch runs. Each value gets its own decision inside map.",
+    "code": "[0, 2, 4] |> map(n -> if(n == 0, 0, 12 / n))"
+  },
+  {
+    "name": "Guard mixed geometry",
+    "help": "The radius check runs only for circles. Combine boolean tests using and, or and not.",
+    "code": "items = [circle(1m), origin, circle(2m)]\nkeep = g -> is_type(g, \"Circle\") and g.radius > 1m\nout { kept: filter(items, keep), flags: [not false, true or false] }"
+  },
+  {
+    "name": "Default arguments",
+    "help": "Parameters can use earlier arguments as defaults. A single untyped argument needs no parentheses.",
+    "code": "doubleIt = n -> n * 2\npad = (w: Number, h: Number = doubleIt(w)) -> rec(w, h)\nout { auto: pad(30).area, custom: pad(30, 20).area }"
+  },
+  {
+    "name": "Overload by type",
+    "help": "A point moves vertically. A plane moves along its own normal. Use map to dispatch for each item.",
+    "code": "lift = overload(\n(p: Point, d = 900mm) -> move(p, :Z, d),\n(p: Plane, d = 300mm) -> move(p, d)\n)\n[origin, world_yz] |> map(lift)"
+  },
+  {
+    "name": "Functions as values",
+    "help": "Call a function parameter, capture earlier bindings and pass a zero-argument lambda.",
+    "code": "factor = 3\nscale = n -> n * factor\napply = (f: Function, x) -> f(x)\nstart = () -> 7\napply(scale, start())"
+  },
+  {
+    "name": "Shared library",
+    "help": "Paste the module into a multiline Grasshopper Panel. Connect it to lib before applying the block. The underscore binding stays private.",
+    "code": "[400mm, 700mm, 900mm] |> map(cut)",
+    "module": "_gap = 5mm\ncut = (length: Number) -> length - 2 * _gap"
+  },
+  {
+    "name": "Matching lists",
+    "help": "Default matching repeats the last value. Explicit modes affect one operation. Strict requires equal lengths.",
+    "code": "a = range(5)\nb = [10, 20]\nadd = (u, v) -> u + v\nout {\ndefaultMatch: a + b,\nrepeat: longest(a, b, add),\nstop: shortest(a, b, add),\nloop: cycle(a, b, add),\nexact: strict(take(a, 2), b, add)\n}"
+  },
+  {
+    "name": "Nested paths",
+    "help": "Tree branches use complete numeric paths. An empty list keeps an empty branch.",
+    "code": "t = tree([[[2, 3], []], [[4, 5]]])\nout {\nkeys: paths(t),\nselected: branch(t, [1, 0]),\ncounts: len(t),\ntotals: branches(t, sum)\n}"
+  },
+  {
+    "name": "Split a collection",
+    "help": "partition gives two lists. Use zero-based at to turn them into separate sockets.",
+    "code": "groups = range(8) |> partition(n -> n % 2 == 0)\nout { even: at(groups, 0), odd: at(groups, 1) }"
+  },
+  {
+    "name": "Plane presets",
+    "help": "World frames, the origin and the fixed X, Y and Z axes are built in. Lowercase x, y, z are aliases.",
+    "code": "out {\nframes: [world_xy, world_yz, world_zx],\naxes: [x, y, z],\nend: origin + :X * 20mm\n}"
+  },
+  {
+    "name": "Bare pipe stages",
+    "help": "A stage with no additional arguments can omit its parentheses. Both sum and sum() consume the previous result.",
+    "code": "range(6) |> filter(n -> n % 2 == 0) |> sum"
+  },
+  {
+    "name": "Return a function",
+    "help": "The inner function remembers factor. You can apply the returned function immediately or save it for map.",
+    "code": "multiply = factor -> n -> factor * n\ntriple = multiply(3)\nout { direct: multiply(4)(5), series: map([1, 2, 3], triple) }"
+  },
+  {
+    "name": "List and tree dispatch",
+    "help": "Typed functions can accept an entire collection. This overload counts items in a list and paths in a tree.",
+    "code": "size = overload(\n(items: List) -> len(items),\n(items: Tree) -> len(paths(items))\n)\nout { list: size([1, 2, 3]), tree: size(tree([[1], [2, 3]])) }"
+  },
+  {
+    "name": "Repeat the last radius",
+    "help": "Four centers meet two radii. The last radius repeats for the remaining centers. The area output reads a member across the entire list.",
+    "code": "pads = point(range(4) * 1m, 0) |> circle([150mm, 300mm])\nout { pads: pads, areas: pads.area }"
+  }
+]
