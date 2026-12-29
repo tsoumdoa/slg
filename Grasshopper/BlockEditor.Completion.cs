@@ -8,7 +8,8 @@ internal sealed partial class BlockEditor
     {
         choices.BackColor = BackColor;
         choices.ForeColor = ForeColor;
-        choices.Font = new Font("Consolas", 10);
+        choices.AccessibleName = "SLG suggestions";
+        choices.Font = choicesFont = new Font("Consolas", 10);
         choices.DrawMode = DrawMode.OwnerDrawFixed;
         choices.ItemHeight = choices.Font.Height + 6;
         choices.DrawItem += (_, e) =>
@@ -45,7 +46,7 @@ internal sealed partial class BlockEditor
         ShowHint();
     }
 
-    private static string Word(string prefix) => Regex.Match(prefix, @"\w*$").Value;
+    private static string Word(string prefix) => Regex.Match(prefix, @"\w*\z").Value;
 
     private void Suggest(bool force)
     {
@@ -56,9 +57,17 @@ internal sealed partial class BlockEditor
         string left = prefix[..(prefix.Length - word.Length)].TrimEnd();
         bool member = left.EndsWith('.');
         bool pipe = left.EndsWith("|>", StringComparison.Ordinal);
-        if (!force && !member && !pipe && !left.EndsWith(':') && word.Length < 2) return;
+        var rename = Regex.Match(left, @"\b(in|out)\s*\{[^{}]*\bfrom$");
+        bool annotation = left.EndsWith(':') && (!Regex.IsMatch(left, @"\w\s*:$") ||
+            Regex.IsMatch(left, @"[(,{]\s*[A-Za-z_]\w*\s*:$") &&
+            (left.LastIndexOf('(') > left.LastIndexOf('{') || Regex.IsMatch(left, @"\bin\s*\{[^}]*$")));
+        if (!force && !rename.Success && !member && !pipe && !annotation && word.Length < 2) return;
         if (member && left.Length >= 2 && char.IsDigit(left[^2]) && Regex.IsMatch(left, @"(?:^|\W)\d+\.$")) return;
-        var matches = Editing.Complete(prefix, names, types);
+        string receiver = "";
+        var matches = rename.Success
+            ? (rename.Groups[1].Value == "in" ? inputNames : outputNames)
+                .Where(n => n.StartsWith(word, StringComparison.OrdinalIgnoreCase)).ToArray()
+            : Editing.CompleteWithReceiver(prefix, names, types, out receiver);
         if (matches.Length == 0) return;
         choices.BeginUpdate();
         try
@@ -69,19 +78,15 @@ internal sealed partial class BlockEditor
             choices.TopIndex = 0;
         }
         finally { choices.EndUpdate(); }
-        Point pos = MenuAnchor();
-        int width = Math.Min(code.Width, Math.Clamp(matches.Max(m => m.Length) * choices.Font.Height / 2 + Px(26), Px(165), Px(520)));
-        int below = code.Height - pos.Y - code.Font.Height;
-        int available = Math.Max(pos.Y, below);
-        int rows = Math.Clamp((available - 4) / choices.ItemHeight, 1, Math.Min(matches.Length, 6));
-        int height = rows * choices.ItemHeight + 4;
-        int y = below >= height ? pos.Y + code.Font.Height : Math.Max(0, pos.Y - height);
-        choices.SetBounds(code.Left + Math.Clamp(pos.X, 0, code.Width - width), code.Top + y, width, height);
-        choices.BringToFront();
+        if (!PlaceChoices(matches)) return;
+        // Exact words like "line" may be values. Keep Enter as a newline
+        // until the user deliberately selects a completion.
+        explicitChoice = force || !matches.Any(m => m.StartsWith(word, StringComparison.Ordinal) &&
+            (m.Length == word.Length || m[word.Length] is '(' or ' '));
         SetHover(null);
         choiceMember = member;
         choicePipe = pipe;
-        choiceReceiver = member || pipe ? Editing.ReceiverType(prefix, types) : "";
+        choiceReceiver = receiver;
         choices.Show();
         ShowChoiceExample();
     }

@@ -10,6 +10,24 @@ public static partial class Editing
     {
         var sites = new Dictionary<Expr, Name[]>(ReferenceEqualityComparer.Instance);
         var program = Parser.ParseForHints(source, sites);
+        return CollectHints(source, types, program, sites, out outputs);
+    }
+
+    // Use one syntax tree for port discovery and lexical hints. Only the
+    // editor needs the declaration site table, so never keep it on a block.
+    public static Script AnalyzeDraft(string source, string? module, IReadOnlyDictionary<string, string>? types,
+        out TypeHint[] hints, out IReadOnlyDictionary<string, string> outputs)
+    {
+        var sites = new Dictionary<Expr, Name[]>(ReferenceEqualityComparer.Instance);
+        var program = Parser.ParseForHints(source, sites);
+        var script = new Script(source, module, program);
+        hints = CollectHints(source, types, program, sites, out outputs);
+        return script;
+    }
+
+    private static TypeHint[] CollectHints(string source, IReadOnlyDictionary<string, string>? types,
+        Expr program, Dictionary<Expr, Name[]> sites, out IReadOnlyDictionary<string, string> outputs)
+    {
         var starts = new List<int> { 0 };
         for (int i = 0; i < source.Length; i++)
         {

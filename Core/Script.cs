@@ -1,4 +1,6 @@
+using System.Collections.Frozen;
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Slg;
 
@@ -8,27 +10,20 @@ public sealed class Script
     private readonly Expr module;
 
     public IReadOnlyList<string> OutputNames { get; }
+    public IReadOnlyList<OutputRename> OutputRenames { get; }
     public IReadOnlySet<string> ModuleExports { get; }
     public IReadOnlyList<InputSpec> DeclaredInputs { get; }
     public string SavedSource { get; }
     private readonly bool named;
 
-    private Script(string source, string? library)
+    internal Script(string source, string? library, Expr? parsed = null)
     {
-        program = Parser.Parse(source);
+        program = parsed ?? Parser.Parse(source);
         DeclaredInputs = Array.Empty<InputSpec>();
-        SavedSource = source;
         if (program is InputBlock block)
         {
             program = block.Body;
             DeclaredInputs = Array.AsReadOnly(block.Ports);
-            foreach (var port in block.Ports.Reverse())
-            {
-                if (port.From == null) continue;
-                int start = port.Start;
-                while (start > 0 && source[start - 1] is ' ' or '\t') start--;
-                SavedSource = SavedSource.Remove(start, port.End - start);
-            }
         }
         try { module = Parser.ParseModule(library ?? ""); }
         catch (FormatException e) { throw new FormatException($"lib: {e.Message}", e); }
@@ -43,6 +38,26 @@ public sealed class Script
         while (result is Let binding) result = binding.Body;
         named = result is Outputs;
         OutputNames = Array.AsReadOnly(result is Outputs outputs ? outputs.Labels : ["R"]);
+        OutputRenames = result is Outputs namedOutputs ? namedOutputs.Renames : [];
+        SavedSource = WithoutRenames(source);
+    }
+
+    // Inputs precede outputs and both sets of clauses are already in source order.
+    // Copy only once, leaving comments, literal strings and the original line endings intact.
+    private string WithoutRenames(string source)
+    {
+        System.Text.StringBuilder? saved = null;
+        int cursor = 0;
+        void Skip(int start, int end)
+        {
+            while (start > cursor && source[start - 1] is ' ' or '\t') start--;
+            (saved ??= new(source.Length)).Append(source, cursor, start - cursor);
+            cursor = end;
+        }
+        foreach (var port in DeclaredInputs)
+            if (port.From != null) Skip(port.Start, port.End);
+        foreach (var port in OutputRenames) Skip(port.Start, port.End);
+        return saved == null ? source : saved.Append(source, cursor, source.Length - cursor).ToString();
     }
 
     public static Script Compile(string source, string? moduleSource = null) => new(source, moduleSource);
@@ -117,12 +132,13 @@ public sealed class Script
     public object Run(IReadOnlyDictionary<string, object>? inputs = null,
         IReadOnlyDictionary<string, object>? library = null)
     {
+        using var budget = ExpansionBudget.Enter();
         var runtime = new Runtime(library);
         var scope = ImmutableDictionary<string, object>.Empty;
         // Module closures capture only earlier declarations, never canvas inputs.
         for (var node = module; node is Let binding; node = binding.Body)
             scope = scope.Add(binding.Id, runtime.Eval(binding.Value, scope));
-        scope = scope.RemoveRange(scope.Keys.Where(k => k.StartsWith('_')));
+        if (!scope.IsEmpty) scope = scope.RemoveRange(scope.Keys.Where(k => k.StartsWith('_')));
         if (inputs != null)
             foreach (var (name, value) in inputs)
             {
@@ -142,17 +158,27 @@ public sealed class Script
 
 internal sealed class Runtime
 {
-    readonly Dictionary<string, object> globals = new();
-    internal IEnumerable<string> Names => globals.Keys;
+    readonly Dictionary<string, object> globals = new(40, StringComparer.Ordinal);
+    readonly IReadOnlyDictionary<string, object> host;
+    Dictionary<string, object>? extensions;
+    internal IEnumerable<string> Names => globals.Keys.Concat(host.Keys).Concat(Extensions.Keys);
+    private static readonly string[] Operators = ["+", "-", "*", "/", "%", "==", "!=", "<", ">", "<=", ">=", "neg"];
+    private static readonly string[] Modes = ["longest", "shortest", "cycle", "strict"];
     readonly double meter;
     int depth;
     int remaining = 2_000_000;
 
     public Runtime(IReadOnlyDictionary<string, object>? library)
     {
-        if (library != null)
-            foreach (var pair in library) globals.Add(pair.Key, pair.Value);
-        meter = Num(globals.GetValueOrDefault("meter", 1d));
+        // GH's frozen library is safe to share. Preserve snapshot semantics and
+        // case-sensitive lookup for arbitrary callers supplying a mutable map.
+        host = library switch
+        {
+            null => FrozenDictionary<string, object>.Empty,
+            FrozenDictionary<string, object> frozen when frozen.Comparer.Equals(StringComparer.Ordinal) => frozen,
+            _ => new Dictionary<string, object>(library, StringComparer.Ordinal)
+        };
+        meter = Num(host.GetValueOrDefault("meter", 1d));
         globals["overload"] = (Raw)Overload;
         globals["true"] = true;
         globals["false"] = false;
@@ -162,7 +188,7 @@ internal sealed class Runtime
             Arity("not", args, 1);
             return !Boolean(args[0], "not");
         });
-        foreach (var op in new[] { "+", "-", "*", "/", "%", "==", "!=", "<", ">", "<=", ">=", "neg" })
+        foreach (var op in Operators)
         {
             var fallback = library?.GetValueOrDefault(op == "neg" ? "-" : op) as Native;
             globals[op] = (Native)(args =>
@@ -180,7 +206,7 @@ internal sealed class Runtime
                 }
                 if (args is [bool first, bool second] && op is "==" or "!=")
                     return op == "==" ? first == second : first != second;
-                if (fallback != null && args.Any(v => !Numeric(v))) return fallback(args);
+                if (fallback != null && (!Numeric(args[0]) || args.Length == 2 && !Numeric(args[1]))) return fallback(args);
                 double x = Num(args[0]);
                 if (op == "neg") return -x;
                 double y = Num(args[1]);
@@ -194,17 +220,26 @@ internal sealed class Runtime
                 };
             });
         }
-        foreach (var mode in new[] { "longest", "shortest", "cycle", "strict" })
+        foreach (var mode in Modes)
             Register(mode, 3, a => Shapes.Lift(row => Invoke(a[2], row), [a[0], a[1]], mode));
 
-        Register("flatten", 1, a => Shapes.ToTree(a[0]).Branches.Values.SelectMany(b => b).ToArray());
-        Register("paths", 1, a => Shapes.ToTree(a[0]).Branches.Keys.Select(path =>
-            (object)path.Split(';').Select(s => (object)double.Parse(s, System.Globalization.CultureInfo.InvariantCulture)).ToArray()).ToArray());
+        Register("flatten", 1, a =>
+        {
+            var branches = Materialize(a[0]).Branches;
+            ExpansionBudget.Reserve(branches.Values.Sum(b => (long)b.Length));
+            return branches.Values.SelectMany(b => b).ToArray();
+        });
+        Register("paths", 1, a =>
+        {
+            var branches = Materialize(a[0]).Branches;
+            ExpansionBudget.Reserve(branches.Count);
+            return branches.Keys.Select(path => (object)TreeAccess.Address(path)).ToArray();
+        });
         Register("branch", 2, a =>
         {
             var indices = a[1] as object[] ?? [a[1]];
             var path = string.Join(";", indices.Select(Count));
-            return Shapes.ToTree(a[0]).Branches.TryGetValue(path, out var branch)
+            return Materialize(a[0]).Branches.TryGetValue(path, out var branch)
                 ? branch : throw new InvalidOperationException($"Missing branch {{{path}}}.");
         });
         Register("at", 2, a =>
@@ -214,9 +249,13 @@ internal sealed class Runtime
             return i < list.Length ? list[i] : throw new InvalidOperationException($"Index {i} outside list of length {list.Length}.");
         });
         Register("tree", 1, a => Shapes.ToTree(a[0]));
-        Register("branches", 2, a => EachBranch(Shapes.ToTree(a[0]), b => Invoke(a[1], [b])));
-        Register("graft", 1, a => Shapes.ToTree(EachBranch(Shapes.ToTree(a[0]),
-            b => b.Select(v => (object)new object[] { v }).ToArray())));
+        Register("branches", 2, a => EachBranch(Materialize(a[0]), b => Invoke(a[1], [b])));
+        Register("graft", 1, a => Shapes.ToTree(EachBranch(Materialize(a[0]),
+            b =>
+            {
+                ExpansionBudget.Reserve(2L * b.Length);
+                return b.Select(v => (object)new object[] { v }).ToArray();
+            })));
         Collection("map", 2, (b, a) => b.Select(v => Invoke(a[1], [v])).ToArray());
         Collection("filter", 2, (b, a) => b.Where(v => Invoke(a[1], [v]) is bool ok
             ? ok : throw new InvalidOperationException("filter expects a boolean predicate.")).ToArray());
@@ -225,12 +264,37 @@ internal sealed class Runtime
         Collection("sum", 1, (b, _) => b.Sum(Num));
         Collection("average", 1, (b, _) => b.Average(Num));
         Collection("len", 1, (b, _) => (double)b.Length);
-        Collection("take", 2, (b, a) => b.Take(Count(a[1])).ToArray());
-        Collection("chunk", 2, (b, a) => b.Chunk(Count(a[1])).Cast<object>().ToArray());
-        DataOps.Register(globals, Invoke);
-        ParentMatching.Register(globals, Invoke);
-        TreeAccess.Register(globals, Invoke);
+        Collection("take", 2, (b, a) =>
+        {
+            int count = Math.Min(b.Length, Count(a[1]));
+            ExpansionBudget.Reserve(count);
+            return b[..count];
+        });
+        Collection("chunk", 2, (b, a) =>
+        {
+            int size = Count(a[1]);
+            if (size > 0) ExpansionBudget.Reserve(b.Length + (b.Length + (long)size - 1) / size);
+            return b.Chunk(size).Cast<object>().ToArray();
+        });
     }
+
+    // The extension sets used TryAdd after host registration. Keep that lookup
+    // order without constructing dozens of unused callbacks for every solve.
+    private Dictionary<string, object> Extensions
+    {
+        get
+        {
+            if (extensions != null) return extensions;
+            extensions = new(50, StringComparer.Ordinal);
+            DataOps.Register(extensions, Invoke);
+            ParentMatching.Register(extensions, Invoke);
+            TreeAccess.Register(extensions, Invoke);
+            return extensions;
+        }
+    }
+
+    private bool TryGlobal(string id, [NotNullWhen(true)] out object? value) =>
+        globals.TryGetValue(id, out value) || host.TryGetValue(id, out value) || Extensions.TryGetValue(id, out value);
 
     static void Arity(string name, object[] args, int n)
     {
@@ -253,23 +317,39 @@ internal sealed class Runtime
     void Register(string name, int n, Raw f) =>
         globals[name] = (Raw)(a => { Arity(name, a, n); return f(a); });
 
+    static Tree Materialize(object value) => value is Tree { IsFlat: true } tree ? tree : Shapes.ToTree(value);
+
     static Tree EachBranch(Tree tree, Func<object[], object> f) =>
-        new(tree.Branches.Select(p =>
+        tree.MapBranches((_, items) =>
         {
-            var value = f(p.Value);
-            return new KeyValuePair<string, object[]>(p.Key, value as object[] ?? [value]);
-        }));
+            var value = f(items);
+            return value as object[] ?? [value];
+        });
 
     void Collection(string name, int n, Func<object[], object[], object> f) =>
-        Register(name, n, a => a[0] is Tree t ? EachBranch(t, b => f(b, a))
-            : f(a[0] as object[] ?? [a[0]], a));
+        Register(name, n, a =>
+        {
+            object Apply(object[] items)
+            {
+                if (name is "map" or "filter" or "sort_by" or "reverse")
+                    ExpansionBudget.Reserve(items.Length);
+                return f(items, a);
+            }
+            return a[0] is Tree t ? EachBranch(t, Apply) : Apply(a[0] as object[] ?? [a[0]]);
+        });
 
-    object Invoke(object fn, object[] args) => fn switch
+    object Invoke(object fn, object[] args)
     {
-        Native native => Shapes.Lift(a => { Tick(); return native(a); }, args),
-        Raw raw => raw(args),
-        _ => throw new InvalidOperationException("Expected a function.")
-    };
+        if (fn is Raw raw) return raw(args);
+        if (fn is not Native native) throw new InvalidOperationException("Expected a function.");
+        foreach (var arg in args)
+            if (arg is object[] or Tree) return Lift(native, args);
+        Tick();
+        return native(args);
+    }
+
+    private object Lift(Native native, object[] args) =>
+        Shapes.Lift(a => { Tick(); return native(a); }, args);
 
     private string ArgumentType(object value) => value switch
     {
@@ -279,13 +359,14 @@ internal sealed class Runtime
         bool => "Boolean",
         string => "Text",
         _ when Numeric(value) => "Number",
-        _ when globals.GetValueOrDefault("type_of") is Native lookup => (string)lookup([value]),
+        _ when host.GetValueOrDefault("type_of") is Native lookup => (string)lookup([value]),
         _ => value.GetType().Name
     };
 
     internal Lazy<object> Guard(InputSpec port, object value) => new(() =>
     {
-        void Check(object item, string path, int depth)
+        // Build the diagnostic address only while unwinding a failed check.
+        string? Check(object item, int depth)
         {
             Tick();
             if (depth > 192) throw Located($"{port.Site.Location}: Input nested too deeply.");
@@ -294,20 +375,20 @@ internal sealed class Runtime
                 if (item is Tree tree)
                 {
                     foreach (var branch in tree.Branches)
-                        Check(branch.Value, $"{path}{{{branch.Key}}}", depth + 1);
-                    return;
+                        if (Check(branch.Value, depth + 1) is string problem) return $"{{{branch.Key}}}{problem}";
+                    return null;
                 }
                 if (item is object[] items)
                 {
-                    for (int i = 0; i < items.Length; i++) Check(items[i], $"{path}[{i}]", depth + 1);
-                    return;
+                    for (int i = 0; i < items.Length; i++)
+                        if (Check(items[i], depth + 1) is string problem) return $"[{i}]{problem}";
+                    return null;
                 }
             }
             var actual = ArgumentType(item);
-            if (SlgTypes.Score(actual, port.Type!) < 0)
-                throw Located($"{port.Site.Location}: Input '{port.Id}'{path} expects {port.Type}, received {actual}.");
+            return SlgTypes.Score(actual, port.Type!) < 0 ? $" expects {port.Type}, received {actual}." : null;
         }
-        Check(value, "", 0);
+        if (Check(value, 0) is string problem) throw Located($"{port.Site.Location}: Input '{port.Id}'{problem}");
         return value;
     });
 
@@ -397,7 +478,7 @@ internal sealed class Runtime
             // distance in offset(profile, offset). Callable locals take precedence.
             object Function(Expr expr) => expr is Name { Id: "offset" or "mesh" or "plane" } target
                 && env.TryGetValue(target.Id, out var data) && data is not Delegate
-                && globals.TryGetValue(target.Id, out var builtin) ? builtin : Eval(expr, env);
+                && TryGlobal(target.Id, out var builtin) ? builtin : Eval(expr, env);
             var fn = Function(call.Target);
             var args = new object[call.Args.Length];
             for (int i = 0; i < args.Length; i++)
@@ -427,7 +508,7 @@ internal sealed class Runtime
     private InvalidOperationException Unknown(Name name, ImmutableDictionary<string, object> env)
     {
         bool member = name.Id.StartsWith('.');
-        var candidates = globals.Keys.Concat(env.Keys)
+        var candidates = Names.Concat(env.Keys)
             .Where(k => k.StartsWith('.') == member && k.Length > 0 &&
                 (member || char.IsAsciiLetter(k[0]) || k[0] == '_'))
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
@@ -504,7 +585,7 @@ internal sealed class Runtime
                     local is MissingInput missing
                         ? throw Located($"{n.Location}: Missing input: {missing.Id}. Connect data or reapply after changing lib.")
                         : local is Lazy<object> guard ? guard.Value : local :
-                    globals.TryGetValue(n.Id, out var global) ? global :
+                    TryGlobal(n.Id, out var global) ? global :
                     throw Unknown(n, env),
                 Outputs outputs => EvaluateOutputs(outputs, env),
                 Items items => Array.ConvertAll(items.Values, e => Eval(e, env)),

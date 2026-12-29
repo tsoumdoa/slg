@@ -13,6 +13,7 @@ try {
         & "$PSScriptRoot/${name}Smoke.ps1" -Rhino $Rhino -Native
     }
     & "$PSScriptRoot/SliderExamples.ps1" -Rhino $Rhino -Native
+    & "$PSScriptRoot/MenuSmoke.ps1" -Rhino $Rhino -Native
 } finally {
     $core.Dispose()
 }

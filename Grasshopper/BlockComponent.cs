@@ -21,15 +21,32 @@ public sealed class SlgInfo : GH_AssemblyInfo
 
 public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
 {
-    private string source = "[1, 2, 3] |> map(x -> x * x)";
+    private string source = StarterScript;
     private Script? compiled;
     private bool showGeometry;
     private GeometryPreview? preview;
     private CodeDiagnostic? errorSite;
-    private string? errorCaption;
+    private string? errorCaption, warningCaption;
+    private HashSet<IGH_Param>? unused;
+    private bool IsUnused(IGH_Param port) => unused?.Contains(port) == true;
+
+    public override void RemovedFromDocument(GH_Document document)
+    {
+        InterruptEditor();
+        base.RemovedFromDocument(document);
+    }
+
+    private void InterruptEditor()
+    {
+        if (inline is not { } editor) return;
+        if (editor.Dirty) interrupted = new(source, editor.Source);
+        editor.Dispose();
+    }
 
     public override void ClearData()
     {
+        warningCaption = null;
+        unused?.Clear();
         errorCaption = null;
         errorSite = null;
         preview = null;
@@ -40,6 +57,8 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
     {
         RecordUndoEvent("Toggle SLG geometry preview");
         showGeometry = !showGeometry;
+        warningCaption = null;
+        unused?.Clear();
         errorCaption = null;
         errorSite = null;
         preview = null;
@@ -117,6 +136,8 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
 
     private void SolveAtScale(IGH_DataAccess da, double meters)
     {
+        warningCaption = null;
+        unused?.Clear();
         errorCaption = null;
         errorSite = null;
         preview = null;
@@ -141,7 +162,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
                 var name = param.NickName;
                 if (!legacy && !required.Contains(name))
                 {
-                    WarnUnused("input", name);
+                    WarnUnused("input", param);
                     continue;
                 }
                 if (param.SourceCount == 0 && param.VolatileDataCount == 0) continue;
@@ -161,13 +182,17 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
             {
                 var name = legacy ? "R" : Params.Output[i].NickName;
                 if (trees.TryGetValue(name, out var tree)) da.SetDataTree(i, tree);
-                else WarnUnused("output", name);
+                else WarnUnused("output", Params.Output[i]);
             }
             // Drawing is optional. A preview failure must never invalidate solved outputs.
-            if (showGeometry)
+            if (showGeometry && !compact)
             {
                 try { preview = GeometryPreview.Create(results); }
-                catch (Exception e) { AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Preview unavailable. " + e.Message); }
+                catch (Exception e)
+                {
+                    warningCaption ??= "Panel preview unavailable";
+                    AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Preview unavailable. " + e.Message);
+                }
             }
         }
         catch (Exception ex)
@@ -181,32 +206,48 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
             }
             int suggestion = ex.Message.IndexOf("Did you mean", StringComparison.Ordinal);
             errorCaption = suggestion >= 0 ? ex.Message[suggestion..] : ex.Message;
+            if (errorSite is { } mark && !errorCaption.StartsWith("Line "))
+                errorCaption = $"L{mark.Line} · {errorCaption}";
             AddRuntimeMessage(GH_RuntimeMessageLevel.Error, ex.Message);
         }
     }
 
-    private void WarnUnused(string side, string name) =>
+    private void WarnUnused(string side, IGH_Param port)
+    {
+        string name = port.NickName;
+        (unused ??= []).Add(port);
+        warningCaption ??= $"Unused {side} · {name}";
         AddRuntimeMessage(GH_RuntimeMessageLevel.Warning,
             $"Unused {side} '{name}'. Restore its name in code or disconnect, clear stored data and reapply.");
+    }
 
     private static GH_Structure<IGH_Goo> OutputTree(string name, object value)
     {
         var output = new GH_Structure<IGH_Goo>();
-        foreach (var (key, items) in Shapes.ToTree(value).Branches)
-        {
-            var path = new GH_Path(key.Split(';').Select(int.Parse).ToArray());
-            output.EnsurePath(path);
-            foreach (var item in items)
-            {
-                if (item is Delegate) throw new InvalidOperationException($"Output '{name}': call the function before returning it.");
-                var goo = GH_Convert.ToGoo(item)
-                    ?? throw new InvalidOperationException($"Output '{name}': Grasshopper cannot convert {item.GetType().Name}.");
-                if (item is Rhino.Geometry.Sphere or Rhino.Geometry.Cylinder or Rhino.Geometry.Ellipse or string)
-                    OriginalValues.GetValue(goo, _ => item);
-                output.Append(goo, path);
-            }
-        }
+        // Flat outputs need no intermediate sorted tree or string path.
+        if (value is not (Tree or object[])) Append(value, new GH_Path(0));
+        else if (value is object[] flat && flat.Length < 2_000_000 && !flat.Any(v => v is Tree or object[]))
+            Branch(flat, new GH_Path(0));
+        else
+            foreach (var (key, items) in Shapes.ToTree(value).Branches)
+                Branch(items, new GH_Path(key.Split(';').Select(int.Parse).ToArray()));
         return output;
+
+        void Branch(object[] items, GH_Path path)
+        {
+            if (items.Length == 0) output.EnsurePath(path);
+            foreach (var item in items) Append(item, path);
+        }
+
+        void Append(object item, GH_Path path)
+        {
+            if (item is Delegate) throw new InvalidOperationException($"Output '{name}': call the function before returning it.");
+            var goo = GH_Convert.ToGoo(item)
+                ?? throw new InvalidOperationException($"Output '{name}': Grasshopper cannot convert {item.GetType().Name}.");
+            if (item is Rhino.Geometry.Sphere or Rhino.Geometry.Cylinder or Rhino.Geometry.Ellipse or string)
+                OriginalValues.GetValue(goo, _ => item);
+            output.Append(goo, path);
+        }
     }
 
     private static object ReadData(GH_Structure<IGH_Goo> data)
@@ -256,7 +297,8 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
             }
             menu.Items.Add(access);
         }
-        Menu_AppendItem(menu, "Geometry preview", (_, _) => ToggleGeometry(), true, showGeometry);
+        AppendUtilities(menu);
+        Menu_AppendItem(menu, "Wireframe in panel", (_, _) => ToggleGeometry(), true, showGeometry);
         Menu_AppendItem(menu, "SLG reference…", (_, _) => LanguageReference.ShowFor(Grasshopper.Instances.ActiveCanvas));
         Menu_AppendItem(menu, "Fit panel to code", (_, _) =>
         {
@@ -271,9 +313,12 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
     private string[] EditorNames() => DataInputs.Select(p => p.NickName)
         .Concat(compiled?.ModuleExports.AsEnumerable() ?? []).ToArray();
 
+    private BlockEditor NewEditor(bool inlineMode) => new(source, Plan, EditorNames(), EditorTypes(), module,
+        DataInputs.Select(p => p.NickName).ToArray(), Params.Output.Select(p => legacy ? "R" : p.NickName).ToArray(), inlineMode);
+
     private BlockEditor CreateEditor()
     {
-        var editor = new BlockEditor(source, Plan, EditorNames(), EditorTypes());
+        var editor = NewEditor(false);
         // Runtime errors come from the last solve, not a speculative evaluation
         // of a draft. Remove the old diagnostic as soon as the text changes.
         if (RuntimeMessages(GH_RuntimeMessageLevel.Error).FirstOrDefault() is { } message)
@@ -283,11 +328,22 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
 
     private void Edit()
     {
+        if (inline != null) { inline.FocusCode(); return; }
         using var editor = CreateEditor();
+        if (interrupted is { } recovery && recovery.Original == source)
+        {
+            var title = source.ReplaceLineEndings("\n");
+            int end = title.IndexOf('\n');
+            editor.RestoreDraft((end >= 0 && title.TrimStart().StartsWith("//") ? title[..(end + 1)] : "") + recovery.Draft);
+        }
+        interrupted = null;
         if (editor.ShowDialog(Grasshopper.Instances.ActiveCanvas) == DialogResult.OK)
             ApplySource(editor.Source);
     }
 
+    // Unsaved, document-local recovery only. Never serialize an unrun draft.
+    private sealed record InterruptedDraft(string Original, string Draft);
+    private InterruptedDraft? interrupted;
     private Action? positionEditor;
     private BlockEditor? inline;
 
@@ -298,16 +354,13 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
             open.FocusCode();
             return;
         }
-        var editor = new BlockEditor(source, Plan, EditorNames(), EditorTypes());
+        var editor = NewEditor(true);
         editor.TopLevel = false;
         editor.FormBorderStyle = FormBorderStyle.None;
         editor.MinimumSize = Size.Empty;
         editor.AutoScaleMode = AutoScaleMode.None;
         editor.PrepareInline();
         inline = editor;
-        if (RuntimeMessages(GH_RuntimeMessageLevel.Error).FirstOrDefault() is { } message)
-            editor.ReportError(System.Text.RegularExpressions.Regex.Replace(message, @"^Line (\d+),",
-                m => $"Line {Math.Max(1, int.Parse(m.Groups[1].Value) - (editor.Source == editor.FullSource ? 0 : 1))},"));
         var document = canvas.Document;
         string original = source;
         void Position()
@@ -318,15 +371,19 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
             Point Project(PointF p) => Point.Round(canvas.Viewport.ProjectPoint(p));
             var corner = Project(box.Location);
             var end = Project(new PointF(box.Right, box.Bottom));
+            var topLeft = Project(attributes.Bounds.Location);
+            editor.CanvasHeader = Rectangle.FromLTRB(topLeft.X, topLeft.Y,
+                Project(new PointF(attributes.Bounds.Right, attributes.Bounds.Top)).X, corner.Y);
             editor.AnchorToCode(Rectangle.FromLTRB(corner.X, corner.Y, end.X, end.Y),
                 canvas.Viewport.Zoom);
         }
         void Reposition(object? sender, EventArgs e) => Position();
-        void Changed(GH_Canvas sender, GH_CanvasDocumentChangedEventArgs e) => editor.Dispose();
+        void Changed(GH_Canvas sender, GH_CanvasDocumentChangedEventArgs e) => InterruptEditor();
         var outside = new CanvasClicks(canvas, this, editor);
         editor.Disposed += (_, _) =>
         {
             outside.ReleaseHandle();
+            ((BlockAttributes)Attributes).HoverAction = -1;
             inline = null;
             positionEditor = null;
             canvas.DocumentChanged -= Changed;
@@ -338,7 +395,11 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
         {
             if (apply && (source != original || document != OnPingDocument()))
                 throw new InvalidOperationException("Block changed. Copy the draft, cancel and reopen.");
-            if (apply) ApplySource(editor.FullSource);
+            if (apply)
+            {
+                ApplySource(editor.FullSource);
+                ((BlockAttributes)Attributes).CommitDraftSize();
+            }
             editor.Dispose();
             canvas.Focus();
         };
@@ -351,6 +412,11 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
         canvas.Invalidate();
         editor.Show();
         editor.BringToFront();
+        if (interrupted is { } recovery && recovery.Original == source)
+            editor.RestoreDraft(recovery.Draft);
+        interrupted = null;
+        if (!editor.Dirty && RuntimeMessages(GH_RuntimeMessageLevel.Error).FirstOrDefault() is { } message)
+            editor.ReportSavedError(message);
         editor.PlaceCaret(((BlockAttributes)Attributes).Local(click));
     }
 }

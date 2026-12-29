@@ -283,15 +283,20 @@ public static partial class Editing
     public static string ReceiverType(string prefix, IReadOnlyDictionary<string, string>? types = null)
     {
         if (CodePrefix(prefix) is not string code) return "";
-        string left = code[..Regex.Match(code, @"\w*$").Index].TrimEnd();
+        string left = code[..Regex.Match(code, @"\w*\z").Index].TrimEnd();
         return left.EndsWith('.') || left.EndsWith("|>", StringComparison.Ordinal) ? Receiver(left, types) : "";
     }
 
     public static string[] Complete(string prefix, IEnumerable<string>? extra = null,
-        IReadOnlyDictionary<string, string>? types = null)
+        IReadOnlyDictionary<string, string>? types = null) =>
+        CompleteWithReceiver(prefix, extra, types, out _);
+
+    public static string[] CompleteWithReceiver(string prefix, IEnumerable<string>? extra,
+        IReadOnlyDictionary<string, string>? types, out string receiver)
     {
+        receiver = "";
         if (CodePrefix(prefix) is not string code) return [];
-        string word = Regex.Match(code, @"\w*$").Value;
+        string word = Regex.Match(code, @"\w*\z").Value;
         string left = code[..(code.Length - word.Length)].TrimEnd();
         IEnumerable<string> candidates;
         // Here the parser would usually treat the name as a callable. Only
@@ -300,7 +305,7 @@ public static partial class Editing
             candidates = ["x → Vector", "y → Vector", "z → Vector"];
         else if (left.EndsWith('.'))
         {
-            string type = Receiver(left, types);
+            string type = receiver = Receiver(left, types);
             if (type != "" && !Members.ContainsKey(type)) return [];
             candidates = (Members.TryGetValue(type, out var names) ? names : string.Join(" ", Members.Values))
                 .Split(' ').Distinct().Select(m => m + " → " + MemberType(m, type));
@@ -315,7 +320,7 @@ public static partial class Editing
             var locals = Regex.Matches(left, @"\b[A-Za-z_]\w*(?=\s*(?:=(?!=)|->))").Select(m => m.Value);
             bool pipe = left.EndsWith("|>", StringComparison.Ordinal);
             string kind = "";
-            string type = pipe ? Receiver(left, types, out kind) : "";
+            string type = receiver = pipe ? Receiver(left, types, out kind) : "";
             var custom = LocalSignatures(left).ToArray();
             if (left.Contains("in") && ProbeExpression(left) is InputBlock declared)
                 locals = locals.Concat(declared.Ports.Select(p => p.Id)).Distinct();

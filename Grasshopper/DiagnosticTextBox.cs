@@ -9,7 +9,51 @@ namespace Slg;
 internal sealed class DiagnosticTextBox : RichTextBox
 {
     private string? highlighted;
-    private bool coloring;
+    private bool coloring, canvas;
+    internal bool Composing { get; private set; }
+    internal event Action<string>? CompositionChanged;
+
+    [DllImport("imm32.dll")]
+    private static extern IntPtr ImmGetContext(IntPtr window);
+    [DllImport("imm32.dll")]
+    private static extern bool ImmReleaseContext(IntPtr window, IntPtr context);
+    [DllImport("imm32.dll")]
+    private static extern int ImmGetCompositionStringW(IntPtr context, uint index, [Out] byte[] buffer, int size);
+
+    private void ReadComposition()
+    {
+        // RichEdit owns composition and commits the final text. Mirror only
+        // the temporary composition string because its inline HWND is clipped.
+        var window = Handle;
+        var context = ImmGetContext(window);
+        if (context == IntPtr.Zero) return;
+        try
+        {
+            var buffer = new byte[512];
+            int bytes = ImmGetCompositionStringW(context, 8, buffer, buffer.Length);
+            CompositionChanged?.Invoke(bytes > 0 && bytes <= buffer.Length
+                ? System.Text.Encoding.Unicode.GetString(buffer, 0, bytes) : "");
+        }
+        finally { ImmReleaseContext(window, context); }
+    }
+
+    private void EndComposition()
+    {
+        if (!Composing) return;
+        Composing = false;
+        CompositionChanged?.Invoke("");
+    }
+
+    protected override void OnLostFocus(EventArgs e)
+    {
+        EndComposition();
+        base.OnLostFocus(e);
+    }
+    internal void UseCanvas()
+    {
+        canvas = true;
+        highlighted = null;
+    }
     private float rowPixels;
     internal float RowPixels
     {
@@ -58,6 +102,8 @@ internal sealed class DiagnosticTextBox : RichTextBox
     protected override void OnFontChanged(EventArgs e)
     {
         base.OnFontChanged(e);
+        // AnchorToCode updates RowPixels immediately after changing the font.
+        if (canvas) return;
         highlighted = null;
         Highlight();
     }
@@ -65,7 +111,7 @@ internal sealed class DiagnosticTextBox : RichTextBox
     protected override void OnTextChanged(EventArgs e)
     {
         if (coloring) return;
-        Highlight();
+        if (!canvas) Highlight();
         base.OnTextChanged(e);
     }
 
@@ -74,10 +120,13 @@ internal sealed class DiagnosticTextBox : RichTextBox
     internal void Highlight()
     {
         if (!IsHandleCreated || coloring || IsDisposed) return;
-        string text = Text;
-        if (text == highlighted) return;
-        int first = 0, last = text.Length;
-        if (highlighted is { } old)
+        // The hidden RichEdit needs only the paragraph spacing. Set it on
+        // handle creation and zoom, then let inserted paragraphs inherit it.
+        if (canvas && rowPixels <= 0) return;
+        string text = canvas ? "" : Text;
+        if (!canvas && text == highlighted) return;
+        int first = 0, last = canvas ? TextLength : text.Length;
+        if (!canvas && highlighted is { } old)
         {
             while (first < last && first < old.Length && text[first] == old[first]) first++;
             int end = old.Length;
@@ -86,9 +135,9 @@ internal sealed class DiagnosticTextBox : RichTextBox
             while (first > 0 && text[first - 1] != '\n') first--;
             while (last < text.Length && text[last] != '\n') last++;
         }
-        highlighted = text;
+        if (!canvas) highlighted = text;
         const int GetOleInterface = 0x043C, Suspend = -9999995, Resume = -9999994;
-        if (first == last || SendMessageW(Handle, GetOleInterface, IntPtr.Zero, out var ole) == IntPtr.Zero) return;
+        if ((!canvas && first == last) || SendMessageW(Handle, GetOleInterface, IntPtr.Zero, out var ole) == IntPtr.Zero) return;
         coloring = true;
         try
         {
@@ -103,6 +152,7 @@ internal sealed class DiagnosticTextBox : RichTextBox
                     // final paragraph so newly inserted lines inherit the grid.
                     if (rowPixels > 0)
                         doc.Range(first, last + 1).Para.SetLineSpacing(4, rowPixels * 72f / DeviceDpi);
+                    if (canvas) return;
                     doc.Range(first, last).Font.ForeColor = ColorTranslator.ToOle(ForeColor);
                     foreach (string line in text[first..last].Split('\n'))
                     {
@@ -140,14 +190,43 @@ internal sealed class DiagnosticTextBox : RichTextBox
         if (start == MarkerStart && length == MarkerLength) return;
         MarkerStart = start;
         MarkerLength = length;
-        Invalidate();
+        if (!canvas) Invalidate();
+    }
+
+    private void PasteText()
+    {
+        var format = DataFormats.GetFormat(DataFormats.UnicodeText);
+        if (!ReadOnly && CanPaste(format)) Paste(format);
+    }
+
+    protected override bool ProcessCmdKey(ref Message m, Keys keyData)
+    {
+        if (keyData is (Keys.Control | Keys.V) or (Keys.Control | Keys.Shift | Keys.V) or (Keys.Shift | Keys.Insert))
+        {
+            PasteText();
+            return true;
+        }
+        // RichEdit shortcuts can silently reformat a selection or change line
+        // spacing. Clipboard, history and SLG shortcuts retain their normal path.
+        var key = keyData & Keys.KeyCode;
+        var modifiers = keyData & Keys.Modifiers;
+        if (modifiers == Keys.Control && key is Keys.B or Keys.I or Keys.U or Keys.L or Keys.R
+            or Keys.E or Keys.J or Keys.T or Keys.D1 or Keys.D2 or Keys.D5 or Keys.Oemplus) return true;
+        if (modifiers == (Keys.Control | Keys.Shift) && key is Keys.L or Keys.T
+            or Keys.Oemplus or Keys.OemPeriod or Keys.Oemcomma) return true;
+        return base.ProcessCmdKey(ref m, keyData);
     }
 
     protected override void WndProc(ref Message m)
     {
-        const int Paint = 0x000F, PrintClient = 0x0318;
+        const int Paint = 0x000F, PrintClient = 0x0318, PasteMessage = 0x0302;
+        // Leave composition keys (especially Enter and Esc) to the input method.
+        if (m.Msg == 0x10D) Composing = true; // WM_IME_STARTCOMPOSITION
+        if (canvas && m.Msg == 0x10F && ((long)m.LParam & 8) != 0) ReadComposition();
+        if (m.Msg == 0x10E) EndComposition(); // WM_IME_ENDCOMPOSITION
+        if (m.Msg == PasteMessage) { PasteText(); return; }
         base.WndProc(ref m);
-        if (m.Msg is not (Paint or PrintClient) || MarkerStart < 0 || IsDisposed ||
+        if (canvas || m.Msg is not (Paint or PrintClient) || MarkerStart < 0 || IsDisposed ||
             !IsHandleCreated || MarkerStart + MarkerLength > TextLength) return;
         var first = GetPositionFromCharIndex(MarkerStart);
         if (first.Y >= ClientSize.Height || first.Y + Font.Height < 0) return;

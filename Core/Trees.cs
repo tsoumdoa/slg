@@ -6,13 +6,28 @@ namespace Slg;
 /// <summary>Branches keyed by canonical Grasshopper paths, e.g. "0;12".</summary>
 public sealed class Tree
 {
+    private static readonly IComparer<string> PathOrder = Comparer<string>.Create(ComparePaths);
     public IReadOnlyDictionary<string, object[]> Branches { get; }
+    // SLG treats branch arrays as immutable. Only canonical flat trees inside the
+    // host output bound can use direct lookup without rematerializing paths.
+    internal bool IsFlat { get; }
+    private static void Inspect(object[] items, ref long remaining)
+    {
+        if (remaining < 0) return;
+        remaining -= items.Length + 1L;
+        if (remaining < 0) return;
+        foreach (var item in items)
+            if (item is object[] or Tree) { remaining = -1; break; }
+    }
 
     public Tree(IEnumerable<KeyValuePair<string, object[]>> branches)
     {
-        var sorted = new SortedDictionary<string, object[]>(Comparer<string>.Create(ComparePaths));
+        var sorted = new SortedDictionary<string, object[]>(PathOrder);
+        long remaining = ExpansionBudget.Limit - 1;
         foreach (var (path, items) in branches)
         {
+            ExpansionBudget.Reserve(1);
+            Inspect(items, ref remaining);
             foreach (var part in path.Split(';'))
             {
                 if (!int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
@@ -23,6 +38,26 @@ public sealed class Tree
                 throw new InvalidOperationException($"Duplicate branch path {{{path}}}. Flatten or graft before combining.");
         }
         Branches = new ReadOnlyDictionary<string, object[]>(sorted);
+        IsFlat = remaining >= 0;
+    }
+
+    // Transformations that leave keys untouched already have unique, validated
+    // paths in numeric order. Store their results densely without parsing again.
+    internal Tree MapBranches(Func<string, object[], object[]> transform) => new(this, transform);
+
+    private Tree(Tree source, Func<string, object[], object[]> transform)
+    {
+        ExpansionBudget.Reserve(source.Branches.Count);
+        var sorted = new SortedList<string, object[]>(source.Branches.Count, PathOrder);
+        long remaining = ExpansionBudget.Limit - 1;
+        foreach (var (path, items) in source.Branches)
+        {
+            var result = transform(path, items);
+            Inspect(result, ref remaining);
+            sorted.Add(path, result);
+        }
+        Branches = new ReadOnlyDictionary<string, object[]>(sorted);
+        IsFlat = remaining >= 0;
     }
 
     // Canonical unsigned decimal components compare by digit count, then lexically.
@@ -56,6 +91,19 @@ public static class Shapes
 
         return Match(args, 0);
 
+        Tree MatchTree(Tree first, object[] values, int depth)
+        {
+            var branch = new object[values.Length];
+            return first.MapBranches((path, items) =>
+            {
+                for (int j = 0; j < values.Length; j++)
+                    branch[j] = ReferenceEquals(values[j], first) ? items :
+                        values[j] is Tree t ? t.Branches[path] : values[j];
+                var result = Match(branch, depth + 1);
+                return result as object[] ?? [result];
+            });
+        }
+
         object Match(object[] values, int depth)
         {
             CheckDepth(depth);
@@ -76,23 +124,14 @@ public static class Shapes
             }
 
             // Resolve paths before matching items. A plain list is reused in every branch.
-            if (first is not null)
-            {
-                var branches = new List<KeyValuePair<string, object[]>>(first.Branches.Count);
-                foreach (string path in first.Branches.Keys)
-                {
-                    var branch = Array.ConvertAll(values, v => v is Tree t ? t.Branches[path] : v);
-                    var result = Match(branch, depth + 1);
-                    branches.Add(new(path, result as object[] ?? [result]));
-                }
-                return new Tree(branches);
-            }
+            if (first is not null) return MatchTree(first, values, depth);
 
             if (max < 0) return fn(values);
             if (mode == "strict" && min != max)
                 throw new InvalidOperationException($"Strict matching requires equal list lengths (got {min} and {max}).");
 
             int count = min == 0 || mode == "shortest" ? min : max;
+            ExpansionBudget.Reserve(count);
             var output = new object[count];
             for (int i = 0; i < count; i++)
             {
@@ -121,7 +160,7 @@ public static class Shapes
     public static Tree ToTree(object value)
     {
         var branches = new List<KeyValuePair<string, object[]>>();
-        long itemsRemaining = 2_000_000;
+        long itemsRemaining = ExpansionBudget.Limit;
         Visit(value, null, 0);
         return new Tree(branches);
 
@@ -142,6 +181,9 @@ public static class Shapes
             }
             else
             {
+                // The Tree constructor charges the generated branches. Also cap
+                // the staging list before allocating its next entry.
+                ExpansionBudget.Check(branches.Count + 1L);
                 branches.Add(new(parent ?? "0", item as object[] ?? [item]));
             }
         }

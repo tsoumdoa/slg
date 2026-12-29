@@ -14,12 +14,12 @@ function New-ScrubEvent([int]$column, [int]$pixels) {
     $point = [Drawing.PointF]::new(($rect.Left + 30 + 6.6 * $column + 3), ($rect.Top + 12))
     [Grasshopper.GUI.GH_CanvasMouseEvent]::new([Drawing.Point]::new($pixels,0),$point,[Windows.Forms.MouseButtons]::Left,1,0)
 }
-function Test-Scrub($text, $column, $pixels, $expected) {
+function Test-Scrub($text, $column, [int]$pixels, $expected) {
     Set-SlgCode $text
     $attr.PerformLayout()
     $port = $block.Params.Input[0]
     $start = New-ScrubEvent $column 0
-    $stop = New-ScrubEvent $column $pixels
+    $stop = New-ScrubEvent $column ([int]($pixels * [Math]::Max(8,[int][Math]::Round($canvas.DeviceDpi / 12.0)) / 8))
     Assert-Slg ($begin.Invoke($attr,@($canvas,$start))) "Missed literal $text"
     [void]$attr.RespondToMouseMove($canvas,$stop)
     Assert-Slg ($sourceField.GetValue($block) -ceq $text) 'Mouse move committed draft'

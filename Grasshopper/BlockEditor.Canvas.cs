@@ -6,6 +6,11 @@ internal sealed partial class BlockEditor
 {
     private string[] rows = [""];
     private int[] starts = [0];
+    private string?[] expanded = [null];
+    internal bool CodeFocused => code.Focused;
+    internal bool CanScrollRows => rows.Length > rowCount;
+    internal int LongestRowColumns { get; private set; }
+    internal Action? DraftChanged { get; set; }
     private int rowCount, columns, anchor;
     private float originY;
     internal int FirstRow { get; private set; }
@@ -13,7 +18,7 @@ internal sealed partial class BlockEditor
     internal int RowTotal => rows.Length;
     internal int InitialRow { get; private set; }
     internal int Number(int row) => row + firstLine + 1;
-    internal string RowText(int row) => rows[row].Replace("\t", "    ");
+    internal string RowText(int row) => expanded[row] ??= rows[row].Replace("\t", "    ");
     internal int Start => code.SelectionStart;
     internal int End => Start + code.SelectionLength;
     internal int Marker => code.MarkerStart;
@@ -31,27 +36,60 @@ internal sealed partial class BlockEditor
 
     private void InstallCanvasInput()
     {
-        void Clip() => Region = new Region(choices.Visible ? choices.Bounds : Rectangle.Empty);
-        choices.VisibleChanged += (_, _) => Clip();
-
-        Clip();
+        // Only GH paints the inline editor. The completion list is hosted separately.
+        Region = new Region(Rectangle.Empty);
         void ReadRows()
         {
-            rows = Source.Split('\n');
-            starts = new int[rows.Length];
-            for (int i = 1; i < rows.Length; i++) starts[i] = starts[i - 1] + rows[i - 1].Length + 1;
+            var text = Source;
+            Dirty = text != baseline;
+            int count = 1 + text.AsSpan().Count('\n');
+            // Reuse row strings, expanded tabs and offsets while editing a line.
+            if (count != rows.Length)
+            {
+                Array.Resize(ref rows, count);
+                Array.Resize(ref starts, count);
+                Array.Resize(ref expanded, count);
+            }
+            LongestRowColumns = 0;
+            int index = 0;
+            for (int i = 0; i < count; i++)
+            {
+                starts[i] = index;
+                int end = i == count - 1 ? text.Length : text.IndexOf('\n', index);
+                var line = text.AsSpan(index, end - index);
+                if (rows[i] == null || !line.SequenceEqual(rows[i]))
+                {
+                    rows[i] = line.ToString();
+                    expanded[i] = null;
+                }
+                if (LongestRowColumns < 96)
+                    LongestRowColumns = Math.Max(LongestRowColumns, Math.Min(96, line.Length + 3 * line.Count('\t')));
+                index = end + 1;
+            }
         }
         ReadRows();
         tipDelay.Tick += (_, _) =>
         {
             tipDelay.Stop();
             if (Parent is { } canvas && canvasTip.Length > 0 && !choices.Visible)
-                hover.Show(canvasTip, canvas, tipLocation.X + 12, tipLocation.Y + 22, 2500);
+                hover.Show(canvasTip, canvas, tipLocation.X + 12, tipLocation.Y + 22, 6000);
         };
         Disposed += (_, _) => tipDelay.Dispose();
         code.KeyDown += (_, _) => ClearCanvasTip();
-        code.TextChanged += (_, _) => { ReadRows(); Follow(End); };
-        code.SelectionChanged += (_, _) => Follow(End);
+        code.TextChanged += (_, _) =>
+        {
+            ReadRows();
+            DraftChanged?.Invoke();
+            Follow(End);
+        };
+        code.SelectionChanged += (_, _) =>
+        {
+            if (selectingOnCanvas) return;
+            // A collapsed keyboard selection becomes the next shift-click anchor.
+            int start = Start, end = start + code.SelectionLength;
+            if (anchor != start && anchor != end) anchor = start;
+            Follow(anchor == end ? start : end);
+        };
         code.GotFocus += (_, _) => Parent?.Invalidate(Bounds);
         code.LostFocus += (_, _) => Parent?.Invalidate(Bounds);
     }
@@ -78,26 +116,32 @@ internal sealed partial class BlockEditor
     {
         ClearCanvasTip();
         HideChoices();
-        FirstRow = Math.Clamp(FirstRow + delta, 0, Math.Max(0, rows.Length - rowCount));
+        int next = Math.Clamp(FirstRow + delta, 0, Math.Max(0, rows.Length - rowCount));
+        if (next == FirstRow) return;
+        FirstRow = next;
         Parent?.Invalidate(Bounds);
     }
 
-    private int IndexAt(PointF local)
+    private int IndexAt(PointF local, bool hoverToken = false)
     {
-        int row = Math.Clamp(FirstRow + (int)Math.Floor((local.Y - originY) / PanelSyntax.Row), 0, rows.Length - 1);
+        int visible = (int)Math.Floor((local.Y - originY) / PanelSyntax.Row);
+        int row = FirstRow + visible;
+        if (hoverToken && (visible < 0 || visible >= rowCount || row >= rows.Length || local.X < 30)) return -1;
+        row = Math.Clamp(row, 0, rows.Length - 1);
         float target = FirstColumn + (local.X - 30) / PanelSyntax.Cell;
         int col = 0, index = 0;
         foreach (char c in rows[row])
         {
             int size = c == '\t' ? 4 : 1;
-            if (target < col + size / 2f) break;
+            // Clicks snap to the nearest caret, hover belongs to the whole glyph cell.
+            if (target < col + (hoverToken ? size : size / 2f)) break;
             col += size;
             index++;
         }
-        return starts[row] + index;
+        return hoverToken && index == rows[row].Length ? -1 : starts[row] + index;
     }
 
-    private bool placing;
+    private bool placing, selectingOnCanvas;
     internal void PlaceCaret(PointF local)
     {
         // The initial click must never scroll the saved preview, even on
@@ -125,14 +169,18 @@ internal sealed partial class BlockEditor
             while (index < text.Length && (char.IsLetterOrDigit(text[index]) || text[index] == '_')) index++;
         }
         anchor = Math.Min(anchor, code.TextLength);
-        code.Select(Math.Min(anchor, index), Math.Abs(index - anchor));
+        // SelectionStart always reports the lower endpoint. During a backwards
+        // drag we need to follow the moving endpoint only, never the anchor.
+        selectingOnCanvas = true;
+        try { code.Select(Math.Min(anchor, index), Math.Abs(index - anchor)); }
+        finally { selectingOnCanvas = false; }
         Follow(index);
     }
 
     internal void CanvasHover(PointF local, Point location)
     {
         var hint = local.X < 25 ? status.Text + "\n" + header.Text :
-            TypeAt(IndexAt(local), false) is { } item ? DescribeHint(item) : "";
+            TypeAt(IndexAt(local, hoverToken: true), false) is { } item ? DescribeHint(item) : "";
         if (hint == canvasTip) return;
         ClearCanvasTip();
         canvasTip = hint;

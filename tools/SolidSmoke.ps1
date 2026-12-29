@@ -6,6 +6,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 foreach ($file in "$Rhino/System/RhinoCommon.dll", "$Bin/Slg.Core.dll", "$Bin/Slg.Grasshopper.gha") {
+    if ($file -like '*/RhinoCommon.dll' -and ('Rhino.RhinoApp' -as [type])) { continue }
     [void][Reflection.Assembly]::LoadFrom($file)
 }
 $library = [Slg.Geometry]::Library(1000)

@@ -44,23 +44,27 @@ public static class ParentMatching
 
     private static Tree Align(Tree target, Tree lookup, Func<object[], object>? apply, string mode)
     {
-        return new Tree(target.Branches.Select(entry =>
+        return target.MapBranches((path, items) =>
         {
-            var parent = Find(lookup, entry.Key);
-            if (apply == null) return KeyValuePair.Create(entry.Key, parent.Items);
+            var parent = Find(lookup, path);
             try
             {
-                var values = Shapes.Lift(apply, [entry.Value, parent.Items], mode);
-                return KeyValuePair.Create(entry.Key, (object[])values);
+                if (apply == null)
+                {
+                    // Shared arrays still expand logically across all descendant paths.
+                    ExpansionBudget.Reserve(parent.Items.Length);
+                    return parent.Items;
+                }
+                return (object[])Shapes.Lift(apply, [items, parent.Items], mode);
             }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or ArithmeticException)
             {
                 var error = new InvalidOperationException(
-                    $"Target {{{entry.Key}}}, lookup {{{parent.Path}}}: {ex.Message}", ex);
+                    $"Target {{{path}}}, lookup {{{parent.Path}}}: {ex.Message}", ex);
                 // Preserve a callback's original location for editor navigation.
                 if (ex.Data.Contains(typeof(Runtime))) error.Data[typeof(Runtime)] = true;
                 throw error;
             }
-        }));
+        });
     }
 }

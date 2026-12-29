@@ -34,9 +34,8 @@ public sealed partial class BlockComponent
                 throw new InvalidOperationException($"Input '{param.NickName}' conflicts with lib. Rename the export or disconnect and clear the input.");
     }
 
-    private PortPlan Plan(string text)
+    private PortPlan Plan(Script script)
     {
-        var script = Script.Compile(text, module);
         CheckModuleInputs(script);
         var inputs = Discover(script);
         var outputs = script.OutputNames.ToArray();
@@ -51,17 +50,26 @@ public sealed partial class BlockComponent
             if (inputs.Contains(old))
                 throw new FormatException($"{at}: Replace references to '{old}' with '{port.Id}' before renaming.");
         }
+        foreach (var port in script.OutputRenames)
+        {
+            string at = $"Line {port.Site.Line}, column {port.Site.Column}";
+            if (Params.Output.Count(p => (legacy ? "R" : p.NickName) == port.From) != 1)
+                throw new FormatException($"{at}: Cannot rename '{port.From}'. Use the name of one existing output.");
+            if (Params.Output.Any(p => (legacy ? "R" : p.NickName) == port.Id))
+                throw new FormatException($"{at}: Output '{port.Id}' already exists. Choose a new name.");
+        }
         var occupied = DataInputs.Where(HasData).Select(p => p.NickName).ToArray();
         if (occupied.Distinct().Count() != occupied.Length || occupied.Contains("lib"))
             throw new FormatException("Rename duplicate or reserved legacy inputs before applying.");
         return new(inputs, outputs, occupied.Except(inputs).Except(script.DeclaredInputs.Select(p => p.From).OfType<string>()).ToArray(),
             Params.Output.Where(p => p.Recipients.Count != 0)
-                .Select(p => legacy ? "R" : p.NickName).Except(outputs).ToArray()) { Script = script };
+                .Select(p => legacy ? "R" : p.NickName).Except(outputs)
+                .Except(script.OutputRenames.Select(p => p.From)).ToArray()) { Script = script };
     }
 
     private void ApplySource(string text)
     {
-        var plan = Plan(text);
+        var plan = Plan(Script.Compile(text, module));
         if (!legacy && text == source && DataInputs.Select(p => p.NickName).SequenceEqual(plan.AllInputs)
             && Params.Output.Select(p => p.NickName).SequenceEqual(plan.AllOutputs)) return;
 
@@ -73,6 +81,9 @@ public sealed partial class BlockComponent
             param.NickName = port.Id;
             if (treeInputs.Remove(old)) treeInputs.Add(port.Id);
         }
+        if (legacy) Params.Output[0].NickName = "R";
+        foreach (var port in plan.Script.OutputRenames)
+            Params.Output.Single(p => p.NickName == port.From).NickName = port.Id;
         source = plan.Script.SavedSource;
         compiled = null;
         SetPorts(plan.AllInputs, plan.AllOutputs, false);
@@ -84,23 +95,26 @@ public sealed partial class BlockComponent
 
     // Match surviving sockets by name, then reorder the very same objects.
     // The module stays last and is never replaced.
-    private void SetPorts(string[] inputs, string[] outputs, bool manual)
+    private void SetPorts(string[] inputs, string[] outputs, bool manual, GH_IReader? snapshot = null)
     {
-        if (legacy) Params.Output[0].NickName = "R";
         legacy = manual;
         treeInputs.IntersectWith(inputs);
-        Reconcile(DataInputs.OrderByDescending(HasData).ToList(), inputs, true);
-        Reconcile(Params.Output.ToList(), outputs, false);
+        Reconcile(DataInputs.OrderByDescending(HasData).ToList(), inputs, true, snapshot);
+        Reconcile(Params.Output.ToList(), outputs, false, snapshot);
         Params.OnParametersChanged();
         Attributes?.ExpireLayout();
     }
 
-    private void Reconcile(List<IGH_Param> old, string[] names, bool input)
+    private void Reconcile(List<IGH_Param> old, string[] names, bool input, GH_IReader? snapshot)
     {
         var ordered = new List<IGH_Param>();
         foreach (var name in names)
         {
-            var param = old.Find(p => p.NickName == name);
+            // An undo snapshot may predate a rename. Reusing by name here would
+            // unregister the renamed socket, disconnecting its live recipients.
+            var chunk = snapshot?.FindChunk(input ? "param_input" : "param_output", ordered.Count);
+            var id = chunk?.ItemExists("InstanceGuid") == true ? chunk.GetGuid("InstanceGuid") : Guid.Empty;
+            var param = id == Guid.Empty ? old.Find(p => p.NickName == name) : old.Find(p => p.InstanceGuid == id);
             if (param == null)
             {
                 param = new Param_GenericObject
@@ -153,6 +167,8 @@ public sealed partial class BlockComponent
         codeHeight = reader.ItemExists("SlgHeight") ? reader.GetSingle("SlgHeight") : 0;
         if (!(codeWidth is >= 143 and <= 1800 && codeHeight >= 0)) codeWidth = codeHeight = 0;
         showGeometry = reader.ItemExists("SlgGeometryPreview") && reader.GetBoolean("SlgGeometryPreview");
+        warningCaption = null;
+        unused?.Clear();
         errorCaption = null;
         errorSite = null;
         preview = null;
@@ -166,7 +182,7 @@ public sealed partial class BlockComponent
         int outputs = automatic ? reader.GetInt32("SlgOutputCount") : 1;
         string Name(string side, int i) => reader.FindChunk("param_" + side, i).GetString("NickName");
         SetPorts(Enumerable.Range(0, inputs).Select(i => Name("input", i)).ToArray(),
-            automatic ? Enumerable.Range(0, outputs).Select(i => Name("output", i)).ToArray() : ["R"], !automatic);
+            automatic ? Enumerable.Range(0, outputs).Select(i => Name("output", i)).ToArray() : ["R"], !automatic, reader);
         bool ok = base.Read(reader);
         base.Hidden = true;
         Params.Input[^1].MutableNickName = false;

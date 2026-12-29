@@ -41,6 +41,7 @@ internal sealed partial class BlockEditor
         status.Cursor = Cursors.Default;
         status.Text = example == null ? Editing.Signature(Prefix, types) ?? item
             : "Example    " + Regex.Replace(example, @"\s*\n\s*", "  ");
+        UpdateChoiceLegend();
     }
 
     private static string? CallExample(string name, string signature)
@@ -156,6 +157,7 @@ internal sealed partial class BlockEditor
         bool selectArgs = open >= 0 && snippet.EndsWith(')') && snippet.StartsWith(ChoiceName() + "(", StringComparison.Ordinal);
         int length = selectArgs ? snippet.Length - open - 2 : 0;
         Replace(start, end - start, snippet, start + (length > 0 ? open + 1 : snippet.Length), length);
+        argumentSelection = length > 0 ? (code.SelectionStart, length) : null;
         ValidateCode();
         code.Focus();
     }

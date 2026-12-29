@@ -8,6 +8,7 @@ $gh="$Rhino/Plug-ins/Grasshopper"
 $bin="$PSScriptRoot/../Grasshopper/bin/Release/net8.0"
 foreach ($file in "$Rhino/System/RhinoCommon.dll","$Rhino/System/Eto.dll","$gh/GH_IO.dll",
     "$gh/Grasshopper.dll","$bin/Slg.Core.dll","$bin/Slg.Grasshopper.gha") {
+    if ($file -like '*/RhinoCommon.dll' -and ('Rhino.RhinoApp' -as [type])) { continue }
     [void][Reflection.Assembly]::LoadFrom($file)
 }
 function New-Control($name,$low,$high,$value,$digits,$x,$y) {

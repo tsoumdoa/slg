@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Rhino.Geometry;
 
 namespace Slg;
@@ -5,11 +6,28 @@ namespace Slg;
 /// <summary>All lengths are in the host model's units. No access to the active document.</summary>
 public static class Geometry
 {
+    // Registrations capture scale-dependent tolerances, never the active document.
+    // Retain a small working set even if a caller supplies arbitrary custom scales.
+    private static readonly Dictionary<double, FrozenDictionary<string, object>> Libraries = new();
+    private static readonly Queue<double> Scales = new();
+
     public static IReadOnlyDictionary<string, object> Library(double modelUnitsPerMeter)
     {
         if (!double.IsFinite(modelUnitsPerMeter) || modelUnitsPerMeter <= 0)
             throw new ArgumentOutOfRangeException(nameof(modelUnitsPerMeter));
+        lock (Libraries)
+        {
+            if (Libraries.TryGetValue(modelUnitsPerMeter, out var cached)) return cached;
+            var library = CreateLibrary(modelUnitsPerMeter);
+            if (Libraries.Count == 4) Libraries.Remove(Scales.Dequeue());
+            Libraries.Add(modelUnitsPerMeter, library);
+            Scales.Enqueue(modelUnitsPerMeter);
+            return library;
+        }
+    }
 
+    private static FrozenDictionary<string, object> CreateLibrary(double modelUnitsPerMeter)
+    {
         var lib = new Dictionary<string, object>
         {
             ["meter"] = modelUnitsPerMeter,
@@ -110,6 +128,7 @@ public static class Geometry
                 [var profile, double n] when n is >= 1 and <= 100000 && n == Math.Truncate(n)
                     => WithCurve(profile, curve =>
                     {
+                        ExpansionBudget.Reserve((long)n + 1);
                         if (curve.DivideByCount((int)n, true, out var points) == null || points == null)
                             throw new InvalidOperationException("Could not divide this curve.");
                         return points.Cast<object>().ToArray();
@@ -141,7 +160,7 @@ public static class Geometry
         SolidOps.Register(lib);
         MeshOps.Register(lib);
         FaceOps.Register(lib);
-        return lib;
+        return lib.ToFrozenDictionary(StringComparer.Ordinal);
     }
 
     internal static string? TypeName(Type? type)

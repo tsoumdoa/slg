@@ -1,0 +1,41 @@
+namespace Slg;
+
+/// <summary>
+/// Aggregate expansion limit for a synchronous evaluation, including host functions.
+/// A re-entrant evaluation on the same thread shares its caller's allowance.
+/// </summary>
+public static class ExpansionBudget
+{
+    // Zero means outside evaluation. An exhausted allowance must stay active.
+    [ThreadStatic] private static long remainingPlusOne;
+    internal const long Limit = 2_000_000;
+
+    internal static Scope Enter()
+    {
+        if (remainingPlusOne != 0) return default;
+        remainingPlusOne = Limit + 1;
+        return new Scope(true);
+    }
+
+    internal readonly struct Scope(bool owner) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (owner) remainingPlusOne = 0;
+        }
+    }
+
+    /// <summary>Reserve output slots before an operation expands a collection.</summary>
+    public static void Reserve(long count)
+    {
+        if (remainingPlusOne == 0) return;
+        Check(count);
+        remainingPlusOne -= count;
+    }
+
+    internal static void Check(long count)
+    {
+        if (remainingPlusOne != 0 && (ulong)count >= (ulong)remainingPlusOne)
+            throw new InvalidOperationException("Collection expansion budget exceeded (2,000,000 items per evaluation). Reduce list sizes or branch counts.");
+    }
+}

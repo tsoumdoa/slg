@@ -22,6 +22,7 @@ public sealed partial class BlockComponent
             if (row < 0 || row >= lines.Length || col < 0) return false;
             scrub = NumericScrub.TryStart(block.source, previewStart + row, row, col, previewLimit, e.ControlX);
             if (scrub == null) return false;
+            scrub.PixelsPerStep = Math.Max(8, (int)Math.Round(canvas.DeviceDpi / 12d));
             canvas.DocumentChanged += CancelOnSwitch;
             canvas.LostFocus += CancelOnBlur;
             canvas.Invalidate();
@@ -33,6 +34,13 @@ public sealed partial class BlockComponent
 
         public override GH_ObjectResponse RespondToKeyDown(GH_Canvas sender, KeyEventArgs e)
         {
+            if (Selected && !Owner.Locked && scrub == null && e.KeyData == Keys.F2 &&
+                !sender.Controls.OfType<BlockEditor>().Any())
+            {
+                e.Handled = true;
+                ((BlockComponent)Owner).EditInline(sender, new PointF(CodeBounds.Left + 30, CodeBounds.Top + TextTop));
+                return GH_ObjectResponse.Handled;
+            }
             if (scrub == null || e.KeyCode != Keys.Escape) return base.RespondToKeyDown(sender, e);
             e.Handled = true;
             return EndScrub(sender, false);
@@ -74,9 +82,11 @@ public sealed partial class BlockComponent
             public string Value { get; private set; } = source.Substring(index, width);
             public string Result => string.Concat(source.AsSpan(0, index), Value, source.AsSpan(index + width));
 
+            public int PixelsPerStep { get; set; } = 8;
+
             public void Update(int x)
             {
-                long steps = ((long)x - controlX) / 8;
+                long steps = ((long)x - controlX) / PixelsPerStep;
                 if (steps == 0)
                 {
                     Value = source.Substring(index, width);

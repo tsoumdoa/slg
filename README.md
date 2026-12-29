@@ -60,34 +60,40 @@ The local Windows package includes fourteen Grasshopper definitions, including t
 | [Terraces](examples/terraces.slg) | The middle tree branch stays empty. The schedule reports 3, 0 and 2 beds. |
 | [Braces](examples/braces.slg) | Trimming 10% off both ends leaves four 4-meter braces with 16 meters total length. |
 
-In Canopies, edit the middle block and type `pads.` to see rectangle members. Try `pads.center.` to switch to point members. Press Esc to dismiss suggestions and Esc again to cancel.
+In Canopies, edit the middle block and type `pads.` to see rectangle members. Try `pads.center.` to switch to point members. Press Esc to dismiss suggestions and Esc again to review unsaved changes.
 
-## Editing blocks in v0.9.0
+## Editing blocks in v0.10.0
 
-SLG blocks never draw in Rhino viewports, even with Preview enabled. Connect an output to a Grasshopper Geometry parameter or Custom Preview to display it. The optional wireframe inside the canvas panel is independent.
+SLG blocks never draw in Rhino viewports, even with Preview enabled. Right-click **Show output in Rhino** and choose an output to add a separate wired Geometry parameter. You can undo this in Grasshopper. For styling, wire Custom Preview yourself. The optional wireframe inside the canvas panel is independent.
 
 Use `in { profile: Curve, height: Number }` on the first code line to declare sockets. Run with Ctrl+Enter and connect the wires. To rename a connected input, change its declaration to `rise: Number from height` and update its uses to `rise`. Run once to transfer the socket and remove the rename clause. See [input guards and renames](docs/Inputs.md#declare-and-rename-inputs).
 
-**Alt+drag a number** horizontally on an expanded saved panel. Eight screen pixels change the last written digit by one. For example, drag `1.20m` right 16 pixels for `1.22m`. The header shows the pending value. Release to apply once, or press Esc to cancel. Units, precision and exponent spelling survive. Strings and comments are excluded.
+**Alt+drag a number** horizontally on an expanded saved panel. Eight DPI-adjusted pixels change the last written digit by one. For example, at 100% scaling drag `1.20m` right 16 pixels for `1.22m`. The header shows the pending value. Release to apply once, or press Esc to cancel. Units, precision and exponent spelling survive. Strings and comments are excluded.
 
-Right-click **Geometry preview** for a wireframe beneath the code. The setting persists with the block. It starts off for existing definitions. The snapshot is generated on solve, leaves incoming geometry alone and disappears on failure. The view fits the output and shows planar work straight on. Large results are sampled with a shared budget of 2048 visits and 4096 points. An ellipsis marks a truncated preview. Curves, surfaces and meshes are approximations.
+Right-click **Wireframe in panel** for a wireframe beneath the code. The setting persists with the block. It starts off for existing definitions. The snapshot is generated on solve, leaves incoming geometry alone and disappears on failure. The view fits the output and shows planar work straight on. Large results are sampled with a shared budget of 2048 visits and 4096 points. An ellipsis marks a truncated preview. Curves, surfaces and meshes are approximations.
 
 Hover a name or move the caret onto it for its inferred type. **F1** opens the searchable offline language reference for the current token. You can also right-click **SLG reference…**. Search names, types or examples, then use Ctrl+Enter to copy an example.
 
 Start a script with a `//` comment to title the panel. Drag the lower-right corner to resize. Right-click **Fit panel to code** to restore automatic sizing. The header minus and plus collapse and expand while keeping the sockets available. Automatic previews show up to 12 rows and 96 characters per row. Resize to see more.
 
-Double-click a line to edit it in place. The same Grasshopper renderer draws the code, line numbers and frame in both modes. Scroll over the code to move through a long draft. Drag the SLG logo to move the block while editing. Format, Cancel and Run share the existing panel header. A leading title comment stays there while you edit. Use **Edit SLG…** to change that comment. Hover over the line numbers for details. Click the surrounding canvas to close a clean draft. If you made changes, choose Keep editing, Discard or Run. The editor follows the canvas zoom and shares the panel’s line numbers and syntax colors. **Format** tidies the draft, **Cancel** discards it and **▶ Run** formats and solves it. Right-click **Edit SLG…** for a separate dialog. The editor shows ports and syntax diagnostics without executing the draft.
+Double-click a line to edit it in place. Opening a panel keeps its frame and text in place. Auto-sized panels grow from their top-left corner when you type more code. Manually sized and collapsed panels scroll instead. Drag the SLG logo to move the block. Hover over the line numbers or header for details. Below about 42% zoom the overview skips tiny text until the draft changes.
+
+**Format**, **Cancel** and **▶ Run** share the existing header. Clicking outside or pressing Esc closes a clean editor. For changed drafts, choose **Keep editing**, **Discard** or **Run**. A document switch keeps the draft in memory for the next edit of that unchanged block. Only Run writes code into the definition. Right-click **Edit SLG…** for the separate dialog, including the leading title comment.
+
+On a fresh, unwired starter block, **Insert example** offers slider inputs, rounded extrusion, filtering and parent matching. Amber sockets flag connected or populated parameters no longer referenced. Use `out { area from R: width * height }` to rename an existing result without breaking its wire. Type `from ` to see available names.
 
 | Key | Action |
 | --- | --- |
-| Enter, click or Ctrl+Tab in suggestions | Insert the example and select its arguments for editing. Existing arguments stay intact. |
+| F2 on the selected block | Open the inline editor when the canvas forwards the key |
+| Enter, click or Ctrl+Tab in suggestions | Insert an example. For a fully typed word in an automatic list, Enter inserts a newline. Use Ctrl+Space or arrow keys to choose explicitly. |
+| Tab with example arguments selected | Move past the closing parenthesis without replacing the selection |
 | Ctrl+Space | Suggest functions, local names, existing inputs and known module exports |
 | Dot after a value | Show members with result types |
 | Up / Down or Page Up / Page Down, then Tab | Navigate and complete just the name, with empty parentheses for calls |
 | F8 or click an error | Select the underlined token. Shared module errors belong to the connected Panel |
 | Ctrl+Shift+F | Format a valid draft, aligning pipes two spaces inside their enclosing expression |
 | Ctrl+Enter | Format, update sockets and run as one undo event |
-| Esc | Close suggestions, then cancel the draft |
+| Esc | Close suggestions, then review or cancel the draft |
 
 A coral wave marks the offending token in the editor and the last runtime failure on the saved panel. Try `circel(origin, 1m)` to see the suggested correction. Syntax errors appear while typing. Runtime checks run on solve. Editing clears stale runtime messages.
 
@@ -230,6 +236,8 @@ With a width wired to a, write `a |> usable()` in each block. Names starting wit
 - Syntax colors are shown on the saved panel. Draft text is monochrome. Large operations can still occupy the Rhino UI thread.
 
 ## Working outside Grasshopper
+
+The runtime limits aggregate collection expansion to 2,000,000 slots per synchronous evaluation. Intermediate collections count too. Filters reserve the maximum result size and repeated parent rows count at each destination. The separate 1,000,000-item sequence limit still applies. Native geometry memory is outside this accounting. See [performance measurements](docs/Performance.md).
 
 The [portable command line tool](docs/Cli.md) checks syntax, formats scripts and runs Core expressions with JSON inputs, including sparse trees. Geometry evaluation requires the plug-in. In the Windows ZIP, keep the CLI folder separate from the two plug-in files.
 

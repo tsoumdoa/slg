@@ -4,22 +4,27 @@ internal sealed partial class BlockEditor : Form
 {
     private readonly DiagnosticTextBox code;
     private readonly Label status;
-    private readonly Func<string, PortPlan> plan;
+    private readonly Func<Script, PortPlan> plan;
     private readonly Label header;
     private readonly ListBox choices = new() { Visible = false, IntegralHeight = false, TabStop = false };
-    private readonly string[] names;
+    private readonly string[] names, inputNames, outputNames;
+    private readonly string module;
     private readonly IReadOnlyDictionary<string, string>? types;
     private string portSummary = "", hint = "", error = "";
     private int diagnosticOffset = -1;
     private bool replacing;
+    private string? analyzedSource;
     public Action<bool>? Finish { get; set; }
 
     public string Source => code.Text;
 
-    public BlockEditor(string source, Func<string, PortPlan> plan, string[] names,
-        IReadOnlyDictionary<string, string>? types = null)
+    public BlockEditor(string source, Func<Script, PortPlan> plan, string[] names,
+        IReadOnlyDictionary<string, string>? types, string module, string[] inputNames, string[] outputNames, bool inline = false)
     {
         this.names = names;
+        this.inputNames = inputNames;
+        this.outputNames = outputNames;
+        this.module = module;
         this.types = types;
         this.plan = plan;
         Text = "SLG  /  Edit block";
@@ -36,12 +41,14 @@ internal sealed partial class BlockEditor : Form
         code = new DiagnosticTextBox
         {
             AcceptsTab = true, WordWrap = false, DetectUrls = false,
-            BorderStyle = BorderStyle.None, Font = new Font("Consolas", 12),
+            BorderStyle = BorderStyle.None, AccessibleName = "SLG script", Font = codeFont = new Font("Consolas", 12),
             ForeColor = Color.FromArgb(239, 234, 221), BackColor = Color.FromArgb(37, 36, 33),
             ScrollBars = RichTextBoxScrollBars.None, Text = source
         };
+        if (inline) code.UseCanvas();
         status = new Label { AutoEllipsis = true };
-        SetupPanel();
+        baseline = code.Text;
+        SetupPanel(inline);
         status.Click += (_, _) => JumpToDiagnostic();
         SetupChoices();
         SetupTypeHints();
@@ -52,7 +59,8 @@ internal sealed partial class BlockEditor : Form
         };
         code.TextChanged += (_, _) =>
         {
-            if (replacing) return;
+            argumentSelection = null;
+            if (replacing || Source == analyzedSource) return;
             choices.Hide();
             ValidateCode();
         };
@@ -64,7 +72,7 @@ internal sealed partial class BlockEditor : Form
         };
         code.KeyUp += (_, e) =>
         {
-            if (e.Control || e.Alt || e.KeyCode is Keys.Escape or Keys.Tab) return;
+            if (code.Composing || e.Control || e.Alt || e.KeyCode is Keys.Escape or Keys.Tab) return;
             if (e.KeyCode is >= Keys.A and <= Keys.Z or Keys.OemPeriod or Keys.Decimal or Keys.Back or Keys.OemMinus
                 or Keys.Space or Keys.OemSemicolon or Keys.OemBackslash or Keys.OemPipe)
                 Suggest(false);
@@ -76,7 +84,10 @@ internal sealed partial class BlockEditor : Form
         ActiveControl = code;
     }
 
-    private string Prefix => Source[..Math.Min(code.SelectionStart, Source.Length)];
+    private string Prefix
+    {
+        get { string text = Source; return text[..Math.Min(code.SelectionStart, text.Length)]; }
+    }
 
     // GH previews keys on its document window and sends letters and digits
     // to Rhino. End preview here but let RichEdit process the original key.
@@ -88,6 +99,7 @@ internal sealed partial class BlockEditor : Form
 
     private bool HandleCommand(Keys keyData)
     {
+        if (code.Composing) return false;
         if (keyData == Keys.F1)
         {
             string query = choices.Visible ? ChoiceQuery() : ReferenceToken();
@@ -100,14 +112,26 @@ internal sealed partial class BlockEditor : Form
         else if (keyData == Keys.F8) JumpToDiagnostic();
         else if (choices.Visible && keyData is Keys.Up or Keys.Down or Keys.PageUp or Keys.PageDown)
         {
+            explicitChoice = true;
+            UpdateChoiceLegend();
             int step = keyData is Keys.PageUp or Keys.PageDown ? Math.Max(1, choices.Height / choices.ItemHeight) : 1;
             if (keyData is Keys.Up or Keys.PageUp) step = -step;
             choices.SelectedIndex = Math.Clamp(choices.SelectedIndex + step, 0, choices.Items.Count - 1);
         }
+        else if (choices.Visible && keyData == Keys.Enter && !explicitChoice)
+        {
+            HideChoices();
+            return false; // a complete word followed by a normal newline
+        }
         else if (choices.Visible && (keyData == Keys.Enter || keyData == (Keys.Control | Keys.Tab))) InsertExample();
         else if (choices.Visible && keyData == Keys.Tab) AcceptChoice();
         else if (choices.Visible && keyData == Keys.Escape) HideChoices();
-        else if (keyData == Keys.Escape && Finish != null) Finish(false);
+        else if (keyData == Keys.Tab && argumentSelection == (code.SelectionStart, code.SelectionLength))
+        {
+            code.Select(code.SelectionStart + code.SelectionLength + 1, 0);
+            argumentSelection = null;
+        }
+        else if (keyData == Keys.Escape) RequestCancel();
         else return false;
         return true;
     }
@@ -185,11 +209,13 @@ internal sealed partial class BlockEditor : Form
             else if (marker.Line == 1 && code.TextLength == 0) diagnosticOffset = 0;
         }
         code.Mark(diagnosticOffset, location?.Length ?? 0);
-        error = message;
+        error = ShiftLines(message, firstLine);
+        compactError = System.Text.RegularExpressions.Regex.Replace(error,
+            @"^Line (\d+), column \d+:\s*", "L$1 · ");
         ShowHint();
     }
 
-    private void JumpToDiagnostic()
+    internal void JumpToDiagnostic()
     {
         choices.Hide();
         code.Focus();
@@ -201,6 +227,7 @@ internal sealed partial class BlockEditor : Form
     private void ShowHint()
     {
         var signature = Editing.Signature(Prefix, types);
+        activeSignature = signature;
         bool invalid = error.Length != 0;
         var tip = invalid ? CodeDiagnostic.Tip(error) : "";
         header.Text = invalid ? (diagnosticOffset >= 0 ? "F8 to jump    " : "") +
@@ -208,6 +235,7 @@ internal sealed partial class BlockEditor : Form
         status.Cursor = diagnosticOffset >= 0 ? Cursors.Hand : Cursors.Default;
         status.ForeColor = invalid ? Color.FromArgb(255, 150, 119) : ForeColor;
         var context = TypeAt(code.SelectionStart, allowEnd: true);
+        if (context != null && !invalid) activeSignature ??= DescribeHint(context);
         status.Text = invalid ? error : context != null
             ? DescribeHint(context) + (signature != null ? "   ·   " + signature : "")
             : signature ?? hint;
@@ -222,8 +250,10 @@ internal sealed partial class BlockEditor : Form
         {
             ClearTypeHints();
             var source = Source;
-            var ports = plan(source);
-            typeHints = Editing.InferHints(source, types, out var outputs);
+            analyzedSource = source;
+            var script = Editing.AnalyzeDraft(source, module, types, out var hints, out var outputs);
+            var ports = plan(script);
+            typeHints = hints;
             var declared = ports.Script.DeclaredInputs.ToDictionary(p => p.Id);
             string inputs = string.Join(", ", ports.Inputs.Select(n =>
                 declared.TryGetValue(n, out var spec) && spec.Type != null ? $"{n}: {spec.Type}" : Describe(n, types)).Append("lib"));
@@ -231,7 +261,8 @@ internal sealed partial class BlockEditor : Form
             var kept = ports.KeptInputs.Select(n => $"in {n}").Concat(ports.KeptOutputs.Select(n => $"out {n}"));
             hint = kept.Any() ? $"Keeping unused sockets: {string.Join(", ", kept)}"
                 : "Ctrl+Space suggests   ·   F1 help";
-            error = "";
+            portChange = DescribeChanges(ports);
+            compactError = error = "";
             diagnosticOffset = -1;
             code.Mark(-1);
             ShowHint();

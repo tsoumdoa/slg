@@ -163,7 +163,7 @@ internal sealed class LanguageReference : Form
 
     private static IEnumerable<Entry> Catalog()
     {
-        yield return new("Start here", "SLG  /  Quick start\n\nCopy an example into a block. Ctrl+Enter applies it. Unbound values become sockets. Assign once per name and use // for comments. A final expression returns R. Use out for named outputs.\n\nIn signatures, [ ] marks optional arguments and Point[] means a list of points.",
+        yield return new("Start here", "SLG  /  Quick start\n\nCopy an example into a block. Ctrl+Enter applies it. Unbound values become sockets. Assign once per name and use // for comments. A final expression returns R. Use out for named outputs. To keep a connected result wire, write out { area from R: value } once. To view the result use Show output in Rhino.\n\nIn signatures, [ ] marks optional arguments and Point[] means a list of points.",
             "pads = point(range(5) * 2m, 0)\n  |> circle(400mm)\nout { geometry: pads, total: sum(pads.area) }");
         yield return new("Sliders and profiles", "Apply the example as written to try fixed values. Remove the first four assignments and apply again to create slider sockets. Wire Number Sliders to width, depth, radius and height in model units. Use extrude for walls or solid_extrude for a capped solid.",
             "width = 4000\ndepth = 2500\nradius = 250\nheight = 3000\nrec(width, depth)\n  |> fillet(radius)\n  |> solid_extrude(:Z * height)");

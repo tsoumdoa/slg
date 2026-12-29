@@ -60,7 +60,17 @@ public sealed record Call(Expr Target, Expr[] Args) : Expr
     internal bool IsPipe { get; init; }
 }
 
-internal sealed record Outputs(string[] Labels, Expr[] Values) : Expr;
+public sealed record OutputRename(Name Site, string From)
+{
+    public string Id => Site.Id;
+    internal int Start { get; init; }
+    internal int End { get; init; }
+}
+
+internal sealed record Outputs(string[] Labels, Expr[] Values) : Expr
+{
+    internal IReadOnlyList<OutputRename> Renames { get; init; } = [];
+}
 
 // Native functions operate on single items. Raw functions consume entire shapes.
 public delegate object Native(object[] args);

@@ -13,19 +13,23 @@ public static class TreeAccess
 
         object Indexed(object[] args, bool filter)
         {
-            object[] Apply(object[] items) => filter
-                ? items.Where((item, i) => Predicate(invoke(args[1], [item, (double)i]), "filter_index")).ToArray()
-                : items.Select((item, i) => invoke(args[1], [item, (double)i])).ToArray();
+            object[] Apply(object[] items)
+            {
+                ExpansionBudget.Reserve(items.Length);
+                return filter
+                    ? items.Where((item, i) => Predicate(invoke(args[1], [item, (double)i]), "filter_index")).ToArray()
+                    : items.Select((item, i) => invoke(args[1], [item, (double)i])).ToArray();
+            }
 
             return args[0] is Tree tree
-                ? new Tree(tree.Branches.Select(b => KeyValuePair.Create(b.Key, Apply(b.Value))))
+                ? tree.MapBranches((_, items) => Apply(items))
                 : Apply(Items(args[0]));
         }
 
         Add("map_index", 2, args => Indexed(args, false));
         Add("filter_index", 2, args => Indexed(args, true));
-        Add("map_branches", 2, args => new Tree(Branches(args[0]).Select(b =>
-            KeyValuePair.Create(b.Key, Items(invoke(args[1], [b.Value, Address(b.Key)]))))));
+        Add("map_branches", 2, args => (args[0] as Tree ?? Shapes.ToTree(args[0])).MapBranches(
+            (path, items) => Items(invoke(args[1], [items, Address(path)]))));
         Add("filter_branches", 2, args => new Tree(Branches(args[0]).Where(b =>
             Predicate(invoke(args[1], [b.Value, Address(b.Key)]), "filter_branches"))));
         Add("item_at", 3, args =>
@@ -44,10 +48,10 @@ public static class TreeAccess
                 throw new ArgumentException("Expected with_paths([[0, 2], [0, 5]], [[1, 2], []]).");
             if (paths.Length != values.Length)
                 throw new ArgumentException($"Expected one path per branch. Received {paths.Length} paths and {values.Length} branches.");
-            return new Tree(paths.Select((path, i) => KeyValuePair.Create(PathKey(path), Items(values[i]))));
+            return new Tree(paths.Select((path, i) => KeyValuePair.Create(OutputPath(path), Items(values[i]))));
         });
         Add("repath", 2, args => new Tree(Branches(args[0]).Select(b =>
-            KeyValuePair.Create(PathKey(invoke(args[1], [Address(b.Key)])), b.Value))));
+            KeyValuePair.Create(OutputPath(invoke(args[1], [Address(b.Key)])), b.Value))));
         Add("simplify", 1, args => Simplify(args[0] as Tree ?? Shapes.ToTree(args[0])));
     }
 
@@ -69,6 +73,12 @@ public static class TreeAccess
         throw new ArgumentException("Expected a nonnegative integer index.");
     }
 
+    private static string OutputPath(object value)
+    {
+        ExpansionBudget.Reserve(value is object[] parts ? parts.Length : 1);
+        return PathKey(value);
+    }
+
     internal static string PathKey(object value)
     {
         var parts = Items(value);
@@ -76,8 +86,11 @@ public static class TreeAccess
         return string.Join(";", parts.Select(x => Index(x).ToString(CultureInfo.InvariantCulture)));
     }
 
-    private static object[] Address(string key) =>
-        key.Split(';').Select(x => (object)double.Parse(x, CultureInfo.InvariantCulture)).ToArray();
+    internal static object[] Address(string key)
+    {
+        ExpansionBudget.Reserve(1L + key.AsSpan().Count(';'));
+        return key.Split(';').Select(x => (object)double.Parse(x, CultureInfo.InvariantCulture)).ToArray();
+    }
 
     private static Tree Simplify(Tree tree)
     {

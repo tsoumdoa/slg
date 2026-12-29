@@ -1,0 +1,106 @@
+using System.Text.RegularExpressions;
+
+namespace Slg;
+
+internal sealed partial class BlockEditor
+{
+    private bool explicitChoice, closing, confirming;
+    private (int Start, int Length)? argumentSelection;
+    private string? activeSignature;
+    private string portChange = "", compactError = "";
+    private string composition = "";
+    internal bool HasError => composition.Length == 0 && error.Length > 0 && !choices.Visible;
+    internal bool HasPortWarning => portChange.Length > 0 && !HasError && !choices.Visible;
+    internal string CompactHint => HasError ? activeSignature ?? compactError : InlineHint;
+    internal string InlineHint
+    {
+        get
+        {
+            if (composition.Length > 0) return composition;
+            if (choices.Visible)
+            {
+                if (!explicitChoice) return "↑↓ select · Tab name";
+                return exampleInsertion == null ? "Enter or Tab · insert" : "Enter example · Tab name";
+            }
+            if (error.Length > 0) return activeSignature == null ? error : $"{error} · {activeSignature}";
+            return portChange.Length > 0 ? portChange : activeSignature ?? "";
+        }
+    }
+
+    private string DescribeChanges(PortPlan ports)
+    {
+        static string Describe(string[] active, string[] previous, string[] kept, string kind)
+        {
+            if (kept.Length == 0) return "";
+            var fresh = active.Except(previous).ToArray();
+            return kept.Length == 1 && fresh.Length == 1
+                ? $"{kept[0]} unused · try {fresh[0]} from {kept[0]}"
+                : $"Unused {kind} · {string.Join(", ", kept)}";
+        }
+        var input = Describe(ports.Inputs, inputNames, ports.KeptInputs, "inputs");
+        return input.Length > 0 ? input : Describe(ports.Outputs, outputNames, ports.KeptOutputs, "outputs");
+    }
+
+    internal void RestoreDraft(string text)
+    {
+        Replace(0, code.TextLength, text, 0);
+        ValidateCode();
+    }
+
+    // The title is a saved source line, but it lives outside RichEdit.
+    private static string ShiftLines(string text, int offset) => offset == 0 ? text :
+        Regex.Replace(text, @"(?<!lib: )\bLine (\d+), column ", m =>
+            $"Line {Math.Max(1, int.Parse(m.Groups[1].Value) + offset)}, column ");
+
+    internal void ReportSavedError(string message) => ReportError(ShiftLines(message, -firstLine));
+
+    internal Func<DialogResult>? ConfirmExit { get; set; }
+
+    internal void RequestCancel()
+    {
+        if (confirming || closing || IsDisposed) return;
+        HideChoices();
+        if (toolbar == 0 ? Dirty : Source != baseline)
+        {
+            confirming = true;
+            DialogResult answer;
+            try { answer = ConfirmExit?.Invoke() ?? BlockComponent.ConfirmDraft(this); }
+            finally { confirming = false; }
+            if (IsDisposed) return;
+            if (answer == DialogResult.Yes) { ApplyCode(); return; }
+            if (answer != DialogResult.No) { FocusCode(); return; }
+        }
+        closing = true;
+        if (Finish != null) Finish(false);
+        else DialogResult = DialogResult.Cancel;
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (TopLevel && !closing && DialogResult != DialogResult.OK &&
+            e.CloseReason == CloseReason.UserClosing && Source != baseline)
+        {
+            RequestCancel();
+            e.Cancel = !closing && DialogResult != DialogResult.OK;
+            if (e.Cancel) DialogResult = DialogResult.None;
+        }
+        base.OnFormClosing(e);
+    }
+
+    internal void ActionTip(int action, Point pixel)
+    {
+        var text = action switch
+        {
+            -2 => "Drag to move the block",
+            0 => "Format   Ctrl+Shift+F",
+            1 => "Cancel   Esc",
+            2 => "Run   Ctrl+Enter",
+            _ => InlineHint + "\n" + status.Text + "\n" + header.Text
+        };
+        if (text == canvasTip) return;
+        ClearCanvasTip();
+        canvasTip = text;
+        tipLocation = pixel;
+        tipDelay.Start();
+    }
+}

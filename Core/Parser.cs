@@ -191,6 +191,8 @@ public sealed class Parser
         index += 2;
         var names = new HashSet<string>(StringComparer.Ordinal);
         var labels = new List<string>();
+        List<OutputRename>? renames = null;
+        HashSet<string>? previous = null;
         var sites = declarations == null ? null : new List<Name>();
         var values = new List<Expr>();
         do
@@ -201,12 +203,29 @@ public sealed class Parser
             if (!names.Add(label)) throw Error(token, $"Duplicate output '{label}'");
             labels.Add(label);
             sites?.Add(Located(token));
+            var start = Current;
+            if (Take("from"))
+            {
+                var old = Current;
+                var from = ReadName();
+                previous ??= new(StringComparer.Ordinal);
+                if (old.Line != start.Line || !previous.Add(from) || from == label)
+                    throw Error(old, $"Invalid or repeated output rename from '{from}'");
+                renames ??= [];
+                renames.Add(new OutputRename(Located(token), from)
+                    { Start = start.Position, End = old.Position + from.Length });
+            }
             if (!Take(":")) throw Error(Current, $"Expected ':' after output '{label}'");
             if (Current.Text is "," or "}" or "") throw Error(Current, $"Expected a value for output '{label}'");
             values.Add(Expression());
         } while (Take(",") && Current.Text != "}");
         if (!Take("}")) throw Error(Current, "Expected ',' between outputs or '}' to close out");
-        var output = new Outputs(labels.ToArray(), values.ToArray());
+        if (renames != null)
+            foreach (var port in renames)
+                if (names.Contains(port.From))
+                    throw new FormatException($"{port.Site.Location}: Output '{port.From}' cannot also be kept when renaming it to '{port.Id}'.");
+        var output = new Outputs(labels.ToArray(), values.ToArray())
+            { Renames = renames == null ? Array.Empty<OutputRename>() : renames.AsReadOnly() };
         declarations?.Add(output, sites!.ToArray());
         return output;
     }

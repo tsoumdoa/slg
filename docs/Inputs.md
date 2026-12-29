@@ -25,7 +25,13 @@ Run once. SLG removes `from height` and keeps the socket identity, wires, stored
 - `Curve` accepts lines, arcs, circles, ellipses, rectangles and Rhino curves. `Geometry` or `Geo` also accepts points, planes, surfaces, Breps, meshes, boxes, spheres and cylinders. Vectors are separate. Guards preserve the incoming value.
 - Use `items |> filter(g -> is_type(g, "Curve"))` to keep compatible profiles from mixed data. Use `type_of(g) == "Line"` for just SLG lines. An upstream Rhino curve may already be a generic Curve.
 - A typed input checks every leaf on first use. A bad value reports its branch and item index. Unread inputs can stay disconnected. `List` and `Tree` check the outer container. Enable **Tree access** for a tree that could collapse to one item.
-- The block never draws in Rhino. Wire the result to **Geometry** or **Custom Preview** to display it.
+- The block never draws in Rhino. Choose **Show output in Rhino** to add a separate Geometry parameter, or connect **Custom Preview** yourself. **Wireframe in panel** only affects the canvas.
+
+## Rename an output
+
+If `R` is already wired, use `out { area from R: width * height }` to give the result a name. For a named output, use `out { footprint from area: width * height }`. Only the label changes. The expression still refers to your input names and locals. After `from ` the editor suggests current sockets on that side. Run consumes the rename and keeps downstream recipients. Undo restores the previous name and wire.
+
+If you omit `from`, a connected old output stays visible in amber. Restore its name or disconnect it and run again. A missing old name, a repeated rename or a collision stops the edit before wiring changes.
 
 ## Four sliders and a profile
 

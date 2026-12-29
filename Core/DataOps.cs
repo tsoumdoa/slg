@@ -53,6 +53,7 @@ public static class DataOps
         object[] Series(double start, double step, int count)
         {
             if ((remaining -= count) < 0) throw new InvalidOperationException("Sequence budget exceeded.");
+            ExpansionBudget.Reserve(count);
             var result = new object[count];
             for (int i = 0; i < count; i++) result[i] = Finite(start + i * step);
             return result;
@@ -73,12 +74,25 @@ public static class DataOps
 
         Collect("first", 1, (b, _) => b.Length == 0 ? b : b[0]);
         Collect("last", 1, (b, _) => b.Length == 0 ? b : b[^1]);
-        Collect("drop", 2, (b, a) => b.Skip(Count(Single(a[1]), int.MaxValue)).ToArray());
-        Collect("distinct", 1, (b, _) => b.Distinct().ToArray());
+        Collect("drop", 2, (b, a) =>
+        {
+            int skip = Math.Min(b.Length, Count(Single(a[1]), int.MaxValue));
+            ExpansionBudget.Reserve(b.Length - skip);
+            return b[skip..];
+        });
+        Collect("distinct", 1, (b, _) =>
+        {
+            ExpansionBudget.Reserve(b.Length);
+            return b.Distinct().ToArray();
+        });
         Collect("all", 1, (b, _) => b.Select(Flag).Aggregate(true, (x, y) => x && y));
         Collect("any", 1, (b, _) => b.Select(Flag).Aggregate(false, (x, y) => x || y));
-        Collect("indices", 2, (b, a) => Enumerable.Range(0, b.Length)
-            .Where(i => Flag(invoke(a[1], [b[i]]))).Select(i => (object)(double)i).ToArray());
+        Collect("indices", 2, (b, a) =>
+        {
+            ExpansionBudget.Reserve(b.Length);
+            return Enumerable.Range(0, b.Length)
+                .Where(i => Flag(invoke(a[1], [b[i]]))).Select(i => (object)(double)i).ToArray();
+        });
         Collect("partition", 2, (b, a) => Partition(b, a[1], invoke, false));
         Collect("dispatch", 2, (b, a) => Partition(b, a[1], null, false));
         Collect("mask", 2, (b, a) => Partition(b, a[1], null, true));
@@ -89,9 +103,13 @@ public static class DataOps
         Scalar("upper", 1, a => Text(a[0]).ToUpperInvariant());
         Scalar("lower", 1, a => Text(a[0]).ToLowerInvariant());
         Scalar("contains", 2, a => Text(a[0]).Contains(Text(a[1]), StringComparison.Ordinal));
-        Scalar("split", 2, a => Text(a[1]) is { Length: > 0 } sep
-            ? Text(a[0]).Split(sep, StringSplitOptions.None).Cast<object>().ToArray()
-            : throw new ArgumentException("Expected a nonempty separator."));
+        Scalar("split", 2, a =>
+        {
+            string text = Text(a[0]), sep = Text(a[1]);
+            if (sep.Length == 0) throw new ArgumentException("Expected a nonempty separator.");
+            ExpansionBudget.Reserve(1L + text.AsSpan().Count(sep.AsSpan()));
+            return text.Split(sep, StringSplitOptions.None).Cast<object>().ToArray();
+        });
         Collect("join", 2, (b, a) => string.Join(Text(Single(a[1])), b.Select(Format)));
     }
 
@@ -101,11 +119,15 @@ public static class DataOps
         var trees = args.OfType<Tree>().ToArray();
         if (trees.Length == 0) return Apply(args);
         foreach (var other in trees.Skip(1)) Shapes.RequireSamePaths(trees[0], other);
-        return new Tree(trees[0].Branches.Keys.Select(path =>
+        var row = new object[args.Length];
+        return trees[0].MapBranches((path, items) =>
         {
-            var result = Apply(Array.ConvertAll(args, x => x is Tree t ? t.Branches[path] : x));
-            return KeyValuePair.Create(path, result as object[] ?? [result]);
-        }));
+            for (int i = 0; i < args.Length; i++)
+                row[i] = ReferenceEquals(args[i], trees[0]) ? items :
+                    args[i] is Tree t ? t.Branches[path] : args[i];
+            var result = Apply(row);
+            return result as object[] ?? [result];
+        });
     }
 
     private static object[] Partition(object[] items, object selector, Func<object, object[], object>? invoke, bool onlyTrue)
@@ -113,6 +135,7 @@ public static class DataOps
         var flags = selector as object[] ?? [selector];
         int count = invoke != null ? items.Length : items.Length == 0 || flags.Length == 0
             ? 0 : Math.Max(items.Length, flags.Length);
+        ExpansionBudget.Reserve(count);
         var yes = new List<object>();
         var no = new List<object>();
         for (int i = 0; i < count; i++)

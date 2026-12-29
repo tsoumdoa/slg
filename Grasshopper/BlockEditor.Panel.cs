@@ -5,19 +5,38 @@ internal sealed partial class BlockEditor
     private readonly Button run = new(), cancel = new(), format = new();
     private float scale = 1;
     private int Px(float n) => (int)Math.Round(n * scale);
-    private int toolbar = 30;
+    private int toolbar = 49;
     private float grid;
     private int firstLine;
     private string caption = "";
     private string baseline = "";
     internal string FullSource => caption + Source;
-    internal bool Dirty => Source != baseline;
-    internal string HeaderHint => error.Length != 0 || choices.Visible ? status.Text : "";
+    internal bool Dirty { get; private set; }
+    internal string HeaderHint => InlineHint;
+    internal Rectangle CanvasHeader { get; set; }
+    private Font? panelFont, choicesFont, codeFont;
+
+    // Only dispose fonts allocated by this editor. The Form's initial font is inherited.
+    private static void SetFont(Control control, ref Font? owned, Font replacement)
+    {
+        var previous = owned;
+        // WinForms may retain the old object when Font.Equals returns true.
+        if (previous != null && ReferenceEquals(control.Font, previous) && previous.Equals(replacement))
+        {
+            replacement.Dispose();
+            return;
+        }
+        control.Font = owned = replacement;
+        previous?.Dispose();
+    }
 
     internal void PrepareInline()
     {
         toolbar = 0;
-        foreach (var item in new Control[] { run, cancel, format, status })
+        code.UseCanvas();
+        code.ScrollBars = RichTextBoxScrollBars.None;
+        code.AcceptsTab = true;
+        foreach (var item in new Control[] { run, cancel, format, status, header })
         {
             item.Visible = false;
             item.Bounds = Rectangle.Empty;
@@ -33,21 +52,55 @@ internal sealed partial class BlockEditor
         }
         baseline = Source;
         InstallCanvasInput();
-        status.TextChanged += (_, _) => Parent?.Invalidate();
+        void RefreshHeader(object? sender, EventArgs e)
+        {
+            if (!CanvasHeader.IsEmpty) Parent?.Invalidate(CanvasHeader);
+        }
+        code.CompositionChanged += text =>
+        {
+            composition = text;
+            HideChoices();
+            RefreshHeader(null, EventArgs.Empty);
+        };
+        status.TextChanged += RefreshHeader;
+        header.TextChanged += RefreshHeader;
+        choices.VisibleChanged += RefreshHeader;
         LayoutPanel();
     }
 
     internal void Execute(int action)
     {
         if (action == 0) FormatCode();
-        if (action == 1) Finish?.Invoke(false);
+        if (action == 1) RequestCancel();
         if (action == 2) ApplyCode();
     }
 
 
-    private void SetupPanel()
+    private void SetupPanel(bool inline = false)
     {
         DoubleBuffered = true;
+        code.TabIndex = 0;
+        format.TabIndex = 1;
+        cancel.TabIndex = 2;
+        run.TabIndex = 3;
+        status.AccessibleName = "SLG status and diagnostics";
+        header.AccessibleName = "SLG inputs, outputs and editing help";
+        if (!inline)
+        {
+            code.ScrollBars = RichTextBoxScrollBars.Both;
+            code.AcceptsTab = false;
+            Load += (_, _) => ScaleModal(DeviceDpi);
+            DpiChanged += (_, _) =>
+            {
+                // WinForms auto-scales the child controls after DpiChanged.
+                // Set the final pixel metrics once native scaling is complete.
+                if (toolbar != 0 && IsHandleCreated)
+                    BeginInvoke(() => { if (!IsDisposed) ScaleModal(DeviceDpi); });
+            };
+        }
+        Disposed += (_, _) => panelFont?.Dispose();
+        choices.Disposed += (_, _) => choicesFont?.Dispose();
+        code.Disposed += (_, _) => codeFont?.Dispose();
         var bar = Color.FromArgb(48, 47, 43);
         foreach (var label in new[] { header, status })
         {
@@ -72,42 +125,59 @@ internal sealed partial class BlockEditor
         ActionButton(cancel, "Cancel", "Discard draft   Esc");
         ActionButton(run, "▶  Run", "Format and run   Ctrl+Enter");
         format.Click += (_, _) => FormatCode();
-        cancel.Click += (_, _) =>
-        {
-            if (Finish != null) Finish(false);
-            else DialogResult = DialogResult.Cancel;
-        };
+        cancel.Click += (_, _) => RequestCancel();
         run.Click += (_, _) => ApplyCode();
         Controls.AddRange([code, header, status, format, cancel, run]);
         CancelButton = cancel;
-        void UpdateTip(object? sender, EventArgs e) =>
-            hover.SetToolTip(status, status.Text + Environment.NewLine + header.Text);
+        cancel.DialogResult = DialogResult.None; // RequestCancel decides after confirmation.
+        void UpdateTip(object? sender, EventArgs e)
+        {
+            if (toolbar == 0) return;
+            var detail = status.Text + Environment.NewLine + header.Text;
+            hover.SetToolTip(status, detail);
+            hover.SetToolTip(header, detail);
+        }
         header.TextChanged += UpdateTip;
         status.TextChanged += UpdateTip;
-        code.VScroll += (_, _) => Invalidate();
-        code.TextChanged += (_, _) => Invalidate();
-        code.SelectionChanged += (_, _) => Invalidate();
+        void PaintGutter(object? sender, EventArgs e)
+        {
+            if (toolbar != 0) Invalidate(new Rectangle(0, toolbar, code.Left, ClientSize.Height));
+        }
+        code.VScroll += PaintGutter;
+        code.TextChanged += PaintGutter;
+        code.SelectionChanged += PaintGutter;
         Resize += (_, _) => LayoutPanel();
+        LayoutPanel();
+    }
+
+    private void ScaleModal(int dpi)
+    {
+        if (toolbar == 0) return;
+        scale = dpi / 96f;
+        toolbar = Px(49);
+        SetFont(this, ref panelFont, new Font("Segoe UI", Px(13), GraphicsUnit.Pixel));
+        SetFont(choices, ref choicesFont, new Font("Consolas", Px(14), GraphicsUnit.Pixel));
+        choices.ItemHeight = choices.Font.Height + Px(6);
         LayoutPanel();
     }
 
     internal void AnchorToCode(Rectangle body, double zoom)
     {
-        if (Bounds == body && Font.Unit == GraphicsUnit.Pixel) return;
+        if (Bounds == body && grid == (float)zoom && Font.Unit == GraphicsUnit.Pixel) return;
         // Viewport projection already includes the screen transform. Applying
         // Windows scaling again makes text twice as big on a 200% display.
         float next = Math.Clamp((float)zoom, 1, Math.Max(1, DeviceDpi / 96f));
         if (scale != next || Font.Unit != GraphicsUnit.Pixel)
         {
             scale = next;
-            Font = new Font("Segoe UI", 12 * scale, GraphicsUnit.Pixel);
-            choices.Font = new Font("Consolas", 13 * scale, GraphicsUnit.Pixel);
+            SetFont(this, ref panelFont, new Font("Segoe UI", 12 * scale, GraphicsUnit.Pixel));
+            SetFont(choices, ref choicesFont, new Font("Consolas", 13 * scale, GraphicsUnit.Pixel));
             choices.ItemHeight = choices.Font.Height + Px(5);
         }
         float px = Math.Clamp((float)zoom * 12, 5, 120);
         if (code.Font.Unit != GraphicsUnit.Pixel || Math.Abs(code.Font.Size - px) > .1f)
         {
-            code.Font = new Font("Consolas", px, FontStyle.Regular, GraphicsUnit.Pixel);
+            SetFont(code, ref codeFont, new Font("Consolas", px, FontStyle.Regular, GraphicsUnit.Pixel));
         }
         grid = (float)zoom;
         code.RowPixels = grid * 15;
@@ -123,17 +193,18 @@ internal sealed partial class BlockEditor
         int top = toolbar + Math.Max(2, (int)Math.Round(fontSize / 2));
         code.SetBounds(left, top, Math.Max(1, w - left - 2), Math.Max(1, ClientSize.Height - top));
         if (toolbar == 0) return;
-        bool compact = w < Px(250);
-        int button = Math.Min(Px(compact ? 30 : 59), w / 3);
+        bool compact = w < Px(340);
+        int button = Math.Min(Px(compact ? 30 : 68), w / 3);
+        int primary = Px(28);
         format.Text = compact ? "≡" : "Format";
         cancel.Text = compact ? "×" : "Cancel";
         run.Text = compact ? "▶" : "▶ Run";
-        run.SetBounds(w - button, 0, button, toolbar);
-        cancel.SetBounds(w - button * 2, 0, button, toolbar);
-        format.SetBounds(w - button * 3, 0, button, toolbar);
+        run.SetBounds(w - button, 0, button, primary);
+        cancel.SetBounds(w - button * 2, 0, button, primary);
+        format.SetBounds(w - button * 3, 0, button, primary);
         int inset = TopLevel ? Px(30) : Px(5);
-        status.SetBounds(inset, 0, Math.Max(0, format.Left - inset), toolbar);
-        header.Visible = false;
+        status.SetBounds(inset, 0, Math.Max(0, format.Left - inset), primary);
+        header.SetBounds(inset, primary, Math.Max(0, w - inset - Px(6)), toolbar - primary);
         Invalidate();
     }
 
@@ -158,11 +229,10 @@ internal sealed partial class BlockEditor
         float unit = grid > 0 ? grid : code.Font.Height / 15f;
         using var font = new Font("Segoe UI", unit * 10, GraphicsUnit.Pixel);
         using var ink = new SolidBrush(PanelSyntax.Colors[3]);
-        using var fmt = new StringFormat(StringFormat.GenericTypographic)
-        {
-            Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center,
-            FormatFlags = StringFormatFlags.NoWrap
-        };
+        using var fmt = StringFormat.GenericTypographic;
+        fmt.Alignment = StringAlignment.Far;
+        fmt.LineAlignment = StringAlignment.Center;
+        fmt.FormatFlags = StringFormatFlags.NoWrap;
         int first = code.GetLineFromCharIndex(code.GetCharIndexFromPosition(Point.Empty));
         int last = code.GetLineFromCharIndex(code.TextLength);
         for (int i = Math.Max(0, first); i <= last; i++)

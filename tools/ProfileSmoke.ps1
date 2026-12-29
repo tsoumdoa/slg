@@ -4,6 +4,7 @@ param([string]$Rhino = 'C:/Program Files/Rhino 8', [switch]$Native)
 $ErrorActionPreference = 'Stop'
 $bin = "$PSScriptRoot/../Grasshopper/bin/Release/net8.0"
 foreach ($file in "$Rhino/System/RhinoCommon.dll", "$bin/Slg.Core.dll", "$bin/Slg.Grasshopper.gha") {
+    if ($file -like '*/RhinoCommon.dll' -and ('Rhino.RhinoApp' -as [type])) { continue }
     [void][Reflection.Assembly]::LoadFrom($file)
 }
 $library = [Slg.Geometry]::Library(1000)
