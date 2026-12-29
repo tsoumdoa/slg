@@ -1,0 +1,4 @@
+centers = point([0, 1m, 2m, 3m], 0)
+centers
+  |> circle([100mm, 200mm])
+  |> extrude(z * 2m)
