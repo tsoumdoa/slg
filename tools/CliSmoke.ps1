@@ -42,6 +42,20 @@ try {
             throw "CLI diagnostic for $($case.text) failed"
         }
     }
+    # Keep shipped tutorials in sync with the CLI grammar and formatter.
+    $examples = Get-ChildItem "$PSScriptRoot/../examples" -Filter '*.slg' -Recurse |
+        Where-Object Name -NotLike '*.lib.slg'
+    foreach ($sample in $examples) {
+        $options = @()
+        if ($sample.Directory.Name -eq 'workshop') {
+            $options = @('--lib', "$($sample.Directory.FullName)/rails.lib.slg")
+        }
+        dotnet $Cli check $sample.FullName @options | Out-Null
+        if ($LASTEXITCODE) { throw "CLI check failed for $($sample.Name)" }
+        dotnet $Cli format $sample.FullName --check
+        if ($LASTEXITCODE) { throw "Formatting differs in $($sample.Name)" }
+    }
+    Write-Output "$($examples.Count) examples passed CLI check and format --check"
     Write-Output 'CLI passed syntax, formatting, runtime, module, tree JSON and diagnostic checks'
 } finally {
     $folder.Delete($true)

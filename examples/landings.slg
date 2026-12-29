@@ -7,10 +7,12 @@ levels = heights
 // --- levels
 // Step back at each landing
 landings = levels
-  |> map_index((elevation, i) -> {
-    setback = i * 500mm
-    point(setback, 0, elevation)
-  })
+  |> map_index(
+    (elevation, i) -> {
+      setback = i * 500mm
+      point(setback, 0, elevation)
+    }
+  )
 // --- landings
 // One flight between neighboring landings
 flights = landings
@@ -18,6 +20,7 @@ flights = landings
 out {
   flights: flights,
   lengths: flights.length,
-  total: flights.length |> fold(0, (s, n) -> s + n),
+  total: flights.length
+    |> fold(0, (s, n) -> s + n),
   top: last(landings)
 }
