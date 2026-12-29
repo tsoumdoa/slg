@@ -34,3 +34,16 @@ try {
     }
 } finally { $canvas.Dispose() }
 Write-Output "Panel resize clamping, port clearance and unfold checks passed"
+
+$block = New-SlgBlock
+Set-SlgCode 'circle(5)'
+$block.Attributes.PerformLayout()
+$originalHeight = $block.Attributes.Bounds.Height
+$block.GetType().GetMethod('ToggleGeometry',36).Invoke($block,@())
+$block.Attributes.PerformLayout()
+Assert-Slg ($block.Attributes.Bounds.Height -gt $originalHeight + 100) "No preview space"
+$copy = New-SlgBlock
+Read-SlgBlock $copy (Save-SlgBlock)
+$copy.Attributes.PerformLayout()
+Assert-Slg ($copy.Attributes.Bounds.Size -eq $block.Attributes.Bounds.Size) "Preview setting changed on reload"
+Write-Output 'Panel preview layout and persistence passed'

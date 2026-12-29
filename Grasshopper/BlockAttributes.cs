@@ -11,7 +11,7 @@ public sealed partial class BlockComponent
     private bool compact;
     private float codeWidth, codeHeight;
 
-    private sealed class BlockAttributes(BlockComponent owner) : GH_ComponentAttributes(owner)
+    private sealed partial class BlockAttributes(BlockComponent owner) : GH_ComponentAttributes(owner)
     {
         private const float Header = 23, Row = 15, Cell = 6.6f, Grip = 12;
         private static readonly Regex Tokens = new(
@@ -107,6 +107,8 @@ public sealed partial class BlockComponent
             }
         }
 
+        private float PreviewHeight => owner.showGeometry && !owner.compact ? 116 : 0;
+
         protected override void Layout()
         {
             bool resized = !owner.compact && owner.codeWidth > 0;
@@ -115,7 +117,7 @@ public sealed partial class BlockComponent
             float w = resized ? owner.codeWidth : Math.Max(143, previewWidth * Cell + 42);
             float h = Math.Max(minimum, resized ? owner.codeHeight : lines.Length * Row + 12);
             // Keep the whole resize hit area outside GH's parameter bounds.
-            float footer = owner.compact ? 0 : Grip;
+            float footer = owner.compact ? 0 : Grip + PreviewHeight;
             m_innerBounds = new RectangleF(Pivot.X - w / 2, Pivot.Y - (h + Header + footer) / 2 + Header, w, h);
             LayoutInputParams(owner, m_innerBounds);
             LayoutOutputParams(owner, m_innerBounds);
@@ -182,8 +184,10 @@ public sealed partial class BlockComponent
             g.FillRectangle(state, box.Left, box.Top, 2.5f, Header);
             g.DrawLine(rule, box.Left, y, box.Right, y);
             g.DrawString("SLG", bold, state, new RectangleF(box.Left + 10, box.Top, 28, Header), fmt);
-            float badge = folded.Length == 0 ? 0 : 60;
-            g.DrawString(title, ui, ivory, new RectangleF(box.Left + 40, box.Top, box.Width - 68 - badge, Header), fmt);
+            float badge = folded.Length == 0 || scrub != null ? 0 : 60;
+            g.DrawString(scrub == null ? owner.errorCaption ?? title : $"{scrub.Value}   ↔   Esc cancels",
+                scrub == null ? ui : bold, scrub == null ? (owner.errorCaption == null ? ivory : state) : amber,
+                new RectangleF(box.Left + 40, box.Top, box.Width - 68 - badge, Header), fmt);
             if (badge > 0)
             {
                 fmt.Alignment = StringAlignment.Far;
@@ -200,6 +204,9 @@ public sealed partial class BlockComponent
             {
                 float lineY = top + i * Row;
                 if (i % 2 == 1) g.FillRectangle(stripe, x, lineY, m_innerBounds.Width, Row);
+                if (scrub is { } active && i == active.RowIndex)
+                    g.DrawLine(glyph, x + 30 + active.Column * Cell, lineY + Row - 1,
+                        x + 30 + (active.Column + active.Width) * Cell, lineY + Row - 1);
                 fmt.Alignment = StringAlignment.Far;
                 g.DrawString(lines[i].Number, ui, muted, new RectangleF(x, lineY, 17, Row), fmt);
                 fmt.Alignment = StringAlignment.Near;
@@ -207,7 +214,25 @@ public sealed partial class BlockComponent
                     g.DrawString(run.Text, mono, inks[run.ColorIndex],
                         new PointF(x + 30 + run.Start * Cell, lineY + Row / 2), fmt);
             }
+            if (owner.errorSite is { } site && site.Line > previewStart && site.Line <= previewStart + lines.Length)
+            {
+                int row = site.Line - 1 - previewStart;
+                int pos = site.Column - 1;
+                int end = Math.Min(previewLimit, pos + Math.Max(1, site.Length));
+                CodeDiagnostic.Wave(g, x + 30 + pos * Cell, x + 30 + end * Cell, top + (row + 1) * Row - 1);
+            }
             g.DrawLine(rule, x + 22, y + 4, x + 22, m_innerBounds.Bottom - 4);
+            if (PreviewHeight > 0)
+            {
+                var inset = new RectangleF(box.Left + 8, m_innerBounds.Bottom + 5, box.Width - 16, PreviewHeight - 6);
+                g.DrawLine(rule, box.Left + 8, inset.Top - 4, box.Right - 8, inset.Top - 4);
+                if (owner.preview is { } preview) preview.Draw(g, inset);
+                else
+                {
+                    fmt.Alignment = StringAlignment.Center;
+                    g.DrawString("No geometry to preview", ui, muted, inset, fmt);
+                }
+            }
             g.DrawRectangle(outline, box.X, box.Y, box.Width, box.Height);
             if (!owner.compact)
                 for (int n = 5; n <= 10; n += 4)
@@ -230,6 +255,9 @@ public sealed partial class BlockComponent
 
         public override GH_ObjectResponse RespondToMouseDown(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
+            if (scrub != null) return EndScrub(sender, false);
+            if (e.Button == MouseButtons.Left && Control.ModifierKeys.HasFlag(Keys.Alt) && BeginScrub(sender, e))
+                return GH_ObjectResponse.Capture;
             if (e.Button == MouseButtons.Left && OnGrip(e.CanvasLocation))
             {
                 resizing = false;
@@ -249,6 +277,12 @@ public sealed partial class BlockComponent
 
         public override GH_ObjectResponse RespondToMouseMove(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
+            if (scrub != null)
+            {
+                scrub.Update(e.ControlX);
+                sender.Invalidate();
+                return GH_ObjectResponse.Handled;
+            }
             if (dragStart is not PointF start)
                 return base.RespondToMouseMove(sender, e);
             float width = Math.Clamp(originalSize.Width + e.CanvasX - start.X, 143, 1800);
@@ -272,6 +306,11 @@ public sealed partial class BlockComponent
 
         public override GH_ObjectResponse RespondToMouseUp(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
+            if (scrub != null)
+            {
+                scrub.Update(e.ControlX);
+                return EndScrub(sender, e.Button == MouseButtons.Left);
+            }
             if (dragStart == null) return base.RespondToMouseUp(sender, e);
             dragStart = null;
             resizing = false;
@@ -281,7 +320,8 @@ public sealed partial class BlockComponent
         public override GH_ObjectResponse RespondToMouseDoubleClick(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
             if (e.Button != MouseButtons.Left) return base.RespondToMouseDoubleClick(sender, e);
-            if (!toggle.Contains(e.CanvasLocation) && !OnGrip(e.CanvasLocation)) owner.EditInline(sender);
+            if (!toggle.Contains(e.CanvasLocation) && !OnGrip(e.CanvasLocation) && !Control.ModifierKeys.HasFlag(Keys.Alt))
+                owner.EditInline(sender);
             return GH_ObjectResponse.Handled;
         }
     }

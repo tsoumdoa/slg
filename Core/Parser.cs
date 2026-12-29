@@ -75,11 +75,16 @@ public sealed class Parser
 
     public static Expr Parse(string source) => new Parser(source).Program();
 
+    // Keep editor-only declaration locations outside the syntax records.
+    private Dictionary<Expr, Name[]>? declarations;
+    internal static Expr ParseForHints(string source, Dictionary<Expr, Name[]> sites) =>
+        new Parser(source) { declarations = sites }.Program();
+
     internal static Expr ParseModule(string source) => new Parser(source, module: true).Program();
 
     private Expr Program()
     {
-        var bindings = new List<(string Id, Expr Value)>();
+        var bindings = new List<(Token Name, Expr Value)>();
         var defined = new HashSet<string>(StringComparer.Ordinal);
         while (Identifier(Current.Text) && tokens[index + 1].Text == "=")
         {
@@ -87,7 +92,7 @@ public sealed class Parser
             if (!defined.Add(name.Text)) throw Error(name, $"Duplicate binding '{name.Text}'");
             index += 2;
             if (Current.Text is "" or ";") throw Error(Current, $"Expected a value after '{name.Text} ='");
-            bindings.Add((name.Text, Expression()));
+            bindings.Add((name, Expression()));
             if (!Take(";") && Current.Text != "" && Current.Line == tokens[index - 1].Line)
                 throw Error(Current, "Expected a newline or ';' after binding");
         }
@@ -107,7 +112,10 @@ public sealed class Parser
             if (Current.Text != "") throw Error(Current, $"Unexpected token '{Current.Text}'");
         }
         for (int i = bindings.Count - 1; i >= 0; i--)
-            result = new Let(bindings[i].Id, bindings[i].Value, result);
+        {
+            result = new Let(bindings[i].Name.Text, bindings[i].Value, result);
+            declarations?.Add(result, [Located(bindings[i].Name)]);
+        }
 
         // Flat chains of calls, pipes or operators can build deep trees without
         // ever hitting the recursive descent limit. Bound those before evaluation.
@@ -148,6 +156,7 @@ public sealed class Parser
         index += 2;
         var names = new HashSet<string>(StringComparer.Ordinal);
         var labels = new List<string>();
+        var sites = declarations == null ? null : new List<Name>();
         var values = new List<Expr>();
         do
         {
@@ -156,12 +165,15 @@ public sealed class Parser
             var label = ReadName();
             if (!names.Add(label)) throw Error(token, $"Duplicate output '{label}'");
             labels.Add(label);
+            sites?.Add(Located(token));
             if (!Take(":")) throw Error(Current, $"Expected ':' after output '{label}'");
             if (Current.Text is "," or "}" or "") throw Error(Current, $"Expected a value for output '{label}'");
             values.Add(Expression());
         } while (Take(",") && Current.Text != "}");
         if (!Take("}")) throw Error(Current, "Expected ',' between outputs or '}' to close out");
-        return new Outputs(labels.ToArray(), values.ToArray());
+        var output = new Outputs(labels.ToArray(), values.ToArray());
+        declarations?.Add(output, sites!.ToArray());
+        return output;
     }
 
     private static int Precedence(string op) => op switch
@@ -185,6 +197,7 @@ public sealed class Parser
             var types = new List<string?>();
             var defaults = new List<Expr?>();
             string[] parameters;
+            var sites = declarations == null ? null : new List<Name>();
             if (Take("("))
             {
                 var names = new List<string>();
@@ -196,6 +209,7 @@ public sealed class Parser
                         var name = ReadName();
                         if (names.Contains(name)) throw Error(token, $"Duplicate parameter '{name}'");
                         names.Add(name);
+                        sites?.Add(Located(token));
                         string? type = null;
                         if (Take(":"))
                         {
@@ -219,12 +233,14 @@ public sealed class Parser
             }
             else
             {
+                sites?.Add(Located(Current));
                 parameters = [ReadName()];
                 types.Add(null);
                 defaults.Add(null);
             }
             Expect("->");
             left = new Lambda(parameters, Expression()) { Types = types.ToArray(), Defaults = defaults.ToArray() };
+            declarations?.Add(left, sites!.ToArray());
         }
         // "not a == b" reads as "not (a == b)" and stops before "and" / "or".
         // A bare "not" in map(items, not) is the same first-class predicate.

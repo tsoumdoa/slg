@@ -23,6 +23,29 @@ public sealed partial class BlockComponent : GH_Component
 {
     private string source = "[1, 2, 3] |> map(x -> x * x)";
     private Script? compiled;
+    private bool showGeometry;
+    private GeometryPreview? preview;
+    private CodeDiagnostic? errorSite;
+    private string? errorCaption;
+
+    public override void ClearData()
+    {
+        errorCaption = null;
+        errorSite = null;
+        preview = null;
+        base.ClearData();
+    }
+
+    private void ToggleGeometry()
+    {
+        RecordUndoEvent("Toggle SLG geometry preview");
+        showGeometry = !showGeometry;
+        errorCaption = null;
+        errorSite = null;
+        preview = null;
+        Attributes.ExpireLayout();
+        ExpireSolution(true);
+    }
     private string? compiledModule;
 
     public BlockComponent() : base("SLG Block", "SLG",
@@ -68,6 +91,9 @@ public sealed partial class BlockComponent : GH_Component
 
     private void SolveAtScale(IGH_DataAccess da, double meters)
     {
+        errorCaption = null;
+        errorSite = null;
+        preview = null;
         try
         {
             module = "";
@@ -111,9 +137,24 @@ public sealed partial class BlockComponent : GH_Component
                 if (trees.TryGetValue(name, out var tree)) da.SetDataTree(i, tree);
                 else WarnUnused("output", name);
             }
+            // Drawing is optional. A preview failure must never invalidate solved outputs.
+            if (showGeometry)
+            {
+                try { preview = GeometryPreview.Create(results); }
+                catch (Exception e) { AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Preview unavailable. " + e.Message); }
+            }
         }
         catch (Exception ex)
         {
+            var rows = source.ReplaceLineEndings("\n").Split('\n');
+            if (CodeDiagnostic.Locate(ex.Message, rows) is { } site)
+            {
+                // The canvas expands tabs to four cells. Convert once at solve time.
+                var prefix = rows[site.Line - 1][..(site.Column - 1)];
+                errorSite = site with { Column = 1 + prefix.Replace("\t", "    ").Length };
+            }
+            int suggestion = ex.Message.IndexOf("Did you mean", StringComparison.Ordinal);
+            errorCaption = suggestion >= 0 ? ex.Message[suggestion..] : ex.Message;
             AddRuntimeMessage(GH_RuntimeMessageLevel.Error, ex.Message);
         }
     }
@@ -175,6 +216,8 @@ public sealed partial class BlockComponent : GH_Component
     {
         base.AppendAdditionalComponentMenuItems(menu);
         Menu_AppendItem(menu, "Edit SLG…", (_, _) => Edit());
+        Menu_AppendItem(menu, "Geometry preview", (_, _) => ToggleGeometry(), true, showGeometry);
+        Menu_AppendItem(menu, "SLG reference…", (_, _) => LanguageReference.ShowFor(Grasshopper.Instances.ActiveCanvas));
         Menu_AppendItem(menu, "Fit panel to code", (_, _) =>
         {
             RecordUndoEvent("Fit SLG panel");

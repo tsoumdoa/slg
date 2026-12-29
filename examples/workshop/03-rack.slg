@@ -1,0 +1,10 @@
+// Rack layout by bay
+accepted = widths
+  |> filter(fits)
+rows = accepted
+  |> branches(row -> range(len(row)))
+starts = point(0, rows * 120mm, levels)
+blanks = line(starts, starts + :X * accepted)
+rails = blanks
+  |> map(cut)
+out { rails: rails, tags: map(rails.length, label) }

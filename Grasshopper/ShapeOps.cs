@@ -67,8 +67,13 @@ internal static class ShapeOps
         void Member(string key, Func<object, object?> read)
         {
             var fallback = lib.GetValueOrDefault("." + key) as Native;
-            lib["." + key] = (Native)(a => a is [var v] && read(v) is { } value ? value
-                : fallback?.Invoke(a) ?? throw Expected($"a compatible shape for .{key}"));
+            lib["." + key] = (Native)(a =>
+            {
+                if (a is [Cylinder { IsFinite: false }] && key is "area" or "volume" or "height" or "center")
+                    throw Expected($"a finite cylinder for .{key}");
+                return a is [var v] && read(v) is { } value ? value
+                    : fallback?.Invoke(a) ?? throw Expected($"a compatible shape for .{key}");
+            });
         }
 
         Member("plane", v => v switch

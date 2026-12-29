@@ -111,6 +111,7 @@ public sealed partial class BlockComponent
         writer.SetString("SlgSource", source);
         writer.SetSingle("SlgWidth", codeWidth);
         writer.SetSingle("SlgHeight", codeHeight);
+        writer.SetBoolean("SlgGeometryPreview", showGeometry);
         writer.SetBoolean("SlgCompact", compact);
         writer.SetBoolean("SlgAutomatic", !legacy);
         writer.SetInt32("SlgInputCount", Params.Input.Count - 1);
@@ -124,6 +125,10 @@ public sealed partial class BlockComponent
         codeWidth = reader.ItemExists("SlgWidth") ? reader.GetSingle("SlgWidth") : 0;
         codeHeight = reader.ItemExists("SlgHeight") ? reader.GetSingle("SlgHeight") : 0;
         if (!(codeWidth is >= 143 and <= 1800 && codeHeight >= 0)) codeWidth = codeHeight = 0;
+        showGeometry = reader.ItemExists("SlgGeometryPreview") && reader.GetBoolean("SlgGeometryPreview");
+        errorCaption = null;
+        errorSite = null;
+        preview = null;
         compact = reader.ItemExists("SlgCompact") && reader.GetBoolean("SlgCompact");
         compiled = null;
         module = "";

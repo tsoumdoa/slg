@@ -27,7 +27,7 @@ public static partial class Editing
             var token = tokens[i];
             // Label and type separators follow an identifier. A world axis
             // instead follows an operator, delimiter, or the start of a line.
-            if (token == ":" && (prior.Length == 0 || !(char.IsAsciiLetter(prior[0]) || prior[0] == '_')))
+            if (token == ":" && (prior.Length == 0 || Operator(prior) || !(char.IsAsciiLetter(prior[0]) || prior[0] == '_')))
                 tokens[i] = ":axis";
             if (!token.StartsWith("//", StringComparison.Ordinal)) prior = token;
             if (Opens(token)) groups.Push(i);

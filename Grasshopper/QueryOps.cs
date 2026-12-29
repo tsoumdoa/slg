@@ -80,14 +80,20 @@ internal static class QueryOps
         var normal = Vector3d.CrossProduct(u, v);
         var delta = b.From - a.From;
         double denominator = normal.SquareLength;
-        if (denominator <= 1e-28)
+        // A tiny angle can still separate the ends of two long segments by
+        // much more than the model tolerance. Test both projected limits.
+        // A loose distance tolerance alone cannot make angled lines parallel.
+        if (denominator == 0 || denominator <= 1e-28 && normal.Length * Math.Min(a.Length, b.Length) <= tolerance)
         {
             double start = delta * u, end = (b.To - a.From) * u;
             double lo = Math.Clamp(Math.Min(start, end), 0, a.Length);
             double hi = Math.Clamp(Math.Max(start, end), 0, a.Length);
             var p = a.From + lo * u;
-            if ((p - Closest(b, p)).Length > tolerance) return [];
-            return hi - lo <= tolerance ? [p] : [p, a.From + hi * u];
+            var endPoint = a.From + hi * u;
+            bool nearStart = (p - Closest(b, p)).Length <= tolerance;
+            bool nearEnd = (endPoint - Closest(b, endPoint)).Length <= tolerance;
+            if (nearStart && nearEnd) return p == endPoint ? [p] : [p, endPoint];
+            if (denominator == 0) return nearStart ? [p] : nearEnd ? [endPoint] : [];
         }
 
         double x = Math.Clamp(Vector3d.CrossProduct(delta, v) * normal / denominator, 0, a.Length);
@@ -112,9 +118,11 @@ internal static class QueryOps
         if (!double.IsFinite(length) || length <= 0)
             throw new ArgumentException("Expected a curve of positive finite length.");
         double spans = length / step;
-        if (spans > 100000) throw new ArgumentException("divide_length allows up to 100000 spans.");
         // Ignore rounding noise at an exact multiple, especially at a closed seam.
-        int count = Math.Max(1, (int)Math.Ceiling(spans - 1e-14 * spans));
+        double rounded = Math.Ceiling(spans - 1e-14 * spans);
+        if (!double.IsFinite(rounded) || rounded > 100000)
+            throw new ArgumentException("divide_length allows up to 100000 spans.");
+        int count = Math.Max(1, (int)rounded);
         var result = new object[count + (closed ? 0 : 1)];
         double Fraction(int i) => i == count ? 1 : i * step / length;
         // Solve all arc-length inversions together instead of integrating the

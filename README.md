@@ -26,10 +26,11 @@ out { points: pts, count: len(pts) }
 
 ## Wired examples
 
-The local Windows package includes ten Grasshopper definitions, including the single-block [Lifted frame](examples/frame.slg). Open one with SLG installed and zoom to the geometry in Rhino. Each linked script also runs as a single block.
+The local Windows package includes eleven Grasshopper definitions, including the single-block [Lifted frame](examples/frame.slg). Open one with SLG installed and zoom to the geometry in Rhino. The [rail workshop](docs/Workshop.md) includes three blocks and a shared Panel. Each other linked example also runs as a single block.
 
 | Example | What to check |
 | --- | --- |
+| [Workshop](docs/Workshop.md) | Change the shared end gap from 5 to 10 mm. Five rails totaling 3690 mm become four totaling 3350 mm. |
 | [Attractor](examples/attractor.slg) | Project seven anchors onto a sloping rail. The ties total about 13.333 m. |
 | [Splice](examples/splice.slg) | Split six fins at staggered heights and leave a 30 mm joint in each. |
 | [Pedestals](examples/pedestals.slg) | A single function raises points vertically by 900 mm and planes along their normal by 300 mm. |
@@ -42,7 +43,13 @@ The local Windows package includes ten Grasshopper definitions, including the si
 
 In Canopies, edit the middle block and type `pads.` to see rectangle members. Try `pads.center.` to switch to point members. Press Esc to dismiss suggestions and Esc again to cancel.
 
-## Editing blocks in v0.6
+## Editing blocks in v0.7
+
+**Alt+drag a number** horizontally on an expanded saved panel. Eight screen pixels change the last written digit by one. For example, drag `1.20m` right 16 pixels for `1.22m`. The header shows the pending value. Release to apply once, or press Esc to cancel. Units, precision and exponent spelling survive. Strings and comments are excluded.
+
+Right-click **Geometry preview** for a wireframe beneath the code. The setting persists with the block. It starts off for existing definitions. The snapshot is generated on solve, leaves incoming geometry alone and disappears on failure. The view fits the output and shows planar work straight on. Large results are sampled with a shared budget of 2048 visits and 4096 points. An ellipsis marks a truncated preview. Curves, surfaces and meshes are approximations.
+
+Hover a name or move the caret onto it for its inferred type. **F1** opens the searchable offline language reference for the current token. You can also right-click **SLG reference…**. Search names, types or examples, then use Ctrl+Enter to copy an example.
 
 Start a script with a `//` comment to title the panel. Drag the lower-right corner to resize. Right-click **Fit panel to code** to restore automatic sizing. The header minus and plus collapse and expand while keeping the sockets available. Automatic previews show up to 12 rows and 96 characters per row. Resize to see more.
 
@@ -53,10 +60,12 @@ Double-click to type directly over the block, or right-click **Edit SLG…** for
 | Ctrl+Space | Suggest functions, local names, existing inputs and known module exports |
 | Dot after a value | Show members with result types |
 | Up / Down or Page Up / Page Down, then Tab | Navigate and insert a completion |
-| F8 or click an error | Jump to the indicated line and column in the block |
+| F8 or click an error | Select the underlined token. Shared module errors belong to the connected Panel |
 | Ctrl+Shift+F | Format a valid draft, aligning pipes two spaces inside their enclosing expression |
 | Ctrl+Enter | Format, update sockets and apply as one undo event |
 | Esc | Close suggestions, then cancel the draft |
+
+A coral wave marks the offending token in the editor and the last runtime failure on the saved panel. Try `circel(origin, 1m)` to see the suggested correction. Syntax errors appear while typing. Runtime checks run on solve. Editing clears stale runtime messages.
 
 Opening the editor takes a snapshot of connected data, stored values and declared Grasshopper parameter types. For unsolved SLG outputs it follows upstream scripts without evaluating them. Output hints describe the item type. Unknown or mixed types get a broader list of suggestions. Large generic inputs over 4,096 items skip inspection. Reopen after rewiring to refresh the snapshot.
 
@@ -195,6 +204,10 @@ With a width wired to a, write `a |> usable()` in each block. Names starting wit
 - Geometry includes `point`, `vector`, `line`, `circle`, `move`, `divide`, `polyline` and `extrude`. Use `origin`, axis vectors `x`, `y`, `z`, and coordinate properties such as `p.z`. A move copies reference geometry before translation.
 - Syntax colors are shown on the saved panel. Draft text is monochrome. Large operations can still occupy the Rhino UI thread.
 
+## Working outside Grasshopper
+
+The [portable command line tool](docs/Cli.md) checks syntax, formats scripts and runs Core expressions with JSON inputs, including sparse trees. Geometry evaluation requires the plug-in. In the Windows ZIP, keep the CLI folder separate from the two plug-in files.
+
 ## Build and test
 
 With the .NET 8 SDK or later, run from the repository root.
@@ -213,11 +226,14 @@ pwsh -NoProfile -File tools/EditorSmoke.ps1
 foreach ($name in 'Vector','Plane','Shape','Curve','Transform','Query','Profile','Surface','Solid','Mesh','Topology') {
     pwsh -NoProfile -File "tools/${name}Smoke.ps1"
 }
+foreach ($name in 'Diagnostic','TypeHint','Scrub','Preview','Reference','Workshop','Cli') {
+    pwsh -NoProfile -File "tools/${name}Smoke.ps1"
+}
 pwsh -NoProfile -File tools/BuildExamples.ps1
 pwsh -NoProfile -File tools/Coverage.ps1
 ```
 
-PanelSmoke includes the host and v0.1 migration checks. EditorSmoke runs SolverSmoke using real components and trees with a test implementation of Grasshopper data access. BuildExamples creates and reads back the ten definitions in `artifacts/Examples` and compares their results with the standalone scripts. None of these starts Rhino or installs SLG.
+PanelSmoke includes the host and v0.1 migration checks. EditorSmoke runs SolverSmoke using real components and trees with a test implementation of Grasshopper data access. BuildExamples creates and reads back the eleven definitions in `artifacts/Examples` and compares their results with the standalone scripts. None of these starts Rhino or installs SLG.
 
 To run the optional kernel checks, use `pwsh -NoProfile -File tools/NativeSmoke.ps1` with licensed Rhino 8. This starts an isolated, time-limited RhinoCore worker. A startup timeout leaves those operations unverified.
 

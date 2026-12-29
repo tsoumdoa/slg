@@ -30,6 +30,14 @@ Test-ShapeValues 'b = box(2,3,4); [move(b,1,2,3).center.z,b.center.z]' @(5,2)
 Test-ShapeValues 'd = interval(4,2); [d.start,d.end,d.min,d.max,d.mid,d.length]' @(4,2,2,4,3,-2)
 Test-ShapeValues 'c = circle(2) |> cylinder(5); [c.area/pi,c.volume/pi,c.center.z,c.height,c.axis.z]' @(28,20,2.5,5,1)
 Test-ShapeValues 'c = cylinder(world_yz,2,4); [move(c,x,4).center.x,c.center.x]' @(6,2)
+$inputs = [Collections.Generic.Dictionary[string,object]]::new()
+$inputs.Add('tube', [Rhino.Geometry.Cylinder]::new([Rhino.Geometry.Circle]::new(2.0)))
+if ([Slg.Script]::Compile('tube.radius').Run($inputs,$library) -ne 2) { throw 'Infinite cylinder radius lost' }
+foreach ($property in 'area','volume','height','center') {
+    try { [void][Slg.Script]::Compile("tube.$property").Run($inputs,$library) }
+    catch { if ($_.Exception.ToString().Contains("finite cylinder for .$property")) { continue }; throw }
+    throw "Accepted .$property on an infinite cylinder"
+}
 Test-ShapeValues 'box([1,2,3], [4,5], 1).volume' @(4,10,15)
 foreach ($bad in 'box(1,0,1)', 'arc(2,361deg)', 'sphere(-2)', 'ellipse(0,2)', 'cylinder(1,0)',
                   'interval(1,1e308 * 2)', 'box(interval(1,0),interval(1,2),interval(1,2))') {

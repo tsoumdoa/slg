@@ -1,0 +1,9 @@
+// Shared rail rules for a multiline Grasshopper Panel
+_gap = 5mm
+_minimum = 300mm
+cut = overload(
+  (width: Number, gap: Number = _gap) -> width - 2 * gap,
+  (rail: Line, gap: Number = _gap) -> trim(rail, gap / rail.length, 1 - gap / rail.length)
+)
+fits = (width: Number) -> cut(width) >= _minimum
+label = (size: Number) -> text(round(size / 1mm, 2)) + " mm"

@@ -1,0 +1,4 @@
+// Measured openings by bay
+widths = tree([[1010mm, 280mm, 810mm, 310mm], [], [1210mm, 400mm]])
+levels = tree([[0], [], [2m]])
+out { widths: widths, levels: levels }

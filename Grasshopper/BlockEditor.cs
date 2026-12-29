@@ -1,10 +1,8 @@
-using System.Text.RegularExpressions;
-
 namespace Slg;
 
 internal sealed partial class BlockEditor : Form
 {
-    private readonly RichTextBox code;
+    private readonly DiagnosticTextBox code;
     private readonly Label status;
     private readonly Func<string, PortPlan> plan;
     private readonly Label header;
@@ -41,7 +39,7 @@ internal sealed partial class BlockEditor : Form
             Dock = DockStyle.Top, Height = 42,
             AutoEllipsis = true
         };
-        code = new RichTextBox
+        code = new DiagnosticTextBox
         {
             Dock = DockStyle.Fill, AcceptsTab = true, WordWrap = false, DetectUrls = false,
             BorderStyle = BorderStyle.None, Font = new Font("Consolas", 12),
@@ -76,6 +74,7 @@ internal sealed partial class BlockEditor : Form
         CancelButton = cancel;
         status.Click += (_, _) => JumpToDiagnostic();
         SetupChoices();
+        SetupTypeHints();
         // Input keys can be consumed by RichEdit before the form handles a command.
         code.KeyDown += (_, e) =>
         {
@@ -114,7 +113,12 @@ internal sealed partial class BlockEditor : Form
 
     private bool HandleCommand(Keys keyData)
     {
-        if (keyData == (Keys.Control | Keys.Space)) Suggest(true);
+        if (keyData == Keys.F1)
+        {
+            HideChoices();
+            LanguageReference.ShowFor(this, ReferenceToken());
+        }
+        else if (keyData == (Keys.Control | Keys.Space)) Suggest(true);
         else if (keyData == (Keys.Control | Keys.Enter)) ApplyCode();
         else if (keyData == (Keys.Control | Keys.Shift | Keys.F)) FormatCode();
         else if (keyData == Keys.F8) JumpToDiagnostic();
@@ -195,13 +199,14 @@ internal sealed partial class BlockEditor : Form
     internal void ReportError(string message)
     {
         diagnosticOffset = -1;
-        var location = Regex.Match(message, @"(?<!lib: )\bLine (\d+), column (\d+)");
-        if (location.Success && int.TryParse(location.Groups[1].Value, out int line)
-            && int.TryParse(location.Groups[2].Value, out int column) && line > 0)
+        var location = CodeDiagnostic.Locate(message, code.Lines);
+        if (location is { } marker)
         {
-            int first = code.GetFirstCharIndexFromLine(line - 1);
-            if (first >= 0) diagnosticOffset = Math.Clamp(first + column - 1, 0, code.TextLength);
+            int first = code.GetFirstCharIndexFromLine(marker.Line - 1);
+            if (first >= 0) diagnosticOffset = first + marker.Column - 1;
+            else if (marker.Line == 1 && code.TextLength == 0) diagnosticOffset = 0;
         }
+        code.Mark(diagnosticOffset, location?.Length ?? 0);
         error = message;
         ShowHint();
     }
@@ -211,7 +216,7 @@ internal sealed partial class BlockEditor : Form
         choices.Hide();
         code.Focus();
         if (diagnosticOffset < 0) return;
-        code.Select(diagnosticOffset, diagnosticOffset < code.TextLength ? 1 : 0);
+        code.Select(diagnosticOffset, code.MarkerLength);
         code.ScrollToCaret();
     }
 
@@ -219,10 +224,15 @@ internal sealed partial class BlockEditor : Form
     {
         var signature = Editing.Signature(Prefix, types);
         bool invalid = error.Length != 0;
-        header.Text = invalid ? signature ?? (diagnosticOffset >= 0 ? "Click the error or press F8 to jump to it." : "Edit SLG") : portSummary;
+        var tip = invalid ? CodeDiagnostic.Tip(error) : "";
+        header.Text = invalid ? (diagnosticOffset >= 0 ? "F8 to jump    " : "") +
+            (tip.Length > 0 ? tip : signature ?? "Check the expression below.") : portSummary;
         status.Cursor = diagnosticOffset >= 0 ? Cursors.Hand : Cursors.Default;
         status.ForeColor = invalid ? Color.FromArgb(255, 150, 119) : ForeColor;
-        status.Text = invalid ? error : signature ?? hint;
+        var context = TypeAt(code.SelectionStart, allowEnd: true);
+        status.Text = invalid ? error : context != null
+            ? DescribeHint(context) + (signature != null ? "\n" + signature : "")
+            : signature ?? hint;
     }
 
     private static string Describe(string name, IReadOnlyDictionary<string, string>? hints) =>
@@ -232,15 +242,18 @@ internal sealed partial class BlockEditor : Form
     {
         try
         {
-            var ports = plan(Source);
-            var outputs = Editing.InferOutputs(Source, types);
+            ClearTypeHints();
+            var source = Source;
+            var ports = plan(source);
+            typeHints = Editing.InferHints(source, types, out var outputs);
             string inputs = string.Join(", ", ports.Inputs.Select(n => Describe(n, types)).Append("lib"));
             portSummary = $"In     {inputs}\nOut  {string.Join(", ", ports.Outputs.Select(n => Describe(n, outputs)))}";
             var kept = ports.KeptInputs.Select(n => $"in {n}").Concat(ports.KeptOutputs.Select(n => $"out {n}"));
             hint = kept.Any() ? $"Keeping unused sockets: {string.Join(", ", kept)}"
-                : "Ctrl+Enter applies   ·   Ctrl+Space suggests   ·   Tab accepts   ·   Esc cancels";
+                : "Ctrl+Enter applies   ·   Ctrl+Space suggests   ·   F1 help   ·   Esc cancels";
             error = "";
             diagnosticOffset = -1;
+            code.Mark(-1);
             ShowHint();
             return true;
         }

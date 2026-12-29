@@ -15,6 +15,18 @@ public class OverloadTests
         Assert.Empty(Script.Compile("offset = a -> a; offset(1)").InputNames(lib.Keys));
     }
 
+    [Fact]
+    public void DataSocketsAndFunctionCallbacksCoexist()
+    {
+        var lib = new Dictionary<string, object> { ["mesh"] = (Raw)(a => a[0]) };
+        var script = Script.Compile("out { original: mesh, created: map([1], mesh) }");
+        var result = script.RunOutputs(new Dictionary<string, object> { ["mesh"] = 3d }, lib);
+        Assert.Equal(3d, result["original"]);
+        Assert.Equal(new object[] { 1d }, Assert.IsType<object[]>(result["created"]));
+        Assert.Equal("true and :X == :X", Editing.Format("true and :X == :X"));
+        Assert.Equal("false or not :Z == :Y", Editing.Format("false or not :Z == :Y"));
+    }
+
     [Theory]
     [InlineData("f = (x: Number, y = x + 2, z = y * x) -> z; 3 |> f()", 15)]
     [InlineData("f = (x, y = 1 / 0) -> x * y; f(2, 3)", 6)]

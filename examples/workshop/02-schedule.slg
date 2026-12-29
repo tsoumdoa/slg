@@ -1,0 +1,11 @@
+// Cut schedule by bay
+sizes = widths
+  |> filter(fits)
+  |> map(cut)
+out {
+  tags: map(sizes, label),
+  counts: len(sizes),
+  totals: sum(sizes),
+  skipped: indices(widths, w -> not fits(w)),
+  total: sum(flatten(sizes))
+}

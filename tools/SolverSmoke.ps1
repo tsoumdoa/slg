@@ -108,3 +108,19 @@ $results = Invoke-Solver (New-SolverBlock 'if(true, 3, unwired)')
 if ($results[0].Branches[0][0].Value -ne 3) { throw 'Inactive input was required' }
 Invoke-Solver (New-SolverBlock 'if(false, 3, unwired)') -expectedError 'Missing input: unwired' | Out-Null
 Write-Output 'Solver passed local-axis pipes, exact text and conditional sockets'
+
+$testPreview = New-SolverBlock 'circle(5)'
+$testPreview.GetType().GetMethod('ToggleGeometry',36).Invoke($testPreview,@())
+$previewField = $testPreview.GetType().GetField('preview',36)
+$siteField = $testPreview.GetType().GetField('errorSite',36)
+Invoke-Solver $testPreview | Out-Null
+if (!$previewField.GetValue($testPreview)) { throw 'No preview on success' }
+$edit = $testPreview.GetType().GetMethod('ApplySource',36)
+$edit.Invoke($testPreview,@("// test`n`tcircel(5)"))
+Invoke-Solver $testPreview -expectedError "Did you mean 'circle'?" | Out-Null
+$site = $siteField.GetValue($testPreview)
+if ($previewField.GetValue($testPreview) -or $site.Line -ne 2 -or $site.Column -ne 5 -or $site.Length -ne 6) { throw 'Stale preview or misplaced runtime diagnostic' }
+$edit.Invoke($testPreview,@('circle(10)'))
+Invoke-Solver $testPreview | Out-Null
+if ($siteField.GetValue($testPreview) -or !$previewField.GetValue($testPreview)) { throw 'Stale diagnostic after repair' }
+Write-Output 'Panel preview and runtime error transitions passed'

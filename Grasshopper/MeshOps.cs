@@ -39,20 +39,43 @@ internal static class MeshOps
     {
         // GH represents each nested face-index list as a child branch. Restore
         // only that one level. Explicitly paired vertex/face paths take priority.
-        if (faces is Tree ft && ft.Branches.Count > 0 && ft.Branches.Values.All(b => b.All(i => i is double)))
+        if (faces is Tree ft && ft.Branches.Count > 0)
         {
-            if (vertices is Tree vt && !vt.Branches.Keys.SequenceEqual(ft.Branches.Keys) &&
-                ft.Branches.Keys.All(path => path.Contains(';')))
-            {
-                faces = new Tree(ft.Branches.GroupBy(b => b.Key[..b.Key.LastIndexOf(';')])
-                    .Select(g => KeyValuePair.Create(g.Key, g.Select(b => (object)b.Value).ToArray())));
-            }
-            else if (vertices is object[] && (ft.Branches.Keys.All(path => !path.Contains(';')) ||
+            if (vertices is Tree vt && !vt.Branches.Keys.SequenceEqual(ft.Branches.Keys))
+                faces = AlignFaces(vt, ft);
+            else if (vertices is object[] && ft.Branches.Values.All(b => b.All(i => i is double)) &&
+                (ft.Branches.Keys.All(path => !path.Contains(';')) ||
                 ft.Branches.Keys.All(path => path.StartsWith("0;", StringComparison.Ordinal) && path.LastIndexOf(';') == 1)))
                 faces = ft.Branches.Values.Cast<object>().ToArray();
         }
         return Shapes.Lift(pair => build(((Group)pair[0]).Items, ((Group)pair[1]).Items),
             [Pack(vertices, false), Pack(faces, true)]);
+    }
+
+    private static Tree AlignFaces(Tree vertices, Tree faces)
+    {
+        // Empty lists and flat faces stay at their vertex path even when a
+        // sibling mesh has multiple faces. Child indices arrive in numeric order.
+        var aligned = new Dictionary<string, object[]>();
+        var children = new Dictionary<string, List<object>>();
+        foreach (var (path, indices) in faces.Branches)
+        {
+            if (vertices.Branches.ContainsKey(path))
+            {
+                aligned.Add(path, indices);
+                continue;
+            }
+            int split = path.LastIndexOf(';');
+            if (split < 0 || !vertices.Branches.ContainsKey(path[..split]) || !indices.All(i => i is double))
+                throw new InvalidOperationException($"Tree path mismatch. Face branch {{{path}}} needs matching vertices at the same path or its direct parent.");
+            string parent = path[..split];
+            if (faces.Branches.ContainsKey(parent))
+                throw new InvalidOperationException($"Tree path mismatch. Mesh {{{parent}}} has both a face branch and nested face {{{path}}}. Use one layout per mesh.");
+            if (!children.TryGetValue(parent, out var rows)) children.Add(parent, rows = []);
+            rows.Add(indices);
+        }
+        foreach (var (parent, rows) in children) aligned.Add(parent, rows.ToArray());
+        return new Tree(aligned);
     }
 
     private static object Pack(object data, bool faces)

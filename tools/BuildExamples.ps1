@@ -130,6 +130,10 @@ foreach ($name in 'canopies', 'terraces', 'braces', 'frame', 'local-axes', 'cond
         $block = [Slg.BlockComponent]::new()
         $block.CreateAttributes()
         $apply.Invoke($block, @([string]$sources[$i]))
+        if ($name -in 'attractor','pedestals','splice','local-axes','conditional-grid' -and $i -eq $sources.Count - 1) {
+            $block.GetType().GetField('showGeometry',36).SetValue($block, $true)
+            $block.Attributes.ExpireLayout()
+        }
         # Show the full vertically formatted chains on first open.
         $rows = $sources[$i].TrimEnd() -split "\r?\n"
         if ($rows.Count -gt 12) {
@@ -156,3 +160,83 @@ foreach ($name in 'canopies', 'terraces', 'braces', 'frame', 'local-axes', 'cond
     if (!$archive.WriteToFile($path, $true, $false)) { throw "Failed to write $path" }
     Test-ExampleArchive $path $sources $expected
 }
+
+# A native multiline Panel feeds a shared library to two independent consumers.
+$work = "$PSScriptRoot/../examples/workshop"
+$rules = [IO.File]::ReadAllText("$work/rails.lib.slg").TrimEnd()
+$panel = [Grasshopper.Kernel.Special.GH_Panel]::new()
+$panel.CreateAttributes()
+$panel.NickName = 'Shared rail rules'
+$panel.Properties.Multiline = $true
+$panel.UserText = $rules
+$panel.Attributes.Pivot = [Drawing.PointF]::new(35,250)
+$panel.Attributes.Bounds = [Drawing.RectangleF]::new(35,250,610,225)
+$panel.Attributes.PerformLayout()
+$archive = New-ExampleArchive 'workshop' 4
+$objects = $archive.GetRootNode.FindChunk('Definition').FindChunk('DefinitionObjects')
+$parts = @($panel)
+$upstream = @{}
+foreach ($file in '01-measure','02-schedule','03-rack') {
+    $block = [Slg.BlockComponent]::new()
+    $block.CreateAttributes()
+    if ($parts.Count -gt 1) { $block.GetType().GetField('module',36).SetValue($block,$rules) }
+    $apply.Invoke($block,@([IO.File]::ReadAllText("$work/$file.slg").TrimEnd()))
+    if ($parts.Count -eq 3) { $block.GetType().GetField('showGeometry',36).SetValue($block,$true) }
+    $block.Attributes.Pivot = [Drawing.PointF]::new(@(0,310,1020,1020)[$parts.Count],@(0,115,130,445)[$parts.Count])
+    $block.Attributes.ExpireLayout()
+    $block.Attributes.PerformLayout()
+    if ($parts.Count -eq 1) {
+        foreach ($port in $block.Params.Output) { $upstream[$port.NickName] = $port }
+    } else {
+        foreach ($port in $block.Params.Input) {
+            if ($port.NickName -ceq 'lib') { $port.AddSource($panel) }
+            else { $port.AddSource($upstream[$port.NickName]) }
+        }
+    }
+    $parts += $block
+}
+foreach ($i in 0..3) {
+    $entry = $objects.CreateChunk('Object',$i)
+    $entry.SetGuid('GUID',$parts[$i].ComponentGuid)
+    $entry.SetString('Name',$parts[$i].Name)
+    if (!$parts[$i].Write($entry.CreateChunk('Container'))) { throw "Workshop write $i" }
+}
+$path = Join-Path $folder 'workshop.gh'
+if (!$archive.WriteToFile($path,$true,$false)) { throw "Workshop archive write" }
+$archive = [GH_IO.Serialization.GH_Archive]::new()
+if (!$archive.ReadFromFile($path)) { throw 'Workshop archive read' }
+$objects = $archive.GetRootNode.FindChunk('Definition').FindChunk('DefinitionObjects')
+$wires = @{}
+foreach ($i in 0..3) {
+    $reader = $objects.FindChunk('Object',$i).FindChunk('Container')
+    if (!$i) {
+        $panel = [Grasshopper.Kernel.Special.GH_Panel]::new()
+        $panel.CreateAttributes()
+        if (!$panel.Read($reader) -or !$panel.Properties.Multiline -or
+            $panel.UserText.ReplaceLineEndings() -cne $rules.ReplaceLineEndings()) { throw 'Lost workshop rules' }
+        continue
+    }
+    $block = [Slg.BlockComponent]::new()
+    $block.CreateAttributes()
+    if (!$block.Read($reader)) { throw "Workshop read $i" }
+    $inputs = [Collections.Generic.Dictionary[string,object]]::new()
+    $mod = ''
+    if ($i -gt 1) {
+        foreach ($port in $block.Params.Input) {
+            $id = $port.Sources[0].ProxyGuid
+            if ($port.SourceCount -ne 1) { throw 'Wrong workshop source count' }
+            if ($port.NickName -ceq 'lib') {
+                if ($id -ne $panel.InstanceGuid) { throw 'Wrong workshop module source' }
+                $mod = $panel.UserText
+            } else { $inputs.Add($port.NickName,$fromTree.Invoke($null,(,$wires[$id]))) }
+        }
+    }
+    $results = [Slg.Script]::Compile($reader.GetString('SlgSource'),$mod).RunOutputs($inputs,$library)
+    foreach ($port in $block.Params.Output) {
+        $wires[$port.InstanceGuid] = $toTree.Invoke($null,@($port.NickName,$results[$port.NickName]))
+    }
+    if ($i -eq 2) { $schedule = $results }
+}
+if ([Math]::Abs($schedule['total'] - 3.69) -gt 1e-9 -or $results['rails'].Branches['1'].Count -ne 0 -or
+    $results['tags'].Branches['0'].Count -ne 3 -or $results['tags'].Branches['2'].Count -ne 2) { throw 'Workshop result changed' }
+Write-Output "$path verified (3 blocks, 1 Panel, 5 wires, 5 rails)"

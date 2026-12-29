@@ -46,6 +46,12 @@ public sealed record Lambda(string[] Parameters, Expr Body) : Expr
 public sealed record Call(Expr Target, Expr[] Args) : Expr
 {
     internal Name? Site { get; init; } = Target as Name;
+    internal bool IsCallback(int i) => Target is Name op && op.Id switch
+    {
+        "map" or "filter" or "sort_by" or "partition" or "indices" or "branches" => i == 1,
+        "longest" or "shortest" or "cycle" or "strict" => i == 2,
+        _ => false
+    };
     internal bool IsPipe { get; init; }
 }
 

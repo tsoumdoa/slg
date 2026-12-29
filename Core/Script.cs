@@ -72,13 +72,7 @@ public sealed class Script
                     // In a callback position keep the function available as a value.
                     for (int i = 0; i < call.Args.Length; i++)
                     {
-                        bool functionSlot = call.Target is Name op && op.Id switch
-                        {
-                            "map" or "filter" or "sort_by" or "partition" or "indices" or "branches" => i == 1,
-                            "longest" or "shortest" or "cycle" or "strict" => i == 2,
-                            _ => false
-                        };
-                        Visit(call.Args[i], scope, receives && i == 0, functionSlot);
+                        Visit(call.Args[i], scope, receives && i == 0, call.IsCallback(i));
                     }
                     break;
                 case Items items:
@@ -345,10 +339,14 @@ internal sealed class Runtime
             }
             // GH sockets carry data. A socket named offset can still supply the
             // distance in offset(profile, offset). Callable locals take precedence.
-            var fn = call.Target is Name { Id: "offset" or "mesh" or "plane" } target
+            object Function(Expr expr) => expr is Name { Id: "offset" or "mesh" or "plane" } target
                 && env.TryGetValue(target.Id, out var data) && data is not Delegate
-                && globals.TryGetValue(target.Id, out var builtin) ? builtin : Eval(call.Target, env);
-            var args = Array.ConvertAll(call.Args, e => Eval(e, env));
+                && globals.TryGetValue(target.Id, out var builtin) ? builtin : Eval(expr, env);
+            var fn = Function(call.Target);
+            var args = new object[call.Args.Length];
+            for (int i = 0; i < args.Length; i++)
+                args[i] = call.IsCallback(i) && fn is Raw && call.Target is Name op && !env.ContainsKey(op.Id)
+                    ? Function(call.Args[i]) : Eval(call.Args[i], env);
             return Invoke(fn, args);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ArithmeticException

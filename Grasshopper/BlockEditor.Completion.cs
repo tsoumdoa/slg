@@ -68,6 +68,7 @@ internal sealed partial class BlockEditor
         int y = below >= height ? pos.Y + code.Font.Height : Math.Max(0, pos.Y - height);
         choices.SetBounds(code.Left + Math.Clamp(pos.X, 0, code.Width - width), code.Top + y, width, height);
         choices.BringToFront();
+        SetHover(null);
         choices.Show();
         header.Text = (member ? "Members" : pipe ? "Pipe" : "Suggestions") + "   ·   ↑ ↓ select   ·   Tab accepts   ·   Esc closes";
         status.ForeColor = ForeColor;

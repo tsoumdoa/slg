@@ -34,11 +34,19 @@ Assert-Query 'closest_point(sphere(4),point(0,0,-6)).z' -4
 Assert-Query ($a + 'a |> intersections(line(point(3,-2),point(3,4))).x') 3
 Assert-Query ($a + 'a |> intersections(line(point(14,0),point(2,0))).x') @(2,10)
 Assert-Query ($a + 'a |> intersections(line(point(10,0),point(12,0))).x') 10
+Assert-Query ($a + 'intersections(a,line(point(9.995,0),point(15,0)),0.01).x') @(9.995,10)
+Assert-Query ($a + 'intersections(a,line(point(0,-0.001),point(10,0.001)),0.01).x') 5
+$long = 'a = line(origin,point(1000000,0)); '
+Assert-Query ($long + 'intersections(a,line(point(0,-4e-9),point(1000000,4e-9)),1e-9).x') 500000
+Assert-Query ($long + 'intersections(a,line(origin,point(1000000,8e-9)),1e-9).x') 0
+Assert-Query ($long + 'intersections(a,line(point(0,8e-9),point(1000000,0)),1e-9).x') 1000000
 Assert-Query ($a + 'len(intersections(a,line(point(11,0),point(12,0))))') 0
 Assert-Query ($a + 'b = line(point(3,-2,0.02),point(3,4,0.02)); [len(intersections(a,b)),len(intersections(a,b,0.03))]') @(0,1)
 Assert-Query ($a + 'divide_length(a,3).x') @(0,3,6,9,10)
 Assert-Query ($a + 'divide_length(a,5).x') @(0,5,10)
 Assert-Query ($a + 'divide_length(a,11).x') @(0,10)
+Assert-Query 'a = line(origin,point(7,0)); len(divide_length(a,a.length / 100000))' 100001
+Assert-QueryFailure 'divide_length(line(origin,point(7,0)),7 / 100001)' '100000'
 Assert-Query 'c = circle(2); divide_length(c,c.length / 4).x' @(2,0,-2,0)
 Assert-Query 'a = arc(2,90deg); divide_length(a,a.length / 2).y' @(0,([Math]::Sqrt(2)),2)
 Assert-QueryFailure 'divide_length(circle(2), 0)' 'positive finite length'

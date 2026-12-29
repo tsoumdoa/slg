@@ -12,6 +12,8 @@ jobs:
           dotnet-version: 8.0.x
       - run: dotnet build Slg.sln -c Release
       - run: dotnet test Tests -c Release --no-build
+      - run: pwsh -NoProfile -File tools/CliSmoke.ps1
+      - run: dotnet publish Cli -c Release --no-self-contained -p:UseAppHost=false -o artifacts/cli
       - uses: actions/upload-artifact@v4
         with:
           name: SLG-Rhino8-Windows
@@ -19,7 +21,8 @@ jobs:
             Grasshopper/bin/Release/net8.0/Slg.Grasshopper.gha
             Grasshopper/bin/Release/net8.0/Slg.Core.dll
             README.md
-            examples/*.slg
+            examples/**/*.slg
+            artifacts/cli/*
             docs/*.md
             LICENSE
           if-no-files-found: error
