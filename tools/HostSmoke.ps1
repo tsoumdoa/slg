@@ -169,10 +169,10 @@ try {
         $box = $attr.GetType().GetProperty('CodeBounds',36).GetValue($attr)
         $corner = [Drawing.Point]::Round($canvas.Viewport.ProjectPoint($box.Location))
         $end = [Drawing.Point]::Round($canvas.Viewport.ProjectPoint([Drawing.PointF]::new($box.Right,$box.Bottom)))
-        Assert-Slg ($editor.Left -eq $corner.X -and $editor.Bottom -eq $end.Y) "Detached inline editor"
+        Assert-Slg ($editor.Top -eq $corner.Y -and $editor.Left -eq $corner.X -and $editor.Bottom -eq $end.Y) "Detached inline editor"
         Assert-Slg ($code.SelectionLength -eq 4) "Moving lost selection"
         foreach ($b in $editor.Controls | Where-Object { $_ -is [Windows.Forms.Button] }) {
-            Assert-Slg (($editor.Top + $b.Bottom) -le $corner.Y) "Actions must fit in header"
+            Assert-Slg (!$b.Visible -and $b.Height -eq 0) "Inline editor must have no toolbar"
         }
         $bmp = [Drawing.Bitmap]::new($editor.Width,$editor.Height)
         try { $editor.DrawToBitmap($bmp,$editor.ClientRectangle) } finally { $bmp.Dispose() }
@@ -208,5 +208,16 @@ try {
     Assert-Slg ($editor.IsDisposed -and $block.Params.Output.Count -eq 1) "Apply did not update ports"
     $src = $block.GetType().GetField('source',36).GetValue($block)
     Assert-Slg ($src -ceq "origin`n  |> rec(3, 2)`n  |> move(z)") "Apply did not format"
+    Set-SlgCode "// My caption`na = 1`nb = 2`na + b"
+    $attr.PerformLayout()
+    [void]$attr.RespondToMouseDoubleClick($canvas,$click)
+    $editor = $canvas.Controls | Where-Object { $_.GetType().Name -eq 'BlockEditor' }
+    $code = $editor.Controls | Where-Object { $_ -is [Windows.Forms.RichTextBox] }
+    Assert-Slg ($code.Text.StartsWith('a = 1')) "Title must stay in the header"
+    $offset = $code.GetPositionFromCharIndex($code.GetFirstCharIndexFromLine(2)).Y - $code.GetPositionFromCharIndex(0).Y
+    Assert-Slg ($offset -eq 60) "Expected two 30px rows at 200%, got $offset"
+    $code.Text = "a = 3`nb = 2`na + b"
+    $editor.GetType().GetMethod('ApplyCode',36).Invoke($editor,@())
+    Assert-Slg ($block.GetType().GetField('source',36).GetValue($block).StartsWith("// My caption`na = 3")) "Run lost the caption"
 } finally { $canvas.Dispose() }
 Write-Output "Geometry, resize, inline editing, cancel and auto-format passed"

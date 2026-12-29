@@ -26,6 +26,10 @@ public sealed partial class BlockComponent
         private PointF originalPivot;
         private SizeF originalSize;
 
+        private float ActionWidth => Bounds.Width >= 280 ? 49 : 21;
+        internal RectangleF ActionBox(int i) =>
+            new(toggle.Left - (3 - i) * ActionWidth, Bounds.Top, ActionWidth, Header);
+
         private bool OnGrip(PointF point) => !owner.compact &&
             new RectangleF(Bounds.Right - Grip, Bounds.Bottom - Grip, Grip, Grip).Contains(point);
 
@@ -156,10 +160,19 @@ public sealed partial class BlockComponent
             DrawMark(g, box.Left + 6, box.Top + 3, 17, accent);
             g.DrawString("SLG", bold, state, new RectangleF(box.Left + 26, box.Top, 26, Header), fmt);
             float badge = folded.Length == 0 || scrub != null ? 0 : 60;
-            if (owner.positionEditor == null)
-                g.DrawString(scrub == null ? owner.errorCaption ?? title : $"{scrub.Value}   ↔   Esc cancels",
+            if (owner.inline is { } editor)
+            {
+                badge = ActionWidth * 3;
+                fmt.Alignment = StringAlignment.Center;
+                string[] labels = ActionWidth < 44 ? ["≡", "×", "▶"] : ["Format", "Cancel", "▶ Run"];
+                for (int i = 0; i < 3; i++)
+                    g.DrawString(labels[i], i == 2 ? bold : ui, i == 2 ? sage : ivory, ActionBox(i), fmt);
+                fmt.Alignment = StringAlignment.Near;
+            }
+            var caption = owner.inline?.HeaderHint is { Length: > 0 } hint ? hint : owner.errorCaption ?? title;
+            g.DrawString(scrub == null ? caption : $"{scrub.Value}   ↔   Esc cancels",
                 scrub == null ? ui : bold, scrub == null ? (owner.errorCaption == null ? ivory : state) : amber,
-                new RectangleF(box.Left + 54, box.Top, box.Width - 82 - badge, Header), fmt);
+                new RectangleF(box.Left + 54, box.Top, Math.Max(0, box.Width - 82 - badge), Header), fmt);
             if (badge > 0 && owner.positionEditor == null)
             {
                 fmt.Alignment = StringAlignment.Far;

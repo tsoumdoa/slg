@@ -281,6 +281,7 @@ public sealed partial class BlockComponent : GH_Component
     }
 
     private Action? positionEditor;
+    private BlockEditor? inline;
 
     private void EditInline(GH_Canvas canvas, PointF click)
     {
@@ -289,11 +290,16 @@ public sealed partial class BlockComponent : GH_Component
             open.FocusCode();
             return;
         }
-        var editor = CreateEditor();
+        var editor = new BlockEditor(source, Plan, EditorNames(), EditorTypes());
         editor.TopLevel = false;
         editor.FormBorderStyle = FormBorderStyle.None;
         editor.MinimumSize = Size.Empty;
         editor.AutoScaleMode = AutoScaleMode.None;
+        editor.PrepareInline();
+        inline = editor;
+        if (RuntimeMessages(GH_RuntimeMessageLevel.Error).FirstOrDefault() is { } message)
+            editor.ReportError(System.Text.RegularExpressions.Regex.Replace(message, @"^Line (\d+),",
+                m => $"Line {Math.Max(1, int.Parse(m.Groups[1].Value) - (editor.Source == editor.FullSource ? 0 : 1))},"));
         var document = canvas.Document;
         string original = source;
         void Position()
@@ -303,12 +309,15 @@ public sealed partial class BlockComponent : GH_Component
             var corner = Project(box.Location);
             var end = Project(new PointF(box.Right, box.Bottom));
             editor.AnchorToCode(Rectangle.FromLTRB(corner.X, corner.Y, end.X, end.Y),
-                Project(Attributes.Bounds.Location).Y, canvas.Viewport.Zoom);
+                canvas.Viewport.Zoom);
         }
         void Reposition(object? sender, EventArgs e) => Position();
         void Changed(GH_Canvas sender, GH_CanvasDocumentChangedEventArgs e) => editor.Dispose();
+        var outside = new CanvasClicks(canvas, this, editor);
         editor.Disposed += (_, _) =>
         {
+            outside.ReleaseHandle();
+            inline = null;
             positionEditor = null;
             canvas.DocumentChanged -= Changed;
             canvas.Resize -= Reposition;
@@ -319,7 +328,7 @@ public sealed partial class BlockComponent : GH_Component
         {
             if (apply && (source != original || document != OnPingDocument()))
                 throw new InvalidOperationException("Block changed. Copy the draft, cancel and reopen.");
-            if (apply) ApplySource(editor.Source);
+            if (apply) ApplySource(editor.FullSource);
             editor.Dispose();
             canvas.Focus();
         };
@@ -329,6 +338,7 @@ public sealed partial class BlockComponent : GH_Component
         canvas.Resize += Reposition;
         canvas.ViewportChanged += Reposition;
         Position();
+        canvas.Invalidate();
         editor.Show();
         editor.BringToFront();
         editor.FocusCode(Point.Round(canvas.Viewport.ProjectPoint(click)));

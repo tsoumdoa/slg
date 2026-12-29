@@ -10,6 +10,17 @@ internal sealed class DiagnosticTextBox : RichTextBox
 {
     private string? highlighted;
     private bool coloring;
+    private float rowPixels;
+    internal float RowPixels
+    {
+        set
+        {
+            if (rowPixels == value) return;
+            rowPixels = value;
+            highlighted = null;
+            Highlight();
+        }
+    }
 
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr wParam, out IntPtr lParam);
@@ -65,6 +76,10 @@ internal sealed class DiagnosticTextBox : RichTextBox
                 doc.Freeze();
                 try
                 {
+                    // tomLineSpaceExactly is measured in points. Include the
+                    // final paragraph so newly inserted lines inherit the grid.
+                    if (rowPixels > 0)
+                        doc.Range(first, last + 1).Para.SetLineSpacing(4, rowPixels * 72f / DeviceDpi);
                     doc.Range(first, last).Font.ForeColor = ColorTranslator.ToOle(ForeColor);
                     foreach (string line in text[first..last].Split('\n'))
                     {

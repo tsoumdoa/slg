@@ -6,6 +6,48 @@ internal sealed partial class BlockEditor
     private float scale = 1;
     private int Px(float n) => (int)Math.Round(n * scale);
     private int toolbar = 30;
+    private float grid;
+    private int firstLine;
+    private string caption = "";
+    private string baseline = "";
+    internal string FullSource => caption + Source;
+    internal bool Dirty => Source != baseline;
+    internal string HeaderHint => error.Length != 0 || choices.Visible ? status.Text : "";
+
+    internal void PrepareInline()
+    {
+        toolbar = 0;
+        foreach (var item in new Control[] { run, cancel, format, status })
+        {
+            item.Visible = false;
+            item.Bounds = Rectangle.Empty;
+        }
+        var text = Source;
+        int newline = text.IndexOf('\n');
+        if (newline >= 0 && text.AsSpan(0, newline).TrimStart().StartsWith("//"))
+        {
+            caption = text[..(newline + 1)];
+            firstLine = 1;
+            code.Text = text[(newline + 1)..];
+            code.ClearUndo();
+        }
+        baseline = Source;
+        status.TextChanged += (_, _) => Parent?.Invalidate();
+        void UpdateDetails(object? sender, EventArgs e) =>
+            hover.SetToolTip(this, status.Text + Environment.NewLine + header.Text);
+        status.TextChanged += UpdateDetails;
+        header.TextChanged += UpdateDetails;
+        UpdateDetails(null, EventArgs.Empty);
+        LayoutPanel();
+    }
+
+    internal void Execute(int action)
+    {
+        if (action == 0) FormatCode();
+        if (action == 1) Finish?.Invoke(false);
+        if (action == 2) ApplyCode();
+    }
+
 
     private void SetupPanel()
     {
@@ -53,13 +95,9 @@ internal sealed partial class BlockEditor
         LayoutPanel();
     }
 
-    internal void AnchorToCode(Rectangle body, int headerTop, double zoom)
+    internal void AnchorToCode(Rectangle body, double zoom)
     {
-        int height = Math.Max(20, body.Top - headerTop);
-        var target = new Rectangle(body.Left, body.Top - height, Math.Max(105, body.Width),
-            height + Math.Max(20, body.Height));
-        if (Bounds == target && toolbar == height && Font.Unit == GraphicsUnit.Pixel) return;
-        toolbar = height;
+        if (Bounds == body && Font.Unit == GraphicsUnit.Pixel) return;
         // Viewport projection already includes the screen transform. Applying
         // Windows scaling again makes text twice as big on a 200% display.
         float next = Math.Clamp((float)zoom, 1, Math.Max(1, DeviceDpi / 96f));
@@ -70,12 +108,14 @@ internal sealed partial class BlockEditor
             choices.Font = new Font("Consolas", 13 * scale, GraphicsUnit.Pixel);
             choices.ItemHeight = choices.Font.Height + Px(5);
         }
-        float px = Math.Clamp((float)zoom * 12, 10, 48);
+        float px = Math.Clamp((float)zoom * 12, 5, 120);
         if (code.Font.Unit != GraphicsUnit.Pixel || Math.Abs(code.Font.Size - px) > .1f)
         {
             code.Font = new Font("Consolas", px, FontStyle.Regular, GraphicsUnit.Pixel);
         }
-        Bounds = target;
+        grid = (float)zoom;
+        code.RowPixels = grid * 15;
+        Bounds = body;
         LayoutPanel();
     }
 
@@ -83,9 +123,10 @@ internal sealed partial class BlockEditor
     {
         int w = ClientSize.Width;
         float fontSize = code.Font.Unit == GraphicsUnit.Pixel ? code.Font.Size : code.Font.SizeInPoints * DeviceDpi / 72;
-        int left = Math.Max(20, (int)(fontSize * 2.5));
+        int left = Math.Max(6, (int)(fontSize * 2.5));
         int top = toolbar + Math.Max(2, Math.Min(left / 5, (ClientSize.Height - toolbar) / 6));
         code.SetBounds(left, top, Math.Max(1, w - left - 2), Math.Max(1, ClientSize.Height - top));
+        if (toolbar == 0) { Invalidate(); return; }
         bool compact = w < Px(250);
         int button = Math.Min(Px(compact ? 30 : 59), w / 3);
         format.Text = compact ? "≡" : "Format";
@@ -104,16 +145,9 @@ internal sealed partial class BlockEditor
     {
         code.Focus();
         if (click is not Point point) return;
-        // The preview uses the first comment as its title. Match its first
-        // visible line, keeping the comment reachable by scrolling up.
-        if (Source.TrimStart(' ', '\t').StartsWith("//") && code.Lines.Length > 1)
-            ScrollCaption(code.Handle, 0x00B6, 0, 1);
         point.Offset(-Left - code.Left, -Top - code.Top);
         code.Select(code.GetCharIndexFromPosition(point), 0);
     }
-
-    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")]
-    private static extern nint ScrollCaption(nint handle, uint message, nint wParam, nint lParam);
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -126,9 +160,16 @@ internal sealed partial class BlockEditor
         g.FillRectangle(bar, 0, 0, Width, y);
         g.DrawLine(line, 0, y, Width, y);
         if (TopLevel && format.Left > Px(26)) BlockComponent.DrawMark(g, Px(7), format.Top + Px(4), Px(19), PanelSyntax.Colors[2]);
-        int rule = code.Left * 3 / 4;
+        int rule = grid > 0 ? (int)Math.Round(22 * grid) : code.Left * 3 / 4;
         g.DrawLine(line, rule, y + 3, rule, ClientSize.Height - 3);
-        using var font = new Font("Segoe UI", code.Font.Height * .65f, GraphicsUnit.Pixel);
+        float unit = grid > 0 ? grid : code.Font.Height / 15f;
+        using var font = new Font("Segoe UI", unit * 10, GraphicsUnit.Pixel);
+        using var ink = new SolidBrush(PanelSyntax.Colors[3]);
+        using var fmt = new StringFormat(StringFormat.GenericTypographic)
+        {
+            Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center,
+            FormatFlags = StringFormatFlags.NoWrap
+        };
         int first = code.GetLineFromCharIndex(code.GetCharIndexFromPosition(Point.Empty));
         int last = code.GetLineFromCharIndex(code.TextLength);
         for (int i = Math.Max(0, first); i <= last; i++)
@@ -138,8 +179,8 @@ internal sealed partial class BlockEditor
             int row = code.Top + code.GetPositionFromCharIndex(start).Y;
             if (row >= ClientSize.Height) break;
             if (row < y) continue;
-            TextRenderer.DrawText(g, (i + 1).ToString(), font, new Rectangle(0, row, rule - 3, code.Font.Height),
-                PanelSyntax.Colors[3], TextFormatFlags.NoPadding | TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+            g.DrawString((i + firstLine + 1).ToString(), font, ink,
+                new RectangleF(0, row, unit * 17, unit * 15), fmt);
         }
     }
 }
