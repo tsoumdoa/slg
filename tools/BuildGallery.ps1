@@ -98,15 +98,19 @@ foreach($entry in $catalog) {
         ' members$' {
             $fields=[regex]::Matches($entry.Help,'(?m)^\.([a-z_]+) ')
             if (!$fields) { throw "Missing members for $name" }
-            $body=($fields | ForEach-Object { $key=$_.Groups[1].Value; "  $($key): item.$key" }) -join ",`n"
+            $body=($fields | ForEach-Object { $key=$_.Groups[1].Value
+                if ($name -eq 'Brep members' -and $key -eq 'normal') { '  normal: first(item.faces).normal' }
+                elseif ($name -eq 'Mesh members' -and $key -eq 'normal') { '  normal: first(explode(item)).normal' }
+                else { "  $($key): item.$key" }
+             }) -join ",`n"
             $code=$code.Substring(0,$code.LastIndexOf("`n"))+"`nout {`n$body`n}"
             'Dot properties'; break
         }
         ' ' { 'Basics'; break }
-        '^(loft|sweep|planar|subdivide_uv|surface_at|normal_at|solid_extrude|cap|union|difference|intersection|mesh|set_vertex|triangulate|flip_mesh|box|sphere|cylinder|extrude)$' { 'Surfaces & solids'; break }
-        '^(line|rec|circle|ellipse|arc|trim|point_at|polyline|divide|reverse_curve|bounds|offset|join_curves|split_curve|fillet|closest_point|intersections|divide_length)$' { 'Profiles'; break }
+        '^(explode|loft|sweep|planar|subdivide_uv|surface_at|normal_at|solid_extrude|cap|union|difference|intersection|mesh|set_vertex|triangulate|flip_mesh|box|sphere|cylinder|extrude)$' { 'Surfaces & solids'; break }
+        '^(line|rec|circle|ellipse|arc|trim|point_at|polyline|divide|reverse_curve|bounds|bounds_all|offset|join_curves|split_curve|fillet|closest_point|intersections|divide_length)$' { 'Profiles'; break }
         '^(point|vector|plane|decompose_plane|local_point|rotate|move|unit|amplitude|dot|cross|angle|distance|project_vector|lerp|translation|scaling|transform|compose)$' { 'Frames & vectors'; break }
-        '^(tree|graft|flatten|paths|branch|branches|shortest|longest|cycle|strict)$' { 'Trees & matching'; break }
+        '^(map_index|filter_index|map_branches|filter_branches|item_at|with_paths|simplify|repath|align_parent|match_parent|parent_branch|tree|graft|flatten|paths|branch|branches|shortest|longest|cycle|strict)$' { 'Trees & matching'; break }
         '^(map|filter|sort_by|len|at|take|chunk|reverse|sum|average|range|series|first|last|drop|distinct|indices|partition|mask|dispatch)$' { 'Lists'; break }
         '^(if|overload|type_of|is_type|all|any|text|number|upper|lower|contains|split|join|rgb)$' { 'Logic & text'; break }
         default { 'Math' }

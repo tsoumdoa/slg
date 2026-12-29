@@ -115,8 +115,9 @@ internal sealed partial class BlockEditor : Form
     {
         if (keyData == Keys.F1)
         {
+            string query = choices.Visible ? ChoiceQuery() : ReferenceToken();
             HideChoices();
-            LanguageReference.ShowFor(this, ReferenceToken());
+            LanguageReference.ShowFor(this, query);
         }
         else if (keyData == (Keys.Control | Keys.Space)) Suggest(true);
         else if (keyData == (Keys.Control | Keys.Enter)) ApplyCode();
@@ -128,6 +129,7 @@ internal sealed partial class BlockEditor : Form
             if (keyData is Keys.Up or Keys.PageUp) step = -step;
             choices.SelectedIndex = Math.Clamp(choices.SelectedIndex + step, 0, choices.Items.Count - 1);
         }
+        else if (choices.Visible && keyData == (Keys.Control | Keys.Tab)) InsertExample();
         else if (choices.Visible && keyData == Keys.Tab) AcceptChoice();
         else if (choices.Visible && keyData == Keys.Escape) HideChoices();
         else if (keyData == Keys.Escape && Finish != null) Finish(false);

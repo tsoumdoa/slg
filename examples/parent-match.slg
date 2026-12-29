@@ -1,0 +1,21 @@
+// Child widths by floor and bay
+kids = with_paths(
+  [[0, 2, 1], [0, 2, 7], [0, 9, 3]],
+  [[10, 20], [30, 40], [50]]
+)
+// --- kids
+// Defaults and one exact override
+rates = with_paths(
+  [[0], [0, 2], [0, 2, 7]],
+  [[2], [3], [5]]
+)
+// --- rates
+// Match by address, then by item
+scaled = kids
+  |> match_parent(rates, (v, k) -> v * k)
+out {
+  values: scaled,
+  factors: align_parent(kids, rates),
+  indices: map_index(kids, (v, i) -> i),
+  sample: item_at(scaled, [0, 2, 7], 1)
+}

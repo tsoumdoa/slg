@@ -1,6 +1,6 @@
 # What SLG covers in Rhino 8 and Grasshopper 1
 
-SLG 0.6 adds [profile, surface, solid and mesh modeling](Modeling.md). The matrix describes the registered API. Managed checks cover analytical geometry and data handling. Native Rhino construction, trimming and Booleans still need kernel verification in this environment.
+SLG 0.8 adds [address matching and face queries](Inputs.md) alongside [profile, surface, solid and mesh modeling](Modeling.md). The matrix describes the registered API. Managed checks cover analytical geometry and data handling. Native Rhino construction, trimming and Booleans still need kernel verification in this environment.
 
 ## Measuring coverage
 
@@ -10,9 +10,9 @@ The local audit used RhinoCommon and Grasshopper **8.36.26296.17001**. The count
 | --- | --- | --- |
 | RhinoCommon | 275 exported types under Rhino.Geometry, 213 declared public constructors, 1,227 declared public properties, 2,438 declared public methods | Includes subnamespaces, enums, nested types, options and helpers. Overloads count separately. Inherited members and special-name methods such as property accessors and operators are excluded from member totals. |
 | Grasshopper.dll | 93 public concrete, closed implementations of IGH_Goo. Of these, 50 belong to Grasshopper.Kernel.Types and 43 to Rhino integration namespaces. | Goo is the wrapper used on GH wires. This measures data types, excluding installed component libraries, user objects and third-party plug-ins. |
-| SLG | 118 registered function names and 35 distinct dot names. 19 GH wrapper classes have explicit editor type mappings. | A name is counted once across all receiver types and overloads. Constants, operators and special forms such as if are separate. A type hint is no guarantee of construction, conversion or editing support. |
+| SLG | 131 registered function names and 36 distinct dot names. 19 GH wrapper classes have explicit editor type mappings. | A name is counted once across all receiver types and overloads. Constants, operators and special forms such as if are separate. A type hint is no guarantee of construction, conversion or editing support. |
 
-Dividing 118 by 2,438 would give a misleading result. For example, one SLG move operation can translate several value types or duplicate and transform a GeometryBase object. Many data operations have no direct RhinoCommon equivalent. Neither the entire Rhino document API nor every component ever shipped for Grasshopper is part of the inventory.
+Dividing 131 by 2,438 would give a misleading result. For example, one SLG move operation can translate several value types or duplicate and transform a GeometryBase object. Many data operations have no direct RhinoCommon equivalent. Neither the entire Rhino document API nor every component ever shipped for Grasshopper is part of the inventory.
 
 ### Reproduce the audit
 
@@ -43,7 +43,7 @@ In the headless audit, all 17 construction probes produced a value. **13 retaine
 | Box | box with dimensions or three increasing intervals, bounds | width, depth, height, area, volume, center, plane, corners | bounds computes a world-aligned box per item |
 | Sphere, cylinder | sphere, cylinder | plane, center, radius, diameter, area, volume. Cylinder adds axis and height. | Cylinder area includes the two caps. Boolean operations return Breps. |
 | Surface | From wire, extrude, subdivide_uv | area, surface_at, normal_at, closest_point, bounds, cap | UV grid requires an untrimmed surface or untrimmed single-face Brep |
-| Brep | From wire, loft, sweep, planar, cap, solid_extrude, union, difference, intersection | area, vertices, solid, bounds, closest_point, volume for closed solids. Single-face sampling | Pairwise Booleans on closed solids, single-rail sweep |
+| Brep | From wire, loft, sweep, planar, cap, solid_extrude, union, difference, intersection | area, vertices, faces, explode, normal on individual faces, solid, bounds, bounds_all, closest_point, volume for closed solids. Single-face sampling | Pairwise Booleans on closed solids, single-rail sweep |
 | Mesh | From wire or mesh | vertices, faces, normals, face_normals, set_vertex, triangulate, flip_mesh, closest_point, area, closed, solid, bounds | Triangles and quads. No remeshing or welding |
 | Transform | translation, scaling, compose or from wire | transform applies the result. compose(a, b) applies a then b. | Scaling constructor uses a positive uniform factor. Not all transforms preserve analytic shapes. |
 
@@ -63,10 +63,10 @@ A typed GH wrapper, the Rhino object returned by its ScriptVariable and the orig
 | Color | rgb with optional alpha, red, green, blue, alpha | Integer channels from 0 to 255 |
 | Interval | interval, start, end, length, min, max, mid | A directed one-dimensional interval. No Interval2D toolkit. |
 | Lists | range, series, map, filter, sort_by, partition, mask, dispatch, indices, distinct, first, last, at, take, drop, chunk, sum, average | range excludes its stop. An empty list produces no scalar pairs. |
-| Trees | tree, paths, branch, branches, flatten, graft | Exact full paths across trees. Lists broadcast across branches. Nested output lists extend the path. |
-| Matching | Recursive repeat-last by default, longest, shortest, cycle, strict | Matching overrides affect one operation. They do not relax full-path equality. |
+| Trees | tree, paths, branch, branches, flatten, graft, with_paths, map_branches, filter_branches, repath, simplify, item_at, map_index, filter_index | Exact full paths across trees. Lists broadcast across branches. Nested output lists extend the path. |
+| Matching | Recursive repeat-last by default, longest, shortest, cycle, strict | The explicit match_parent, align_parent and parent_branch operations can use ancestor paths. Other matching stays exact. |
 
-A single GH branch at {0} becomes a scalar for one item or a list otherwise. Other paths remain trees. Empty branches matter. A generic input can carry values for which there are no dedicated SLG members. Pass-through, a successful wrapper conversion and full language support are distinct capabilities.
+Unless Tree access is enabled, a single GH branch at {0} becomes a scalar for one item or a list otherwise. Other paths remain trees. Empty branches matter. A generic input can carry values for which there are no dedicated SLG members. Pass-through, a successful wrapper conversion and full language support are distinct capabilities.
 
 ## Where to extend next
 

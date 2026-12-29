@@ -20,6 +20,10 @@ internal sealed partial class BlockEditor
             TextRenderer.DrawText(e.Graphics, choices.Items[e.Index]?.ToString(), choices.Font, e.Bounds,
                 selected ? code.BackColor : ForeColor, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         };
+        choices.SelectedIndexChanged += (_, _) =>
+        {
+            if (choices.Visible) ShowChoiceExample();
+        };
         choices.MouseClick += (_, e) =>
         {
             if (e.Button == MouseButtons.Left && choices.IndexFromPoint(e.Location) >= 0) AcceptChoice();
@@ -69,11 +73,11 @@ internal sealed partial class BlockEditor
         choices.SetBounds(code.Left + Math.Clamp(pos.X, 0, code.Width - width), code.Top + y, width, height);
         choices.BringToFront();
         SetHover(null);
+        choiceMember = member;
+        choicePipe = pipe;
+        choiceReceiver = member || pipe ? Editing.ReceiverType(prefix, types) : "";
         choices.Show();
-        header.Text = (member ? "Members" : pipe ? "Pipe" : "Suggestions") + "   ·   ↑ ↓ select   ·   Tab accepts   ·   Esc closes";
-        status.ForeColor = ForeColor;
-        status.Cursor = Cursors.Default;
-        status.Text = Editing.Signature(prefix, types) ?? (member ? "Choose a property or keep typing." : hint);
+        ShowChoiceExample();
     }
 
     private void AcceptChoice()

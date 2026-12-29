@@ -1,0 +1,87 @@
+# From sliders to faces and trees
+
+## Four sliders and a profile
+
+Open **slider-faces.gh** or paste [slider-profile.slg](../examples/slider-profile.slg) into a new SLG block. Press Ctrl+Enter. Every free value becomes a socket. An assignment such as `width = 4000` would instead make width local. Leave **lib** empty unless you want to share functions.
+
+Connect Number Sliders for width 4000, depth 2500, radius 250 and height 3000. This script takes numbers in millimeters even in a meter document. If your input wires already carry model lengths, remove the `* 1mm` conversions.
+
+```slg
+outline = rec(width * 1mm, depth * 1mm)
+r = radius * 1mm
+profile = if(r == 0, outline, fillet(outline, r))
+profile
+  |> solid_extrude(:Z * (height * 1mm))
+```
+
+Radius zero keeps the corners square. A positive radius must be less than half the shorter side. `extrude` makes uncapped walls. `solid_extrude` also closes the ends. The file returns both profile and solid so you can wire them separately.
+
+Type `|> fi` after a rectangle. Select `fillet` and press Ctrl+Tab to insert `fillet(100mm)` with editable arguments. Tab inserts just the completion. F1 opens the reference for the selected entry. When a safe example is unavailable the editor keeps ordinary completion.
+
+## One selector for Breps and meshes
+
+Connect the solid, an existing Brep or a mesh to **geometry** in [face-picker.slg](../examples/face-picker.slg). For mesh inputs open **mesh-faces.gh**. Its flat face is 6 m². The adjacent sloping face has a normal with Z near 0.894 at the supplied rise. Set minArea to 5 and change minZ from 0.90 to 0.80 to include both.
+
+```slg
+ordered = geometry
+  |> explode()
+  |> sort_by(f -> f.area)
+kept = ordered
+  |> filter(f -> f.area >= minArea * 1m * 1m)
+  |> filter(f -> f.normal.z >= minZ)
+out {
+  smallest: first(ordered),
+  largest: last(ordered),
+  kept: kept,
+  each: bounds(kept),
+  together: bounds_all(kept)
+}
+```
+
+- `explode` keeps trimmed Brep faces as single-face Breps, mesh faces as individual meshes, and box faces as rectangles. `brep.faces` also splits a Brep. `mesh.faces` returns vertex indices for mesh editing.
+- Sort order is ascending. The extremes above refer to the original faces. Use `take(kept, 1)` and `take(reverse(kept), 1)` for empty-safe filtered extremes. To keep the smaller faces, change `>=` to `<=`.
+- A normal is a unit vector. Compare `f.normal.z` to 0.9 for upward-facing surfaces, `abs(f.normal.z)` to 0.1 with `<` for near-vertical walls, or `dot(f.normal, unit(direction)) >= cos(15deg)` for a 15-degree cone around a vector input. Mesh winding determines the sign. A curved face is sampled at one representative interior location. Use `normal_at(f, u, v)` for a specific normalized UV on a trimmed surface.
+- `kept |> bounds()` returns one world box per face. `kept |> bounds_all()` combines the group, independently per tree branch. Both accept a plane, e.g. `bounds_all(kept, world_yz)`. A flat face can have a zero-thickness box. No matches produce an empty selection.
+- For several input geometries, use `geometry |> explode() |> tree()` before sorting to put each source's faces on a separate branch. Use `flatten()` instead for one global ranking.
+
+## Preserve the address
+
+Open **parent-match.gh** or paste [parent-match.slg](../examples/parent-match.slg). The first two blocks build sparse trees. Replace them with real wires if you already have your own data. Right-click a block and check **Tree access → input name** to keep even one value at {0} as a tree.
+
+```slg
+kids = with_paths(
+  [[0, 2, 1], [0, 2, 7], [0, 9, 3]],
+  [[10, 20], [30, 40], [50]]
+)
+rates = with_paths(
+  [[0], [0, 2], [0, 2, 7]],
+  [[2], [3], [5]]
+)
+kids
+  |> match_parent(rates, (v, k) -> v * k)
+```
+
+| Target | Lookup | Output |
+| --- | --- | --- |
+| {0;2;1} | {0;2} | 30, 60 |
+| {0;2;7} | {0;2;7} | 150, 200 |
+| {0;9;3} | {0} | 100 |
+
+Search begins at the full target path and removes one trailing component at a time. A sibling such as {0;20} never matches {0;2;7}. A missing ancestor raises an error with the target path. An explicitly empty match stays empty. Extra lookup branches are ignored. Ordinary arithmetic and other matching operators still require exact full path equality between trees.
+
+`match_parent(kids, rates, (v, k) -> v * k, "cycle")` cycles the shorter list after the branch match. Other modes are `"longest"` (default repeat-last), `"shortest"` and `"strict"` (equal lengths required). Use `kids * align_parent(kids, rates)` for the same default multiplication, or align once and reuse across several operations.
+
+| Task | Expression |
+| --- | --- |
+| List addresses | `paths(kids)` |
+| Read an exact branch | `branch(kids, [0, 2, 7])` |
+| Read its second item | `item_at(kids, [0, 2, 7], 1)` |
+| Look up an ancestor | `parent_branch(rates, [0, 2, 1])` |
+| Label items, restarting at zero in each branch | `map_index(kids, (v, i) -> text(i) + " / " + text(v))` |
+| Keep even positions | `filter_index(kids, (v, i) -> i % 2 == 0)` |
+| Use a path in a branch calculation | `map_branches(kids, (items, path) -> sum(items) + last(path))` |
+| Keep branches below {0;2} in this sample | `filter_branches(kids, (items, path) -> at(path, 1) == 2)` |
+| Swap bay and item path components | `repath(kids, p -> [at(p, 0), at(p, 2), at(p, 1)])` |
+| Remove shared leading indices | `simplify(kids)` |
+
+`repath` rejects duplicate output addresses. `simplify` leaves at least one index on each path. Filtered items are reindexed. Use `indices(items, predicate)` first if you need their original positions.

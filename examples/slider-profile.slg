@@ -1,0 +1,7 @@
+// Dimensions in millimeters
+outline = rec(width * 1mm, depth * 1mm)
+r = radius * 1mm
+profile = if(r == 0, outline, fillet(outline, r))
+solid = profile
+  |> solid_extrude(:Z * (height * 1mm))
+out { profile: profile, solid: solid }

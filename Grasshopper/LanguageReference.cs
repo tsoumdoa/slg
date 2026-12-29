@@ -21,6 +21,28 @@ internal sealed class LanguageReference : Form
     private readonly Label status = new() { AutoSize = true, ForeColor = Ink, Anchor = AnchorStyles.Left };
     private static readonly Entry[] Index = Catalog().ToArray();
 
+    internal static string? ExampleFor(string name, string? receiver = null)
+    {
+        if (!name.StartsWith('.')) return Index.FirstOrDefault(e => e.Name == name)?.Example;
+        // Derive member snippets from the same typed recipes used by F1.
+        foreach (var entry in Index)
+        {
+            if (!entry.Name.EndsWith(" members", StringComparison.Ordinal) ||
+                !string.IsNullOrEmpty(receiver) && entry.Name != receiver + " members" ||
+                !entry.Help.Contains("\n" + name + " ", StringComparison.Ordinal)) continue;
+            return MemberExample(entry.Example, name);
+        }
+        return null;
+    }
+
+    private static string MemberExample(string example, string name)
+    {
+        // A multi-face solid has no single normal. Use a trimmed face instead.
+        string expression = name == ".normal" && example.StartsWith("item = solid_extrude", StringComparison.Ordinal)
+            ? "first(item.faces).normal" : "item" + name;
+        return example[..(example.LastIndexOf('\n') + 1)] + expression;
+    }
+
     private static TextBox Reader(Color color) => new() { Dock = DockStyle.Fill, Multiline = true,
         BorderStyle = BorderStyle.None, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
         BackColor = Paper, ForeColor = color };
@@ -143,6 +165,14 @@ internal sealed class LanguageReference : Form
     {
         yield return new("Start here", "SLG  /  Quick start\n\nCopy an example into a block. Ctrl+Enter applies it. Unbound values become sockets. Assign once per name and use // for comments. A final expression returns R. Use out for named outputs.\n\nIn signatures, [ ] marks optional arguments and Point[] means a list of points.",
             "pads = point(range(5) * 2m, 0)\n  |> circle(400mm)\nout { geometry: pads, total: sum(pads.area) }");
+        yield return new("Sliders and profiles", "Apply the example as written to try fixed values. Remove the first four assignments and apply again to create slider sockets. Wire Number Sliders to width, depth, radius and height in model units. Use extrude for walls or solid_extrude for a capped solid.",
+            "width = 4000\ndepth = 2500\nradius = 250\nheight = 3000\nrec(width, depth)\n  |> fillet(radius)\n  |> solid_extrude(:Z * height)");
+        yield return new("Box face selection", "Sort the six rectangles by area. Keep the upward face and read the bounds of the full set.",
+            "ordered = box(4m, 2m, 3m)\n  |> explode()\n  |> sort_by(f -> f.area)\ntop = ordered\n  |> filter(f -> f.normal.z > 0.9)\nout { top: top, areas: ordered.area / (1m * 1m), size: bounds_all(ordered).height }");
+        yield return new("Mesh face boxes", "Explode a mesh into single-face meshes. For one box around the group, replace bounds() with bounds_all().",
+            "net = mesh(rec(2, 3).corners, [[0, 1, 2], [0, 2, 3]])\nnet\n  |> explode()\n  |> filter(f -> f.normal.z > 0.9)\n  |> bounds()");
+        yield return new("Sort and filter faces", "Explode keeps trims. Sort from smallest to largest, then keep upward-facing surfaces at or above the area cutoff. A curved face has a representative normal. Use normal_at for a specific UV sample.",
+            "solid = solid_extrude(rec(4m, 2m), :Z * 3m)\ncutoff = 5m * 1m\nordered = solid.faces\n  |> sort_by(f -> f.area)\nkept = ordered\n  |> filter(f -> f.area >= cutoff and f.normal.z > 0.9)\nout { smallest: first(ordered), largest: last(ordered), kept: kept }");
         yield return new("Pipes and axes", "A pipe |> supplies the first argument. Frame axes .x .y .z follow the plane. :X :Y :Z are fixed world vectors. A direction stage and a distance translate geometry.",
             "p = plane(origin, :Y, :Z)\np\n  |> p.x\n  |> 60mm\n  |> rec(30mm, 20mm)");
         yield return new("Units and constants", "Plain numbers use model units. Lengths take mm, cm or m. Angles take deg or rad. Use pi, origin, world_xy, world_yz and world_zx. Bare x, y and z are axis aliases.",
@@ -215,7 +245,8 @@ polyline~Join consecutive points. Repeat the first point to close.~polyline([ori
 divide~Divide by segment count.~divide(circle(3), 8)
 extrude~Sweep an open or closed profile along a vector without caps.~extrude(circle(1), :Z * 4)
 reverse_curve~Reverse parameter direction.~reverse_curve(line(origin, point(1, 0)))
-bounds~Find the world-aligned box for each object.~bounds(sphere(3))
+bounds~One box per object. Supply a plane to orient the box. The default is world XY.~bounds(rec(3, 2))
+bounds_all~Combine the entire group into one box per branch. Empty selections stay empty. A plane is optional.~bounds_all([origin, point(3, 2, 4)])
 offset~Shift a planar profile sideways. Sign depends on orientation. Multiple curves can result.~offset(circle(3m), 100mm)
 join_curves~Join connected curves within each group.~join_curves(split_curve(line(origin, point(4, 0)), 0.5))
 split_curve~Cut at one normalized parameter and return both pieces.~split_curve(line(origin, point(4, 0)), 0.3)
@@ -229,6 +260,7 @@ planar~Fill closed coplanar loops. Nested loops form holes.~planar([circle(3), c
 subdivide_uv~Divide an untrimmed surface into rows of panels.~subdivide_uv(extrude(line(origin, point(4, 0)), :Z), 4, 2)
 surface_at~Sample normalized U and V coordinates.~surface_at(extrude(circle(2), :Z), 0.5, 0.5)
 normal_at~Find a surface normal at normalized U and V.~normal_at(extrude(circle(2), :Z), 0.5, 0.5)
+explode~Split a Brep, mesh or box into independent faces. Boxes produce rectangles. Breps keep trims. On meshes, .faces reads vertex indices. Use .area and .normal after exploding.~solid_extrude(rec(4, 3), :Z * 2) |> explode()
 solid_extrude~Extrude and cap a closed planar profile.~solid_extrude(circle(2), :Z * 3)
 cap~Seal planar boundary loops into a solid.~cap(extrude(circle(2), :Z))
 union~Combine two closed solids.~union(sphere(2), sphere(point(1, 0), 2))
@@ -265,6 +297,17 @@ chunk~Group items in batches.~chunk(range(8), 3)
 reverse~Reverse item order.~reverse(range(6))
 sum~Add items per branch.~sum(range(6))
 average~Compute the arithmetic mean.~average(range(6))
+map_index~Use each item and its zero-based position. Indices restart in every branch.~map_index([10, 20, 30], (v, i) -> v + i)
+filter_index~Keep items by value and position. The index restarts on each branch.~filter_index([10, 20, 30], (v, i) -> i % 2 == 0)
+map_branches~Transform a whole branch using its numeric path. Keep the original address.~map_branches(tree([[5], [10]]), (items, path) -> sum(items) + last(path))
+filter_branches~Keep branches by path or contents, without renumbering.~filter_branches(tree([[1], [], [5]]), (items, path) -> len(items) > 0)
+item_at~Read an exact branch and a zero-based item index.~item_at(tree([[10, 20], [30]]), [0], 1)
+with_paths~Build a sparse tree from corresponding path and item lists.~with_paths([[0, 2], [3, 8]], [[1, 2], [3]])
+repath~Compute a new address per branch. Two branches cannot take the same address.~repath(tree([[5], [8]]), path -> [9, last(path)])
+simplify~Remove shared leading indices while retaining a nonempty path.~simplify(with_paths([[0, 2], [0, 3]], [[10], [20]]))
+align_parent~Copy the closest matching ancestor onto each target address. Exact matches take priority. An empty match stays empty.~align_parent(with_paths([[0, 2, 4]], [[1]]), with_paths([[0, 2]], [[50]]))
+parent_branch~Return the exact branch or its nearest ancestor. Missing ancestors are errors.~parent_branch(with_paths([[0], [0, 2]], [[10], [20]]), [0, 2, 7])
+match_parent~Pair each target item with items from the closest matching ancestor. Short lists repeat the last item. Optional modes include shortest, cycle and strict.~match_parent(with_paths([[0, 2, 4]], [[1, 2]]), with_paths([[0, 2]], [[10]]), (a, b) -> a + b)
 tree~Convert nested lists into branches.~tree([[1, 2], [3]])
 graft~Place each item on its own path.~graft(range(4))
 flatten~Combine all branches into one list.~flatten([[1, 2], [3]])

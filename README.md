@@ -36,13 +36,20 @@ Open `artifacts/SyntaxGallery/index.html` offline. Choose **Syntax tour** for th
 
 The generator renders real Grasshopper components offscreen and checks the catalog against registered functions and member names. Evaluated examples use a millimeter model. Results summarize geometry by type and round numbers to six decimals. Examples needing the native Rhino kernel show their code and signatures with a compile-only label. No live Grasshopper document is opened.
 
+## Working with real inputs
+
+Start with [sliders, faces and tree addresses](docs/Inputs.md). Type `rec(width, depth)`, apply with Ctrl+Enter, then connect two Number Sliders to the new inputs. Use `explode()` on Breps, meshes or boxes to get sortable faces. Right-click **Tree access** to preserve a singleton tree on a specific socket.
+
 ## Wired examples
 
-The local Windows package includes eleven Grasshopper definitions, including the single-block [Lifted frame](examples/frame.slg). Open one with SLG installed and zoom to the geometry in Rhino. The [rail workshop](docs/Workshop.md) includes three blocks and a shared Panel. Each other linked example also runs as a single block.
+The local Windows package includes fourteen Grasshopper definitions, including the single-block [Lifted frame](examples/frame.slg). Open one with SLG installed and zoom to the geometry in Rhino. The [rail workshop](docs/Workshop.md) includes three blocks and a shared Panel. Each other linked example also runs as a single block.
 
 | Example | What to check |
 | --- | --- |
 | [Workshop](docs/Workshop.md) | Change the shared end gap from 5 to 10 mm. Five rails totaling 3690 mm become four totaling 3350 mm. |
+| [Slider profile](examples/slider-profile.slg) | Open slider-faces.gh for a filleted extrusion and a downstream area and normal filter. |
+| [Mesh selector](examples/slider-mesh.slg) | Open mesh-faces.gh and lower minZ to 0.8 to include the sloping face. |
+| [Nearest parent](examples/parent-match.slg) | Sparse branches inherit factors by address, with one exact override. |
 | [Attractor](examples/attractor.slg) | Project seven anchors onto a sloping rail. The ties total about 13.333 m. |
 | [Splice](examples/splice.slg) | Split six fins at staggered heights and leave a 30 mm joint in each. |
 | [Pedestals](examples/pedestals.slg) | A single function raises points vertically by 900 mm and planes along their normal by 300 mm. |
@@ -55,7 +62,7 @@ The local Windows package includes eleven Grasshopper definitions, including the
 
 In Canopies, edit the middle block and type `pads.` to see rectangle members. Try `pads.center.` to switch to point members. Press Esc to dismiss suggestions and Esc again to cancel.
 
-## Editing blocks in v0.7
+## Editing blocks in v0.8
 
 **Alt+drag a number** horizontally on an expanded saved panel. Eight screen pixels change the last written digit by one. For example, drag `1.20m` right 16 pixels for `1.22m`. The header shows the pending value. Release to apply once, or press Esc to cancel. Units, precision and exponent spelling survive. Strings and comments are excluded.
 
@@ -69,6 +76,7 @@ Double-click to type directly over the block, or right-click **Edit SLG…** for
 
 | Key | Action |
 | --- | --- |
+| Ctrl+Tab while suggestions are open | Insert the displayed example where supported. F1 opens help for the highlighted suggestion. |
 | Ctrl+Space | Suggest functions, local names, existing inputs and known module exports |
 | Dot after a value | Show members with result types |
 | Up / Down or Page Up / Page Down, then Tab | Navigate and insert a completion |
@@ -192,7 +200,8 @@ shortest([1,2,3], [10,20], (x,y) -> x+y)  // [11,22]
 ```
 
 - `longest` gives [11,22,23] for the same inputs. `cycle` gives [11,22,13]. `strict` reports unequal lengths.
-- A single GH branch at {0} arrives as a list, or a scalar when it has one item. Other paths stay intact. Use `tree(a)` to force a plain list into tree form.
+- By default a single GH branch at {0} arrives as a list, or a scalar when it has one item. Other paths stay intact. Use `tree(a)` to force a plain list into tree form.
+- `match_parent(children, parents, (v, k) -> v * k)` checks each full child path, then its closest ancestor. `map_index`, `item_at`, `map_branches` and `repath` expose item positions and branch addresses. See the [tree guide](docs/Inputs.md#preserve-the-address).
 - Two trees match by **full path**. If one has {2;4} and the other has {2;5}, the operation fails with a path diagnostic. Plain lists broadcast to every branch. Use `a + branch(b, [2,4])` to reuse a specific branch across a.
 - `paths(a)` returns index lists in numeric order. `at(list, i)` uses zero-based indexing. `branch(a, [2,4])` extracts the list at {2;4}.
 - `map`, `filter`, `sort_by`, `reverse`, `take`, `chunk`, `len`, `sum` and `average` operate on one list or independently per tree branch. Use `branches(a, row -> sum(row))` to run an entire pipeline per branch.
@@ -238,14 +247,14 @@ pwsh -NoProfile -File tools/EditorSmoke.ps1
 foreach ($name in 'Vector','Plane','Shape','Curve','Transform','Query','Profile','Surface','Solid','Mesh','Topology') {
     pwsh -NoProfile -File "tools/${name}Smoke.ps1"
 }
-foreach ($name in 'Diagnostic','TypeHint','Scrub','Preview','Reference','Workshop','Cli') {
+foreach ($name in 'Diagnostic','TypeHint','Scrub','Preview','Reference','Workshop','Cli','Completion','TreeWire','Bounds','Face','MeshFaces') {
     pwsh -NoProfile -File "tools/${name}Smoke.ps1"
 }
 pwsh -NoProfile -File tools/BuildExamples.ps1
 pwsh -NoProfile -File tools/Coverage.ps1
 ```
 
-PanelSmoke includes the host and v0.1 migration checks. EditorSmoke runs SolverSmoke using real components and trees with a test implementation of Grasshopper data access. BuildExamples creates and reads back the eleven definitions in `artifacts/Examples` and compares their results with the standalone scripts. None of these starts Rhino or installs SLG.
+PanelSmoke includes the host and v0.1 migration checks. EditorSmoke runs SolverSmoke using real components and trees with a test implementation of Grasshopper data access. BuildExamples creates and reads back fourteen definitions in `artifacts/Examples`. The two slider definitions are checked for wiring and parameters. Their native operations need Rhino. None of these starts Rhino or installs SLG.
 
 To run the optional kernel checks, use `pwsh -NoProfile -File tools/NativeSmoke.ps1` with licensed Rhino 8. This starts an isolated, time-limited RhinoCore worker. A startup timeout leaves those operations unverified.
 

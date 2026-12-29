@@ -66,6 +66,7 @@ public sealed partial class BlockComponent
     {
         if (legacy) Params.Output[0].NickName = "R";
         legacy = manual;
+        treeInputs.IntersectWith(inputs);
         Reconcile(DataInputs.OrderByDescending(HasData).ToList(), inputs, true);
         Reconcile(Params.Output.ToList(), outputs, false);
         Params.OnParametersChanged();
@@ -109,6 +110,7 @@ public sealed partial class BlockComponent
     public override bool Write(GH_IWriter writer)
     {
         writer.SetString("SlgSource", source);
+        writer.SetString("SlgTreeInputs", string.Join(",", treeInputs.Order(StringComparer.Ordinal)));
         writer.SetSingle("SlgWidth", codeWidth);
         writer.SetSingle("SlgHeight", codeHeight);
         writer.SetBoolean("SlgGeometryPreview", showGeometry);
@@ -122,6 +124,9 @@ public sealed partial class BlockComponent
     public override bool Read(GH_IReader reader)
     {
         reader.TryGetString("SlgSource", ref source);
+        treeInputs.Clear();
+        if (reader.ItemExists("SlgTreeInputs"))
+            treeInputs.UnionWith(reader.GetString("SlgTreeInputs").Split(',', StringSplitOptions.RemoveEmptyEntries));
         codeWidth = reader.ItemExists("SlgWidth") ? reader.GetSingle("SlgWidth") : 0;
         codeHeight = reader.ItemExists("SlgHeight") ? reader.GetSingle("SlgHeight") : 0;
         if (!(codeWidth is >= 143 and <= 1800 && codeHeight >= 0)) codeWidth = codeHeight = 0;

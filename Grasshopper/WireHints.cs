@@ -41,7 +41,14 @@ public sealed partial class BlockComponent
                         hint = next;
                     }
                 }
-                if (hint != null) types[input.NickName] = hint;
+                if (hint == null) continue;
+                if (block.treeInputs.Contains(input.NickName) && !hint.StartsWith("Tree<", StringComparison.Ordinal))
+                {
+                    if (hint.EndsWith("[]", StringComparison.Ordinal)) hint = hint[..^2];
+                    if (hint.StartsWith("List<", StringComparison.Ordinal)) hint = hint[5..^1];
+                    hint = $"Tree<{hint}>";
+                }
+                types[input.NickName] = hint;
             }
             return types;
         }

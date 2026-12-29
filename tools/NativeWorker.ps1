@@ -8,10 +8,11 @@ Write-Output 'Initializing headless RhinoCore...'
 $core = [Rhino.Runtime.InProcess.RhinoCore]::new(
     [string[]]@('/nosplash', '/notemplate'), [Rhino.Runtime.InProcess.WindowStyle]::NoWindow)
 try {
-    foreach ($name in 'Profile', 'Query', 'Surface', 'Solid', 'Mesh') {
+    foreach ($name in 'Profile', 'Query', 'Surface', 'Solid', 'Mesh', 'Face', 'MeshFaces', 'Bounds') {
         Write-Output "Running ${name}Smoke -Native"
         & "$PSScriptRoot/${name}Smoke.ps1" -Rhino $Rhino -Native
     }
+    & "$PSScriptRoot/SliderExamples.ps1" -Rhino $Rhino -Native
 } finally {
     $core.Dispose()
 }

@@ -82,6 +82,14 @@ public sealed partial class BlockComponent : GH_Component
 
     private string module = "";
     private string[] required = [];
+    private readonly HashSet<string> treeInputs = new(StringComparer.Ordinal);
+
+    private void ToggleTreeInput(string name)
+    {
+        RecordUndoEvent("Toggle SLG tree access");
+        if (!treeInputs.Remove(name)) treeInputs.Add(name);
+        ExpireSolution(true);
+    }
 
     protected override void SolveInstance(IGH_DataAccess da)
     {
@@ -120,7 +128,7 @@ public sealed partial class BlockComponent : GH_Component
                 }
                 if (param.SourceCount == 0 && param.VolatileDataCount == 0) continue;
                 if (!da.GetDataTree(i, out GH_Structure<IGH_Goo> data)) continue;
-                if (!inputs.TryAdd(name, ReadData(data)))
+                if (!inputs.TryAdd(name, treeInputs.Contains(name) ? ReadTree(data) : ReadData(data)))
                     throw new InvalidOperationException($"Duplicate input name '{name}'. Rename one of the inputs.");
             }
             // Both branches have sockets. Only report missing data when an
@@ -191,9 +199,12 @@ public sealed partial class BlockComponent : GH_Component
             return items.Count == 1 ? Unwrap(items[0]) : items.Select(Unwrap).ToArray();
         }
 
-        return new Tree(data.Paths.Select((path, i) =>
-            KeyValuePair.Create(string.Join(";", path.Indices), data.Branches[i].Select(Unwrap).ToArray())));
+        return ReadTree(data);
     }
+
+    private static Tree ReadTree(GH_Structure<IGH_Goo> data) =>
+        new(data.Paths.Select((path, i) =>
+            KeyValuePair.Create(string.Join(";", path.Indices), data.Branches[i].Select(Unwrap).ToArray())));
 
     // GH converts analytic shapes to previewable curves/Breps and text to GH_String.
     // Preserve their exact SLG values on direct wires, while leaving ordinary GH
@@ -216,6 +227,17 @@ public sealed partial class BlockComponent : GH_Component
     {
         base.AppendAdditionalComponentMenuItems(menu);
         Menu_AppendItem(menu, "Edit SLG…", (_, _) => Edit());
+        if (!legacy && DataInputs.Any())
+        {
+            var access = new ToolStripMenuItem("Tree access") { ToolTipText = "Keep even a single item at {0} as a tree." };
+            foreach (var input in DataInputs)
+            {
+                string name = input.NickName;
+                access.DropDownItems.Add(new ToolStripMenuItem(name, null, (_, _) => ToggleTreeInput(name))
+                    { Checked = treeInputs.Contains(name) });
+            }
+            menu.Items.Add(access);
+        }
         Menu_AppendItem(menu, "Geometry preview", (_, _) => ToggleGeometry(), true, showGeometry);
         Menu_AppendItem(menu, "SLG reference…", (_, _) => LanguageReference.ShowFor(Grasshopper.Instances.ActiveCanvas));
         Menu_AppendItem(menu, "Fit panel to code", (_, _) =>

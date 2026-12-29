@@ -48,8 +48,9 @@ public sealed record Call(Expr Target, Expr[] Args) : Expr
     internal Name? Site { get; init; } = Target as Name;
     internal bool IsCallback(int i) => Target is Name op && op.Id switch
     {
-        "map" or "filter" or "sort_by" or "partition" or "indices" or "branches" => i == 1,
-        "longest" or "shortest" or "cycle" or "strict" => i == 2,
+        "map" or "filter" or "sort_by" or "partition" or "indices" or "branches" or "map_index" or "filter_index"
+            or "map_branches" or "filter_branches" or "repath" => i == 1,
+        "longest" or "shortest" or "cycle" or "strict" or "match_parent" => i == 2,
         _ => false
     };
     internal bool IsPipe { get; init; }

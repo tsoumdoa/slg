@@ -23,7 +23,16 @@ internal static class SolidOps
                 throw new ArgumentException("The extrusion must rise out of the profile plane by more than the tolerance.");
             using var wall = Surface.CreateExtrusion(profile, v)
                 ?? throw new ArgumentException("Could not extrude this profile.");
-            return Cap(wall, tolerance);
+            var result = Cap(wall, tolerance);
+            // A polyline extrusion can have a single folded side surface.
+            // Materialize its hard corners as separate faces for downstream queries.
+            try
+            {
+                result.Faces.SplitKinkyFaces();
+                if (!Closed(result)) throw new ArgumentException("Could not separate the extrusion walls.");
+                return result;
+            }
+            catch { result.Dispose(); throw; }
         });
 
         lib["cap"] = (Native)(args => args.Length is 1 or 2 ? Cap(args[0], Tolerance(args, 1))

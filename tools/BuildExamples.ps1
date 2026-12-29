@@ -18,27 +18,7 @@ $apply = [Slg.BlockComponent].GetMethod('ApplySource', [Reflection.BindingFlags]
 $toTree = [Slg.BlockComponent].GetMethod('OutputTree', [Reflection.BindingFlags]'Static,NonPublic')
 $fromTree = [Slg.BlockComponent].GetMethod('ReadData', [Reflection.BindingFlags]'Static,NonPublic')
 
-function New-ExampleArchive($name, $count) {
-    $archive = [GH_IO.Serialization.GH_Archive]::new()
-    $definition = $archive.CreateTopLevelNode('Definition')
-    $definition.SetVersion('plugin_version', 1, 0, 7)
-    $header = $definition.CreateChunk('DocumentHeader')
-    $header.SetGuid('DocumentID', [guid]::NewGuid())
-    $header.SetString('Preview', 'Shaded')
-    $properties = $definition.CreateChunk('DefinitionProperties')
-    $properties.SetString('Name', "$name.gh")
-    $properties.SetString('Description', 'Double-click a block to edit. Zoom Extents in Rhino to view geometry.')
-    $properties.SetDate('Date', [datetime]::Now)
-    $properties.CreateChunk('Revisions').SetInt32('RevisionCount', 0)
-    $properties.CreateChunk('Views').SetInt32('ViewCount', 0)
-    $view = $properties.CreateChunk('Projection')
-    $view.SetDrawingPoint('Target', [Drawing.Point]::Empty)
-    $view.SetSingle('Zoom', 0.85)
-    $definition.CreateChunk('RcpLayout').SetInt32('GroupCount', 0)
-    $definition.CreateChunk('GHALibraries').SetInt32('Count', 0)
-    $definition.CreateChunk('DefinitionObjects').SetInt32('ObjectCount', $count)
-    return $archive
-}
+. "$PSScriptRoot/ExampleArchive.ps1"
 
 function Test-ExampleArchive($path, $sources, $expected) {
     $archive = [GH_IO.Serialization.GH_Archive]::new()
@@ -86,11 +66,15 @@ function Test-ExampleArchive($path, $sources, $expected) {
     Write-Output "$path verified (blocks $($sources.Count), wires $wireCount, outputs $($expected.Count))"
 }
 
-foreach ($name in 'canopies', 'terraces', 'braces', 'frame', 'local-axes', 'conditional-grid', 'mixed-filter', 'attractor', 'splice', 'pedestals') {
+foreach ($name in 'canopies', 'terraces', 'braces', 'frame', 'local-axes', 'conditional-grid', 'mixed-filter', 'attractor', 'splice', 'pedestals', 'parent-match') {
     $text = [IO.File]::ReadAllText("$PSScriptRoot/../examples/$name.slg")
     $expected = [Slg.Script]::Compile($text).RunOutputs($null, $library)
     # Also check design dimensions independently of the archive round trip.
     switch ($name) {
+        'parent-match' {
+            if ($expected['sample'] -ne 200 -or $expected['values'].Branches['0;2;1'][1] -ne 60 -or
+                $expected['values'].Branches['0;9;3'][0] -ne 100) { throw 'Parent matching changed' }
+        }
         'attractor' {
             if ($expected['cables'].Length -ne 7 -or [Math]::Abs($expected['total'] - 13.3328828746567) -gt 1e-9) {
                 throw 'Attractor cable schedule changed'
@@ -240,3 +224,4 @@ foreach ($i in 0..3) {
 if ([Math]::Abs($schedule['total'] - 3.69) -gt 1e-9 -or $results['rails'].Branches['1'].Count -ne 0 -or
     $results['tags'].Branches['0'].Count -ne 3 -or $results['tags'].Branches['2'].Count -ne 2) { throw 'Workshop result changed' }
 Write-Output "$path verified (3 blocks, 1 Panel, 5 wires, 5 rails)"
+& "$PSScriptRoot/SliderExamples.ps1" -Rhino $Rhino -OutputDirectory $folder

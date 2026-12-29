@@ -140,6 +140,7 @@ public static class Geometry
         SurfaceOps.Register(lib);
         SolidOps.Register(lib);
         MeshOps.Register(lib);
+        FaceOps.Register(lib);
         return lib;
     }
 

@@ -33,6 +33,8 @@ internal static class ProfileOps
             if (args.Length is < 2 or > 3 || args[1] is not double radius || !(radius > 0 && double.IsFinite(radius)))
                 throw new ArgumentException("Expected fillet(profile, positive radius [, tolerance]).");
             double tolerance = Geometry.Tolerance(args.ElementAtOrDefault(2), meter);
+            if (args[0] is Rectangle3d r && 2 * radius >= Math.Min(r.Width, r.Height))
+                throw new ArgumentException("Use a fillet radius below half the shorter rectangle side.");
             using var curve = Geometry.CopyCurve(args[0]);
             var rounded = Curve.CreateFilletCornersCurve(curve, radius, tolerance, Math.PI / 180);
             if (rounded is { IsValid: true }) return rounded;

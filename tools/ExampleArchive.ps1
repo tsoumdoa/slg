@@ -1,0 +1,21 @@
+function New-ExampleArchive($name, $count) {
+    $archive = [GH_IO.Serialization.GH_Archive]::new()
+    $definition = $archive.CreateTopLevelNode('Definition')
+    $definition.SetVersion('plugin_version', 1, 0, 7)
+    $header = $definition.CreateChunk('DocumentHeader')
+    $header.SetGuid('DocumentID', [guid]::NewGuid())
+    $header.SetString('Preview', 'Shaded')
+    $properties = $definition.CreateChunk('DefinitionProperties')
+    $properties.SetString('Name', "$name.gh")
+    $properties.SetString('Description', 'Double-click a block to edit. Zoom Extents in Rhino to view geometry.')
+    $properties.SetDate('Date', [datetime]::Now)
+    $properties.CreateChunk('Revisions').SetInt32('RevisionCount', 0)
+    $properties.CreateChunk('Views').SetInt32('ViewCount', 0)
+    $view = $properties.CreateChunk('Projection')
+    $view.SetDrawingPoint('Target', [Drawing.Point]::Empty)
+    $view.SetSingle('Zoom', 0.85)
+    $definition.CreateChunk('RcpLayout').SetInt32('GroupCount', 0)
+    $definition.CreateChunk('GHALibraries').SetInt32('Count', 0)
+    $definition.CreateChunk('DefinitionObjects').SetInt32('ObjectCount', $count)
+    return $archive
+}

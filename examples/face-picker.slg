@@ -1,0 +1,17 @@
+// Face area in square meters
+ordered = geometry
+  |> explode()
+  |> sort_by(f -> f.area)
+cutoff = minArea * 1m * 1m
+kept = ordered
+  |> filter(f -> f.area >= cutoff)
+  |> filter(f -> f.normal.z >= minZ)
+out {
+  smallest: first(ordered),
+  largest: last(ordered),
+  kept: kept,
+  areas: kept.area / (1m * 1m),
+  normals: kept.normal,
+  boxes: bounds(kept),
+  combined: bounds_all(kept)
+}

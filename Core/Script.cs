@@ -202,6 +202,8 @@ internal sealed class Runtime
         Collection("take", 2, (b, a) => b.Take(Count(a[1])).ToArray());
         Collection("chunk", 2, (b, a) => b.Chunk(Count(a[1])).Cast<object>().ToArray());
         DataOps.Register(globals, Invoke);
+        ParentMatching.Register(globals, Invoke);
+        TreeAccess.Register(globals, Invoke);
     }
 
     static void Arity(string name, object[] args, int n)

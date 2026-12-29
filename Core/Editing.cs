@@ -65,6 +65,8 @@ public static partial class Editing
         new("point_at(profile, t) → Point   0 ≤ t ≤ 1", Profile), new("polyline(points) → Curve", "Point"),
         new("divide(curve, count) → Point[]", Profile), new("extrude(curve, direction: Vector) → Surface", Profile),
         new("reverse_curve(curve) → Curve", "Line Curve"), new("bounds(geometry) → Box", Geometry),
+        new("bounds(geometry, plane: Plane) → Box", Geometry),
+        new("bounds_all(items) → Box", Geometry), new("bounds_all(items, plane: Plane) → Box", Geometry),
         new("offset(profile, distance, [plane: Plane], [tolerance]) → Curve[]", Profile),
         new("join_curves(profiles, [tolerance]) → Curve[]", Profile),
         new("split_curve(profile, t) → Curve[]   0 < t < 1", Profile),
@@ -81,6 +83,8 @@ public static partial class Editing
         new("cap(surfaceOrBrep, [tolerance]) → Brep", "Surface Brep"),
         new("union(a, b, [tolerance]) → Brep[]", Solid), new("difference(a, b, [tolerance]) → Brep[]", Solid),
         new("intersection(a, b, [tolerance]) → Brep[]", Solid),
+        new("explode(brep) → Brep[]", "Brep"), new("explode(mesh) → Mesh[]", "Mesh"),
+        new("explode(box) → Rectangle[]", "Box"),
         new("mesh(vertices: Point[], faces: Number[][]) → Mesh", "Point"),
         new("set_vertex(mesh, index, point: Point) → Mesh", "Mesh"),
         new("triangulate(mesh) → Mesh", "Mesh"), new("flip_mesh(mesh) → Mesh", "Mesh"),
@@ -101,6 +105,14 @@ public static partial class Editing
         new("tree(items) → Tree"), new("graft(items) → Tree"), new("flatten(items) → List"), new("paths(tree) → List"),
         new("branch(tree, path) → List"), new("branches(tree, function) → Tree"), new("shortest(a, b, function)"),
         new("longest(a, b, function)"), new("cycle(a, b, function)"), new("strict(a, b, function)"),
+        new("match_parent(target: Tree, lookup: Tree, function, [mode: Text]) → Tree"),
+        new("align_parent(target: Tree, lookup: Tree) → Tree"),
+        new("parent_branch(lookup: Tree, path: Number[]) → List"),
+        new("map_index(items, function) → List or Tree"), new("filter_index(items, predicate) → List or Tree"),
+        new("map_branches(tree, function) → Tree"), new("filter_branches(tree, predicate) → Tree"),
+        new("item_at(tree, path: Number[], index: Number) → Item"),
+        new("with_paths(paths: Number[][], branches: List) → Tree"),
+        new("repath(tree, function) → Tree"), new("simplify(tree) → Tree"),
         new("atan2(y, x) → Number", "Number"), new("pow(base, exponent) → Number", "Number"),
         new("round(n, [digits]) → Number", "Number"), new("clamp(n, low, high) → Number", "Number"),
         new("min(items) → Number", "Number"), new("min(a, b) → Number", "Number"),
@@ -121,12 +133,13 @@ public static partial class Editing
         ["Point"] = "x y z", ["Vector"] = "x y z length", ["Plane"] = "origin x y z",
         ["Line"] = "start end length direction closed", ["Curve"] = "start end length closed",
         ["Circle"] = "center radius diameter length area plane start end closed",
-        ["Rectangle"] = "center width height area length corners plane start end closed",
+        ["Rectangle"] = "center width height area length corners plane start end closed normal",
         ["Arc"] = "plane center start end radius diameter angle length closed",
         ["Ellipse"] = "plane center start end radius_x radius_y area length closed",
         ["Sphere"] = "plane center radius diameter area volume", ["Cylinder"] = "plane center radius diameter height axis area volume",
         ["Box"] = "plane center width depth height area volume corners", ["Interval"] = "start end min max mid length",
-        ["Surface"] = "area", ["Brep"] = "area vertices solid volume", ["Mesh"] = "area vertices faces closed solid normals face_normals",
+        ["Surface"] = "area normal", ["Brep"] = "area vertices faces normal solid volume",
+        ["Mesh"] = "area vertices faces closed solid normal normals face_normals",
         ["Color"] = "red green blue alpha"
     };
 
@@ -136,9 +149,11 @@ public static partial class Editing
         "x" or "y" or "z" when receiver == "Plane" => "Vector",
         "center" or "start" or "end" or "origin" => "Point",
         "corners" or "vertices" => "Point[]",
-        "faces" => "Number[][]",
+        "faces" when receiver == "Brep" => "Brep[]",
+        "faces" when receiver == "Mesh" => "Number[][]",
+        "faces" => "Brep[] or Number[][]",
         "normals" or "face_normals" => "Vector[]",
-        "direction" or "axis" => "Vector",
+        "direction" or "axis" or "normal" => "Vector",
         "plane" => "Plane",
         "closed" or "solid" => "Boolean",
         _ => "Number"
@@ -256,6 +271,14 @@ public static partial class Editing
         probe.Analyze(root);
         kind = probe.ReceiverKind;
         return probe.Receiver;
+    }
+
+    /// <summary>Leaf type before a member or pipeline completion, or empty when unknown.</summary>
+    public static string ReceiverType(string prefix, IReadOnlyDictionary<string, string>? types = null)
+    {
+        if (CodePrefix(prefix) is not string code) return "";
+        string left = code[..Regex.Match(code, @"\w*$").Index].TrimEnd();
+        return left.EndsWith('.') || left.EndsWith("|>", StringComparison.Ordinal) ? Receiver(left, types) : "";
     }
 
     public static string[] Complete(string prefix, IEnumerable<string>? extra = null,

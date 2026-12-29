@@ -84,7 +84,7 @@ internal static class PlaneOps
         return Frame(origin, Vector3d.CrossProduct(y, z), y);
     }
 
-    private static Plane Frame(Point3d origin, Vector3d xAxis, Vector3d yAxis)
+    internal static Plane Frame(Point3d origin, Vector3d xAxis, Vector3d yAxis)
     {
         var x = VectorOps.Unit(xAxis);
         var cross = Vector3d.CrossProduct(x, VectorOps.Unit(yAxis));

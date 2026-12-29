@@ -115,8 +115,14 @@ public static partial class Editing
                         var children = items.Values.Select(item => Visit(item, env)).ToArray();
                         if (children.Length == 0 || children.Any(t => t.Rank != children[0].Rank || t.Shape == "Tree"))
                             return new Hint("", Shape: "List");
-                        var child = children[0];
-                        return new Hint(children.All(t => t.Type == child.Type) ? child.Type : "",
+                        // A literal empty branch does not contradict the other branches'
+                        // leaf type. An unknown expression still prevents a guess.
+                        var child = children.FirstOrDefault(t => t.Type != "", children[0]);
+                        bool uniform = true;
+                        for (int i = 0; i < children.Length; i++)
+                            if (children[i].Type != child.Type && items.Values[i] is not Items { Values.Length: 0 })
+                                uniform = false;
+                        return new Hint(uniform ? child.Type : "",
                             Shape: "List", Nested: child.Rank);
                     case Lambda lambda:
                         Hint Apply(Hint[] args)
@@ -197,6 +203,8 @@ public static partial class Editing
                 string member = name[1..];
                 if (a != "" && (!Members.TryGetValue(a, out string? valid) || !valid.Split(' ').Contains(member))) return "";
                 if (!Members.Values.Any(group => group.Split(' ').Contains(member))) return "";
+                // Mesh topology and trimmed Brep faces have different ranks and leaf types.
+                if (member == "faces" && a == "") return "";
                 string type = MemberType(member, a);
                 int rank = first.Rank + type.Count(c => c == '[');
                 return new Hint(Leaf(type), Shape: first.Shape == "Tree" ? "Tree" :
@@ -206,6 +214,33 @@ public static partial class Editing
                 args[1].Apply?.Invoke([first.Item]); // Visit a cursor inside a predicate/key.
             if (name is "first" or "last" or "at")
                 return first.Shape == "Tree" && name != "at" ? first.Item with { Shape = "Tree" } : first.Item;
+            // Converting an ordinary list to a tree consumes nested levels as
+            // paths. An existing tree can still hold individual list values.
+            static Hint AsTree(Hint h) => h.Shape == "Tree" ? h : new Hint(h.Type, Shape: "Tree");
+            if (name == "item_at") return AsTree(first).Item;
+            if (name is "branch" or "parent_branch") return AsTree(first) with { Shape = "List" };
+            if (name == "with_paths" && args.Length == 2)
+                return new Hint(b, Shape: "Tree", Nested: Math.Max(0, args[1].Rank - 2));
+            if (name == "align_parent" && args.Length == 2) return AsTree(args[1]);
+            if (name == "simplify") return AsTree(first);
+            if (name is "map_index" or "filter_index" && args.Length == 2)
+            {
+                var mapped = args[1].Apply?.Invoke([first.Item, "Number"]) ?? new Hint("");
+                return (name == "map_index" ? mapped : first.Item).Wrapped(first.Shape == "Tree" ? "Tree" : "List");
+            }
+            if (name is "map_branches" or "filter_branches" or "repath" && args.Length == 2)
+            {
+                var path = new Hint("Number", Shape: "List");
+                var mapped = args[1].Apply?.Invoke(name == "repath" ? [path] : [AsTree(first) with { Shape = "List" }, path])
+                    ?? new Hint("");
+                return name == "map_branches" ? mapped with { Shape = "Tree" } : AsTree(first);
+            }
+            if (name == "match_parent" && args.Length is 3 or 4)
+            {
+                var mapped = args[2].Apply?.Invoke([new Hint(a), new Hint(b)]) ?? new Hint("");
+                int extra = Math.Max(AsTree(first).Nested, AsTree(args[1]).Nested);
+                return new Hint(mapped.Type, Shape: "Tree", Nested: mapped.Rank + extra);
+            }
             if (name is "map" or "branches" && args.Length == 2)
             {
                 var input = name == "branches" ? new Hint(a, Shape: "List") : first.Item;
@@ -232,7 +267,7 @@ public static partial class Editing
                     or "atan2" or "pow" or "abs" or "sin" or "cos" or "tan" or "asin" or "acos" or "atan"
                     or "sqrt" or "floor" or "ceil" or "radians" or "degrees" => "Number",
                 "plane" => "Plane", "interval" => "Interval", "arc" => "Arc", "ellipse" => "Ellipse",
-                "sphere" => "Sphere", "box" or "bounds" => "Box", "cylinder" => "Cylinder",
+                "sphere" => "Sphere", "box" or "bounds" or "bounds_all" => "Box", "cylinder" => "Cylinder",
                 "translation" or "scaling" or "compose" => "Transform", "rgb" => "Color",
                 "point" or "point_at" or "divide" or "surface_at" or "local_point" => "Point",
                 "normal_at" or "unit" or "amplitude" or "cross" or "project_vector" => "Vector",
@@ -243,6 +278,7 @@ public static partial class Editing
                 "trim" or "reverse_curve" or "split_curve" => a == "Line" ? "Line" : "Curve",
                 "closest_point" or "intersections" or "divide_length" => "Point",
                 "loft" or "sweep" or "planar" or "solid_extrude" or "cap" or "union" or "difference" or "intersection" => "Brep",
+                "explode" => a == "Box" ? "Rectangle" : a is "Mesh" or "Brep" ? a : "",
                 "mesh" or "set_vertex" or "triangulate" or "flip_mesh" => "Mesh",
                 "len" or "sum" or "average" or "paths" => "Number",
                 "==" or "!=" or ">" or "<" or ">=" or "<=" => "Boolean",
@@ -255,7 +291,7 @@ public static partial class Editing
                 "+" or "-" or "*" or "/" or "%" when a == "Number" && b == "Number" => "Number",
                 "drop" or "distinct" or "mask" or "dispatch" or "partition"
                     or "neg" or "move" or "rotate" or "lerp" or "transform" or "filter" or "sort_by" or "tree" or "reverse" or "take" or "chunk"
-                    or "graft" or "flatten" or "branch" => first,
+                    or "graft" or "flatten" => first,
                 _ => ""
             };
             // Keep the container distinct from its leaf. Runtime overloads
@@ -264,15 +300,15 @@ public static partial class Editing
             string shape = name switch
             {
                 "tree" or "graft" or "branches" => "Tree",
-                "flatten" or "branch" or "paths" or "range" or "series" => "List",
+                "flatten" or "paths" or "range" or "series" => "List",
                 "sum" or "average" or "len" or "any" or "all" or "join"
-                    or "polyline" or "mesh" => first.Shape == "Tree" ? "Tree" : "",
+                    or "polyline" or "mesh" or "bounds_all" => first.Shape == "Tree" ? "Tree" : "",
                 "min" or "max" when args.Length == 1 => first.Shape == "Tree" ? "Tree" : "",
                 _ when args.Any(h => h.Shape == "Tree") => "Tree",
                 "map" or "partition" or "dispatch" or "indices" or "mask" or "take" or "drop" or "chunk"
                     or "reverse" or "distinct" or "filter" or "sort_by" or "split" or "decompose_plane"
                     or "split_curve" or "offset" or "join_curves" or "intersections" or "divide" or "divide_length"
-                    or "loft" or "planar" or "sweep" or "subdivide_uv" or "union" or "intersection" or "difference" => "List",
+                    or "loft" or "planar" or "sweep" or "subdivide_uv" or "union" or "intersection" or "difference" or "explode" => "List",
                 _ => args.Any(h => h.Shape == "List") ? "List" : result.Shape
             };
             int nested = name switch
@@ -281,8 +317,8 @@ public static partial class Editing
                 "paths" => 1,
                 "subdivide_uv" => first.Rank + 1,
                 "split_curve" or "offset" or "intersections" or "divide" or "divide_length"
-                    or "union" or "intersection" or "difference" or "decompose_plane" or "split" => args.Max(h => h.Rank),
-                "tree" or "graft" or "flatten" or "branch" or "indices" or "mesh" => 0,
+                    or "union" or "intersection" or "difference" or "decompose_plane" or "split" or "explode" => args.Max(h => h.Rank),
+                "tree" or "graft" or "flatten" or "indices" or "mesh" or "bounds_all" => 0,
                 _ => Math.Max(0, args.Max(h => h.Rank) - 1)
             };
             return result with { Shape = shape, Nested = nested };

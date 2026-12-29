@@ -75,8 +75,22 @@ internal static class CurveOps
             [Curve curve] => Reverse(curve),
             _ => throw new ArgumentException("Expected reverse_curve(line or curve).")
         });
-        lib["bounds"] = (Native)(args => args is [var shape] ? Bounds(shape)
-            : throw new ArgumentException("Expected bounds(geometry)."));
+        lib["bounds"] = (Native)(args =>
+        {
+            var plane = Frame(args, "bounds");
+            return new Box(plane, Extents(args[0], plane));
+        });
+        lib["bounds_all"] = (Raw)(args =>
+        {
+            var plane = Frame(args, "bounds_all");
+            if (args[0] is Tree tree)
+                return new Tree(tree.Branches.Select(pair =>
+                {
+                    var value = Combine(pair.Value, plane);
+                    return KeyValuePair.Create(pair.Key, value as object[] ?? [value]);
+                }));
+            return Combine(args[0], plane);
+        });
         lib["surface_at"] = (Native)(args => Evaluate(args, false));
         lib["normal_at"] = (Native)(args => Evaluate(args, true));
     }
@@ -141,54 +155,89 @@ internal static class CurveOps
             var p = surface.PointAt(u, v);
             return p.IsValid ? p : throw new ArgumentException("Invalid surface point.");
         }
-        var n = surface.NormalAt(u, v);
-        if (!n.IsValid || n.IsZero) throw new ArgumentException("Undefined surface normal.");
-        return surface is BrepFace { OrientationIsReversed: true } ? -n : n;
+        return FaceOps.OrientedNormal(surface, u, v);
     }
 
-    private static Box Bounds(object item)
+    private static Plane Frame(object[] args, string name) => args switch
     {
+        [_] => Plane.WorldXY,
+        [_, Plane p] when p.Origin.IsValid && p.XAxis.IsUnitVector && p.YAxis.IsUnitVector && p.ZAxis.IsUnitVector => p,
+        _ => throw new ArgumentException($"Expected {name}(geometry[, plane]).")
+    };
+
+    private static object Combine(object items, Plane plane)
+    {
+        BoundingBox? result = null;
+        int budget = 1_000_000;
+        void Visit(object item, int depth)
+        {
+            if (--budget < 0 || depth > 128)
+                throw new InvalidOperationException("Collection too large or deeply nested for bounds_all.");
+            if (item is object[] children)
+            {
+                foreach (var child in children) Visit(child, depth + 1);
+                return;
+            }
+            var local = Extents(item, plane);
+            result = result is BoundingBox prior ? BoundingBox.Union(prior, local) : local;
+        }
+
+        Visit(items, 0);
+        return result is BoundingBox box ? new Box(plane, box) : Array.Empty<object>();
+    }
+
+    // Project the geometry itself into frame coordinates. Rotating a precomputed
+    // world bounding box would overestimate extents in a rotated frame.
+    private static BoundingBox Extents(object item, Plane frame)
+    {
+        Vector3d Direction(Vector3d v) => new(v * frame.XAxis, v * frame.YAxis, v * frame.ZAxis);
+        Point3d Project(Point3d p) => new(Direction(p - frame.Origin));
+        BoundingBox Oval(Point3d center, Plane plane, double a, double b)
+        {
+            var x = Direction(a * plane.XAxis);
+            var y = Direction(b * plane.YAxis);
+            double Extent(int i) => double.Hypot(x[i], y[i]);
+            var d = new Vector3d(Extent(0), Extent(1), Extent(2));
+            var local = Project(center);
+            return new BoundingBox(local - d, local + d);
+        }
+
         BoundingBox box;
         switch (item)
         {
-            case GeometryBase geometry: box = geometry.GetBoundingBox(true); break;
-            case Point3d p: box = new BoundingBox(p, p); break;
-            case Line line: box = line.BoundingBox; break;
+            case GeometryBase geometry: box = geometry.GetBoundingBox(frame); break;
+            case Point3d p: box = new BoundingBox(Project(p), Project(p)); break;
+            case Line line: box = new BoundingBox(new[] { Project(line.From), Project(line.To) }); break;
             case Arc arc:
-                box = new BoundingBox(new[] { arc.StartPoint, arc.EndPoint });
-                // For each world axis, include cosine extrema that lie inside the sweep.
+                box = new BoundingBox(new[] { Project(arc.StartPoint), Project(arc.EndPoint) });
+                var ax = Direction(arc.Plane.XAxis);
+                var ay = Direction(arc.Plane.YAxis);
                 for (int i = 0; i < 3; i++)
                 {
-                    double phase = Math.Atan2(arc.Plane.YAxis[i], arc.Plane.XAxis[i]);
+                    double phase = Math.Atan2(ay[i], ax[i]);
                     double first = phase + Math.PI * Math.Ceiling((arc.StartAngle - phase) / Math.PI);
                     for (int j = 0; j < 2 && first + j * Math.PI < arc.EndAngle; j++)
-                        box.Union(arc.PointAt(first + j * Math.PI));
+                        box.Union(Project(arc.PointAt(first + j * Math.PI)));
                 }
                 break;
-            case Circle circle: box = circle.BoundingBox; break;
-            case Ellipse e:
-                // Extremum of a*cos(t)+b*sin(t) along each world axis.
-                var x = e.Radius1 * e.Plane.XAxis;
-                var y = e.Radius2 * e.Plane.YAxis;
-                double Extent(int i) => double.Hypot(x[i], y[i]);
-                var d = new Vector3d(Extent(0), Extent(1), Extent(2));
-                box = new BoundingBox(e.Center - d, e.Center + d);
-                break;
+            case Circle c: box = Oval(c.Center, c.Plane, c.Radius, c.Radius); break;
+            case Ellipse e: box = Oval(e.Center, e.Plane, e.Radius1, e.Radius2); break;
             case Box b:
                 box = new BoundingBox(Enumerable.Range(0, 8).Select(i =>
-                    b.PointAt(i & 1, (i >> 1) & 1, (i >> 2) & 1)));
+                    Project(b.PointAt(i & 1, (i >> 1) & 1, (i >> 2) & 1))));
                 break;
-            case Rectangle3d r: box = r.BoundingBox; break;
+            case Rectangle3d r: box = new BoundingBox(Enumerable.Range(0, 4).Select(i => Project(r.Corner(i)))); break;
             case Sphere sphere:
                 var r3 = new Vector3d(sphere.Radius, sphere.Radius, sphere.Radius);
-                box = new BoundingBox(sphere.Center - r3, sphere.Center + r3);
+                var center = Project(sphere.Center);
+                box = new BoundingBox(center - r3, center + r3);
                 break;
             case Cylinder c when c.IsFinite:
-                box = c.CircleAt(c.Height1).BoundingBox;
-                box.Union(c.CircleAt(c.Height2).BoundingBox);
+                box = Oval(c.CircleAt(c.Height1).Center, c.BasePlane, c.Radius, c.Radius);
+                box.Union(Oval(c.CircleAt(c.Height2).Center, c.BasePlane, c.Radius, c.Radius));
                 break;
             default: throw new ArgumentException("Expected a finite geometric object for bounds.");
         }
-        return box.IsValid ? new Box(box) : throw new ArgumentException("Invalid bounding box.");
+        return box.IsValid ? box : throw new ArgumentException("Invalid bounding box.");
     }
 }
