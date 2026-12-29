@@ -1,0 +1,37 @@
+namespace Slg;
+
+public sealed record InputSpec(Name Site, string? Type, string? From)
+{
+    public string Id => Site.Id;
+    internal int Start { get; init; }
+    internal int End { get; init; }
+}
+internal sealed record InputBlock(InputSpec[] Ports, Expr Body) : Expr;
+
+public static class SlgTypes
+{
+    internal const string Profiles = "Line Curve Arc Ellipse Rectangle Circle";
+    internal const string Geometry = Profiles + " Plane Point Surface Brep Mesh Box Sphere Cylinder";
+    internal static readonly string[] Names = (Geometry + " Vector Number Boolean Text List Tree Function Interval Transform Color Geometry Geo").Split(' ');
+
+    private static readonly HashSet<string> Curves = new(Profiles.Split(' '));
+    private static readonly HashSet<string> Shapes = new(Geometry.Split(' '));
+
+    internal static string Canonical(string type) => type == "Geo" ? "Geometry" : type;
+
+    // The score is shared by overload dispatch and the editor. Curve is
+    // narrower than Geometry. Neither changes the original analytic value.
+    internal static int Score(string actual, string expected)
+    {
+        if (actual == expected) return 3;
+        if (expected == "Curve" && Curves.Contains(actual)) return 2;
+        if (expected == "Geometry" && Shapes.Contains(actual)) return 1;
+        return -1;
+    }
+
+    public static bool Is(string? actual, string expected)
+    {
+        string? known = Names.FirstOrDefault(t => t.Equals(expected, StringComparison.OrdinalIgnoreCase));
+        return actual != null && known != null && Score(actual, Canonical(known)) >= 0;
+    }
+}

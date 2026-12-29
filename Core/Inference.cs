@@ -51,6 +51,18 @@ public static partial class Editing
                 foreach (var (name, type) in types) env = env.SetItem(name, new Hint(Leaf(type), Shape: type.StartsWith("Tree<") ? "Tree" :
                     type.StartsWith("List<") || type.EndsWith("[]") ? "List" : "",
                     Nested: Math.Max(0, type.Count(c => c is '<' or '[') - 1)));
+            if (program is InputBlock inputs)
+            {
+                foreach (var port in inputs.Ports)
+                {
+                    var hint = env.TryGetValue(port.From ?? port.Id, out var wired) ? wired : new Hint("");
+                    if (port.Type is string type && SlgTypes.Score(hint.Type, type) < 0)
+                        hint = new Hint(type, Shape: type is "Tree" or "List" ? type : hint.Shape, Nested: hint.Nested);
+                    observe?.Invoke(port.Site, 0, hint.Display);
+                    env = env.SetItem(port.Id, hint);
+                }
+                program = inputs.Body;
+            }
             while (program is Let let)
             {
                 var value = Visit(let.Value, env);
@@ -78,7 +90,7 @@ public static partial class Editing
             {
                 "Point3d" => "Point", "Vector3d" => "Vector", "Rectangle3d" => "Rectangle",
                 "Double" or "Integer" or "Int32" => "Number", "String" => "Text",
-                "Number" or "Boolean" or "Text" or "Surface" or "Transform" => token,
+                "Number" or "Boolean" or "Text" or "Surface" or "Transform" or "Geometry" => token,
                 _ => Members.ContainsKey(token) ? token : ""
             };
         }
@@ -137,7 +149,7 @@ public static partial class Editing
                                 else return "";
                                 if (lambda.Types[i] is string annotation)
                                 {
-                                    if (value.Kind != "" && value.Kind != annotation) return "";
+                                    if (value.Kind != "" && SlgTypes.Score(value.Kind, annotation) < 0) return "";
                                     if (value.Kind == "") value = new Hint(Leaf(annotation), Shape: annotation is "List" or "Tree" or "Function" ? annotation : "");
                                 }
                                 observe?.Invoke(lambda, i, value.Display);

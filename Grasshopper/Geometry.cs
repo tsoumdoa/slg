@@ -128,7 +128,7 @@ public static class Geometry
         lib["type_of"] = (Native)(args => args is [var value]
             ? TypeName(value.GetType()) ?? "Unknown" : throw Expected("type_of(value)"));
         lib["is_type"] = (Native)(args => args is [var value, string name]
-            ? string.Equals(TypeName(value.GetType()), name, StringComparison.OrdinalIgnoreCase)
+            ? SlgTypes.Is(TypeName(value.GetType()), name)
             : throw Expected("is_type(value, typeName)"));
         VectorOps.Register(lib);
         PlaneOps.Register(lib);

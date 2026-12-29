@@ -6,7 +6,7 @@ namespace Slg;
 
 public sealed class Parser
 {
-    private readonly record struct Token(string Text, int Line, int Column);
+    private readonly record struct Token(string Text, int Line, int Column, int Position = 0);
     internal static readonly Regex Lexeme = new(
         """\G(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|[ \t]+|\r\n?|\n|//[^\r\n]*|[A-Za-z_][A-Za-z_0-9]*|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[A-Za-z]*|\|>|->|==|!=|<=|>=|[-+*/%(),;.=<>{}:\[\]])""",
         RegexOptions.CultureInvariant);
@@ -37,7 +37,7 @@ public sealed class Parser
             }
             else if (text[0] is not (' ' or '\t') && !text.StartsWith("//", StringComparison.Ordinal))
             {
-                tokens.Add(new(text, line, pos - start + 1));
+                tokens.Add(new(text, line, pos - start + 1, pos));
                 if (tokens.Count > 16384)
                     throw Error(tokens[^1], "Too many tokens");
             }
@@ -86,6 +86,41 @@ public sealed class Parser
     {
         var bindings = new List<(Token Name, Expr Value)>();
         var defined = new HashSet<string>(StringComparer.Ordinal);
+        var ports = new List<InputSpec>();
+        if (!module && Current.Text == "in" && tokens[index + 1].Text == "{")
+        {
+            index += 2;
+            var previous = new HashSet<string>(StringComparer.Ordinal);
+            do
+            {
+                var site = Current;
+                var name = ReadName();
+                if (name is "lib" or "true" or "false" or "and" or "or" or "not")
+                    throw Error(site, $"Reserved input name '{name}'");
+                if (!defined.Add(name)) throw Error(site, $"Duplicate input '{name}'");
+                string? type = null, from = null;
+                if (Take(":"))
+                {
+                    var at = Current;
+                    type = SlgTypes.Canonical(ReadName());
+                    if (!SlgTypes.Names.Contains(type)) throw Error(at, $"Unknown input type '{type}'. Try Number, Curve or Geometry");
+                }
+                var start = Current;
+                int end = start.Position;
+                if (Take("from"))
+                {
+                    var old = Current;
+                    from = ReadName();
+                    if (old.Line != start.Line || !previous.Add(from) || from == name || from == "lib")
+                        throw Error(old, $"Invalid or repeated rename from '{from}'");
+                    end = old.Position + from.Length;
+                }
+                ports.Add(new InputSpec(Located(site), type, from) { Start = start.Position, End = end });
+            } while (Take(","));
+            Expect("}");
+            if (!Take(";") && Current.Line == tokens[index - 1].Line && Current.Text != "")
+                throw Error(Current, "Start the expression after in { ... } on a new line");
+        }
         while (Identifier(Current.Text) && tokens[index + 1].Text == "=")
         {
             var name = Current;
@@ -148,7 +183,7 @@ public sealed class Parser
                     break;
             }
         }
-        return result;
+        return ports.Count == 0 ? result : new InputBlock(ports.ToArray(), result);
     }
 
     private Outputs ReadOutputs()
@@ -215,10 +250,8 @@ public sealed class Parser
                         {
                             var typeToken = Current;
                             type = ReadName();
-                            if (type is not ("Number" or "Boolean" or "Text" or "List" or "Tree" or "Function"
-                                or "Plane" or "Box" or "Arc" or "Interval" or "Transform" or "Color" or "Mesh"
-                                or "Brep" or "Sphere" or "Cylinder" or "Ellipse" or "Point" or "Vector" or "Line"
-                                or "Circle" or "Rectangle" or "Curve" or "Surface"))
+                            type = SlgTypes.Canonical(type);
+                            if (!SlgTypes.Names.Contains(type))
                                 throw Error(typeToken, $"Unknown parameter type '{type}'. Use a type such as Number, Point or Plane");
                         }
                         types.Add(type);

@@ -7,9 +7,9 @@ public static partial class Editing
 {
     // The first argument is both the overload discriminator and the implicit
     // pipe receiver. Empty receiver sets admit any element type.
-    private const string Profile = "Line Curve Arc Ellipse Rectangle Circle";
+    private const string Profile = SlgTypes.Profiles;
     private const string Solid = "Brep Sphere Cylinder Box";
-    private const string Geometry = Profile + " Plane Point Surface Brep Mesh Box Sphere Cylinder";
+    private const string Geometry = SlgTypes.Geometry + " Geometry";
     private record Overload(string Signature, string Receivers = "")
     {
         public string Name { get; } = Signature.Split('(')[0];
@@ -247,7 +247,8 @@ public static partial class Editing
     private static IEnumerable<Overload> LocalSignatures(string code)
     {
         if (!code.Contains("->")) yield break;
-        for (var root = ProbeExpression(code); root is Let let; root = let.Body)
+        var parsed = ProbeExpression(code);
+        for (var root = parsed is InputBlock block ? block.Body : parsed; root is Let let; root = let.Body)
         {
             IEnumerable<Lambda> choices = let.Value switch
             {
@@ -256,7 +257,12 @@ public static partial class Editing
                 _ => []
             };
             foreach (var choice in choices)
-                yield return new Overload(let.Id + choice.Signature, choice.Types.FirstOrDefault() ?? "");
+                yield return new Overload(let.Id + choice.Signature, choice.Types.FirstOrDefault() switch
+                {
+                    "Curve" => Profile,
+                    "Geometry" => Geometry,
+                    var type => type ?? ""
+                });
         }
     }
 
@@ -299,9 +305,9 @@ public static partial class Editing
             candidates = (Members.TryGetValue(type, out var names) ? names : string.Join(" ", Members.Values))
                 .Split(' ').Distinct().Select(m => m + " → " + MemberType(m, type));
         }
-        else if (left.EndsWith(':') && Regex.IsMatch(left, @"[(,]\s*[A-Za-z_]\w*\s*:$")
-            && left.LastIndexOf('(') > left.LastIndexOf('{'))
-            candidates = Members.Keys.Concat(["Number", "Boolean", "Text", "List", "Tree", "Function", "Transform"]);
+        else if (left.EndsWith(':') && Regex.IsMatch(left, @"[(,{]\s*[A-Za-z_]\w*\s*:$")
+            && (left.LastIndexOf('(') > left.LastIndexOf('{') || Regex.IsMatch(left, @"\bin\s*\{[^}]*$")))
+            candidates = SlgTypes.Names;
         else if (left.EndsWith(':') && !Regex.IsMatch(left, @"\w\s*:$"))
             candidates = ["X → Vector", "Y → Vector", "Z → Vector"];
         else
@@ -311,6 +317,8 @@ public static partial class Editing
             string kind = "";
             string type = pipe ? Receiver(left, types, out kind) : "";
             var custom = LocalSignatures(left).ToArray();
+            if (left.Contains("in") && ProbeExpression(left) is InputBlock declared)
+                locals = locals.Concat(declared.Ports.Select(p => p.Id)).Distinct();
             var names = custom.Select(s => s.Name).ToHashSet();
             var functions = custom.Where(s => !pipe || s.Accepts(kind))
                 .Concat(Signatures.Where(s => !names.Contains(s.Name) && (!pipe || s.Accepts(type))))
@@ -320,6 +328,7 @@ public static partial class Editing
             candidates = functions.Concat(pipe ? values.Where(v => !v.Contains(" → ")) : values);
             if (!pipe) candidates = candidates.Concat(["origin", "x", "y", "z", "world_xy", "world_yz", "world_zx", "pi",
                 "true", "false", "and", "or", "not", "out"]);
+            if (left.Length == 0 && word == "in") candidates = candidates.Prepend("in { profile: Curve, height: Number }");
         }
         return candidates.Where(s => s.StartsWith(word, StringComparison.OrdinalIgnoreCase)).Distinct().ToArray();
     }

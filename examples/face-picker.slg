@@ -1,4 +1,5 @@
 // Face area in square meters
+in { geometry: Geo, minArea: Number, minZ: Number }
 ordered = geometry
   |> explode()
   |> sort_by(f -> f.area)

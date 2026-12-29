@@ -19,14 +19,16 @@ try {
         $list.SelectedIndex = $index
         if (!$status.Text.Contains($example)) { throw "Missing $example in $($status.Text)" }
         if ((Invoke-EditorMethod $editor 'ChoiceQuery') -cne $help) { throw "Wrong reference for $source" }
-        if (!(Invoke-EditorMethod $editor 'HandleCommand' @([Windows.Forms.Keys]::Control -bor [Windows.Forms.Keys]::Tab))) {
-            throw 'Ctrl+Tab was ignored'
+        $accept = if ($source -ceq 'in') { [Windows.Forms.Keys]::Enter } else { [Windows.Forms.Keys]::Control -bor [Windows.Forms.Keys]::Tab }
+        if (!(Invoke-EditorMethod $editor 'HandleCommand' @($accept))) {
+            throw "$accept was ignored"
         }
         if ($code.Text -cne $expected) { throw "Expected $expected, got $($code.Text)" }
         [void][Slg.Script]::Compile($code.Text)
         $code.Undo()
         if ($code.Text -cne $source) { throw "Undo did not restore $source" }
     }
+    Test-Example 'in' 'in {' 'profile: Curve' "in { profile: Curve, height: Number }`nprofile`n  |> extrude(:Z * (height * 1mm))" 'Input sockets'
     Test-Example 'rec(3m, 2m) |> fi' 'fillet(' '|> fillet(100mm)' 'rec(3m, 2m) |> fillet(100mm)' 'fillet'
     Test-Example 'circle(2) |> ex' 'extrude(' '|> extrude(:Z * 3m)' 'circle(2) |> extrude(:Z * 3m)' 'extrude'
     Test-Example 'box(2,3,4).ar' 'area ' 'item.area' 'box(2,3,4).area' 'Box members'

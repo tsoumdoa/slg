@@ -6,6 +6,7 @@ namespace Slg;
 
 internal record PortPlan(string[] Inputs, string[] Outputs, string[] KeptInputs, string[] KeptOutputs)
 {
+    public required Script Script { get; init; }
     public string[] AllInputs => [.. Inputs, .. KeptInputs];
     public string[] AllOutputs => [.. Outputs, .. KeptOutputs];
 }
@@ -39,12 +40,23 @@ public sealed partial class BlockComponent
         CheckModuleInputs(script);
         var inputs = Discover(script);
         var outputs = script.OutputNames.ToArray();
+        foreach (var port in script.DeclaredInputs)
+        {
+            if (port.From is not string old) continue;
+            string at = $"Line {port.Site.Line}, column {port.Site.Column}";
+            if (DataInputs.Count(p => p.NickName == old) != 1)
+                throw new FormatException($"{at}: Cannot rename '{old}'. Use the name of one existing input.");
+            if (DataInputs.Any(p => p.NickName == port.Id))
+                throw new FormatException($"{at}: Input '{port.Id}' already exists. Choose a new name.");
+            if (inputs.Contains(old))
+                throw new FormatException($"{at}: Replace references to '{old}' with '{port.Id}' before renaming.");
+        }
         var occupied = DataInputs.Where(HasData).Select(p => p.NickName).ToArray();
         if (occupied.Distinct().Count() != occupied.Length || occupied.Contains("lib"))
             throw new FormatException("Rename duplicate or reserved legacy inputs before applying.");
-        return new(inputs, outputs, occupied.Except(inputs).ToArray(),
+        return new(inputs, outputs, occupied.Except(inputs).Except(script.DeclaredInputs.Select(p => p.From).OfType<string>()).ToArray(),
             Params.Output.Where(p => p.Recipients.Count != 0)
-                .Select(p => legacy ? "R" : p.NickName).Except(outputs).ToArray());
+                .Select(p => legacy ? "R" : p.NickName).Except(outputs).ToArray()) { Script = script };
     }
 
     private void ApplySource(string text)
@@ -54,9 +66,19 @@ public sealed partial class BlockComponent
             && Params.Output.Select(p => p.NickName).SequenceEqual(plan.AllOutputs)) return;
 
         RecordUndoEvent("Edit SLG");
-        source = text;
+        foreach (var port in plan.Script.DeclaredInputs)
+        {
+            if (port.From is not string old) continue;
+            var param = DataInputs.Single(p => p.NickName == old);
+            param.NickName = port.Id;
+            if (treeInputs.Remove(old)) treeInputs.Add(port.Id);
+        }
+        source = plan.Script.SavedSource;
         compiled = null;
         SetPorts(plan.AllInputs, plan.AllOutputs, false);
+        foreach (var port in plan.Script.DeclaredInputs)
+            if (port.Type != null)
+                DataInputs.First(p => p.NickName == port.Id).Description = $"SLG input • {port.Type}";
         ExpireSolution(true);
     }
 
@@ -146,6 +168,7 @@ public sealed partial class BlockComponent
         SetPorts(Enumerable.Range(0, inputs).Select(i => Name("input", i)).ToArray(),
             automatic ? Enumerable.Range(0, outputs).Select(i => Name("output", i)).ToArray() : ["R"], !automatic);
         bool ok = base.Read(reader);
+        base.Hidden = true;
         Params.Input[^1].MutableNickName = false;
         return ok;
     }

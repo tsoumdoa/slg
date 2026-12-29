@@ -19,7 +19,7 @@ public sealed class SlgInfo : GH_AssemblyInfo
     public override Bitmap Icon => BlockComponent.Mark;
 }
 
-public sealed partial class BlockComponent : GH_Component
+public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
 {
     private string source = "[1, 2, 3] |> map(x -> x * x)";
     private Script? compiled;
@@ -49,7 +49,15 @@ public sealed partial class BlockComponent : GH_Component
     private string? compiledModule;
 
     public BlockComponent() : base("SLG Block", "SLG",
-        "Evaluate an SLG expression. Double-click to edit.", "Maths", "Script") { }
+        "Evaluate an SLG expression. Double-click to edit.", "Maths", "Script") { base.Hidden = true; }
+
+    // GH_Component.Hidden is sealed. Pin the preview interface and suppress
+    // both rendering passes even when a host writes the base flag directly.
+    public new bool Hidden { get => true; set => base.Hidden = true; }
+    public override bool IsPreviewCapable => false;
+    public override Rhino.Geometry.BoundingBox ClippingBox => Rhino.Geometry.BoundingBox.Empty;
+    public override void DrawViewportMeshes(IGH_PreviewArgs args) { }
+    public override void DrawViewportWires(IGH_PreviewArgs args) { }
 
     public override Guid ComponentGuid => new("ea036f05-c441-4cbb-8cc8-97cbd065a79b");
     internal static readonly Bitmap Mark = CreateMark();

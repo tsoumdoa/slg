@@ -224,7 +224,9 @@ internal sealed partial class BlockEditor : Form
             var source = Source;
             var ports = plan(source);
             typeHints = Editing.InferHints(source, types, out var outputs);
-            string inputs = string.Join(", ", ports.Inputs.Select(n => Describe(n, types)).Append("lib"));
+            var declared = ports.Script.DeclaredInputs.ToDictionary(p => p.Id);
+            string inputs = string.Join(", ", ports.Inputs.Select(n =>
+                declared.TryGetValue(n, out var spec) && spec.Type != null ? $"{n}: {spec.Type}" : Describe(n, types)).Append("lib"));
             portSummary = $"In   {inputs}     →     Out   {string.Join(", ", ports.Outputs.Select(n => Describe(n, outputs)))}";
             var kept = ports.KeptInputs.Select(n => $"in {n}").Concat(ports.KeptOutputs.Select(n => $"out {n}"));
             hint = kept.Any() ? $"Keeping unused sockets: {string.Join(", ", kept)}"

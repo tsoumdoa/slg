@@ -62,7 +62,11 @@ The local Windows package includes fourteen Grasshopper definitions, including t
 
 In Canopies, edit the middle block and type `pads.` to see rectangle members. Try `pads.center.` to switch to point members. Press Esc to dismiss suggestions and Esc again to cancel.
 
-## Editing blocks in v0.8.5
+## Editing blocks in v0.9.0
+
+SLG blocks never draw in Rhino viewports, even with Preview enabled. Connect an output to a Grasshopper Geometry parameter or Custom Preview to display it. The optional wireframe inside the canvas panel is independent.
+
+Use `in { profile: Curve, height: Number }` on the first code line to declare sockets. Run with Ctrl+Enter and connect the wires. To rename a connected input, change its declaration to `rise: Number from height` and update its uses to `rise`. Run once to transfer the socket and remove the rename clause. See [input guards and renames](docs/Inputs.md#declare-and-rename-inputs).
 
 **Alt+drag a number** horizontally on an expanded saved panel. Eight screen pixels change the last written digit by one. For example, drag `1.20m` right 16 pixels for `1.22m`. The header shows the pending value. Release to apply once, or press Esc to cancel. Units, precision and exponent spelling survive. Strings and comments are excluded.
 
@@ -93,7 +97,7 @@ After a pipe, signature help leaves out the argument supplied by the pipe. For e
 
 - Free value names become inputs in first-use order. Names are case-sensitive. Locals, lambda parameters, built-ins, geometry names, properties and public module bindings do not create sockets. Direct calls such as `usable(width)` look up a function at runtime. A misspelled function reports an unknown name. A misspelled value creates a new input.
 - A plain expression returns **R**. Finish with `out { name: expression, other: expression }` for separate outputs. Labels must be unique identifiers. Each expression shares the same locals and gets its own tree. Labels do not bind variables.
-- Reordering preserves sockets by name. Renaming creates a new socket. A removed input with wires or stored data, or a removed output with recipients, stays visible and unused. Restore the name to reuse it, or disconnect it, clear stored data and apply again to prune it. To keep the original result wire, include `R` as one of the output labels.
+- Reordering preserves sockets by name. Changing a name without `from` creates a new socket. A removed input with wires or stored data, or a removed output with recipients, stays visible and unused. Restore the name to reuse it, or disconnect it, clear stored data and apply again to prune it. To keep the original result wire, include `R` as one of the output labels.
 - Saved v0.1 blocks keep their editable inputs until the first Run. Check the preview before migrating. Keep a copy of the original definition if you need to open it again with v0.1.
 - Connect **lib** before editing so the preview sees its last solved bindings. Reapply after changing which names a module exports. Port changes only happen on Run. The solver never edits wiring.
 
@@ -181,7 +185,7 @@ out {
 
 Use a parenthesized parameter list for annotations and defaults. Omit the type for a generic parameter. Defaults must trail required arguments and can refer to earlier parameters. A default runs only when omitted. As elsewhere, units convert to the current model.
 
-- Dispatch first checks arity and exact supplied types. The most typed matches win, then the fewest omitted defaults. A tie or a missing match reports candidate signatures. A failing body propagates its error.
+- Dispatch checks arity and scores each supplied argument. Exact types score 3, Curve family matches 2, Geometry family matches 1 and untyped parameters 0. The highest total wins, then the fewest omitted defaults. A tie or a missing match reports candidate signatures. A failing body propagates its error.
 - Use SLG names such as `Number`, `Text`, `Point`, `Plane` and `Brep`. User functions receive whole values including `List`, `Tree` and `Function`. Use `map` for item-by-item dispatch. A pipe supplies the first argument.
 - Define the overload once in a shared Panel connected to **lib** to reuse it across blocks. Wrap built-ins in lambdas when making an overload.
 

@@ -1,4 +1,5 @@
 // Dimensions in millimeters
+in { width: Number, depth: Number, radius: Number, height: Number }
 outline = rec(width * 1mm, depth * 1mm)
 r = radius * 1mm
 profile = if(r == 0, outline, fillet(outline, r))

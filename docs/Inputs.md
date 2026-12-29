@@ -1,5 +1,32 @@
 # From sliders to faces and trees
 
+## Declare and rename inputs
+
+In an empty editor, type `in` and press Ctrl+Space. Select the input declaration and press Enter to insert the profile example below. F1 opens **Input sockets** from that suggestion.
+
+`rec(width, depth)` creates two inputs on Run. `width = 4000` creates a local constant. For explicit sockets, start with an `in` block after any title comment. Press Ctrl+Enter and connect the wires. Declared sockets appear first in declaration order, followed by free names in first-use order. Omit a type to accept any value.
+
+```slg
+in { profile: Curve, height: Number }
+profile
+  |> extrude(:Z * (height * 1mm))
+```
+
+To keep the height wire, edit both the declaration and the body in one change.
+
+```slg
+in { profile: Curve, rise: Number from height }
+profile
+  |> extrude(:Z * (rise * 1mm))
+```
+
+Run once. SLG removes `from height` and keeps the socket identity, wires, stored values and Tree access setting. This also works for a previously automatic input. The old name must exist and the new one must be free. Changing a name without `from` leaves connected or populated old sockets unused. Disconnect and clear them before running again to remove them.
+
+- `Curve` accepts lines, arcs, circles, ellipses, rectangles and Rhino curves. `Geometry` or `Geo` also accepts points, planes, surfaces, Breps, meshes, boxes, spheres and cylinders. Vectors are separate. Guards preserve the incoming value.
+- Use `items |> filter(g -> is_type(g, "Curve"))` to keep compatible profiles from mixed data. Use `type_of(g) == "Line"` for just SLG lines. An upstream Rhino curve may already be a generic Curve.
+- A typed input checks every leaf on first use. A bad value reports its branch and item index. Unread inputs can stay disconnected. `List` and `Tree` check the outer container. Enable **Tree access** for a tree that could collapse to one item.
+- The block never draws in Rhino. Wire the result to **Geometry** or **Custom Preview** to display it.
+
 ## Four sliders and a profile
 
 Open **slider-faces.gh** or paste [slider-profile.slg](../examples/slider-profile.slg) into a new SLG block. Press Ctrl+Enter. Every free value becomes a socket. An assignment such as `width = 4000` would instead make width local. Leave **lib** empty unless you want to share functions.
@@ -7,6 +34,7 @@ Open **slider-faces.gh** or paste [slider-profile.slg](../examples/slider-profil
 Connect Number Sliders for width 4000, depth 2500, radius 250 and height 3000. This script takes numbers in millimeters even in a meter document. If your input wires already carry model lengths, remove the `* 1mm` conversions.
 
 ```slg
+in { width: Number, depth: Number, radius: Number, height: Number }
 outline = rec(width * 1mm, depth * 1mm)
 r = radius * 1mm
 profile = if(r == 0, outline, fillet(outline, r))

@@ -24,7 +24,9 @@ try {
     foreach ($entry in $entries) {
         if (!$entry.Example) { throw "Missing reference example for $($entry.Name)" }
         $code = [Slg.Script]::Compile($entry.Example)
-        if ($code.InputNames($lib.Keys).Count) { throw "Unbound input in $($entry.Name): $($entry.Example)" }
+        if ($entry.Name -eq 'Input sockets') {
+            if (($code.InputNames($lib.Keys) -join ',') -ne 'profile,height') { throw 'Input example lost its socket' }
+        } elseif ($code.InputNames($lib.Keys).Count) { throw "Unbound input in $($entry.Name): $($entry.Example)" }
         if ($entry.Example -match '\b(divide|polyline|offset|join_curves|fillet|extrude|solid_extrude|loft|sweep|planar|mesh|difference|intersection|union|cap|bounds)\(') { continue }
         try { [void]$code.Run($null, $lib); $ran++ }
         catch { throw "$($entry.Name): $($entry.Example) - $_" }

@@ -177,6 +177,8 @@ internal sealed class LanguageReference : Form
             "p = plane(origin, :Y, :Z)\np\n  |> p.x\n  |> 60mm\n  |> rec(30mm, 20mm)");
         yield return new("Units and constants", "Plain numbers use model units. Lengths take mm, cm or m. Angles take deg or rad. Use pi, origin, world_xy, world_yz and world_zx. Bare x, y and z are axis aliases.",
             "world_xy\n  |> rotate(45deg)\n  |> rec(1m, 40cm)");
+        yield return new("Input sockets", "Start with in { profile: Curve, height: Number } on its own line. Run to create sockets. Rename height by writing rise: Number from height and updating its uses. Run to keep the existing wire. Connect a profile and a numeric height to extrude.",
+            "in { profile: Curve, height: Number }\nprofile\n  |> extrude(:Z * (height * 1mm))");
         yield return new("Logic and operators", "Arithmetic uses + - * / %. Comparisons use == != < <= > >=. Combine booleans with not, and, or. Use true and false. Short-circuiting avoids reading invalid properties.",
             "items = [origin, circle(2m)]\nitems\n  |> filter(g -> is_type(g, \"Circle\") and g.radius > 1m)");
         yield return new("Functions and lib", "Use -> to define a function. Optional defaults follow required arguments. For shared functions connect definitions in a Panel to lib. Names starting with _ stay private in that module.",
@@ -286,7 +288,7 @@ rgb~Integer channels run from 0 to 255.~rgb(120, 80, 30)
 if~Evaluate only the selected branch. Use map to choose per item.~if(3 > 2, "yes", "no")
 overload~Choose by arity and type. More typed matches win, then fewer defaults.~f = overload((p: Point) -> p.z, (p: Plane) -> p.origin.z); map([origin, world_xy], f)
 type_of~Inspect an item’s SLG type.~type_of(origin)
-is_type~Test a type before using a member.~is_type(origin, "Point")
+is_type~Curve accepts lines, arcs, circles, ellipses, rectangles and curves. Geo accepts geometry. Use type_of for exact checks.~is_type(line(origin, point(2, 0)), "Curve")
 map~Apply a function to each item.~map(range(4), n -> n * n)
 filter~Keep items that satisfy a predicate.~filter(range(6), n -> n % 2 == 0)
 sort_by~Order by a numeric key.~sort_by([2, 4, 1], n -> -n)

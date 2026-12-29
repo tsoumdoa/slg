@@ -9,8 +9,8 @@ public sealed record Text(string Value) : Expr;
 public sealed record Number(double Value, string Unit = "") : Expr;
 public sealed record Name(string Id) : Expr
 {
-    internal int Line { get; init; }
-    internal int Column { get; init; }
+    public int Line { get; init; }
+    public int Column { get; init; }
     internal bool InModule { get; init; }
     internal string Location => $"{(InModule ? "lib: " : "")}Line {Line}, column {Column}";
 }
@@ -33,8 +33,12 @@ public sealed record Lambda(string[] Parameters, Expr Body) : Expr
         {
             if (Types[i] == null) continue;
             if (types[i] is "" or "?") unknown = true;
-            else if (Types[i] != types[i]) return -1;
-            else exact++;
+            else
+            {
+                int score = SlgTypes.Score(types[i], Types[i]!);
+                if (score < 0) return -1;
+                exact += score;
+            }
         }
         // The parser admits at most 16,384 tokens.
         return unknown ? -2 : (exact + 1) * 16384 - (Parameters.Length - types.Length);

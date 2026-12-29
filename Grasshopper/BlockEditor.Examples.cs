@@ -10,7 +10,7 @@ internal sealed partial class BlockEditor
 
     private string ChoiceName() => Regex.Match(choices.SelectedItem as string ?? "", @"^\w+").Value;
 
-    private string ChoiceQuery() => !choiceMember ? ChoiceName()
+    private string ChoiceQuery() => choices.SelectedItem is string item && item.StartsWith("in {") ? "Input sockets" : !choiceMember ? ChoiceName()
         : choiceReceiver == "" ? "." + ChoiceName() : choiceReceiver + " members";
 
     private void ShowChoiceExample()
@@ -18,7 +18,8 @@ internal sealed partial class BlockEditor
         if (choices.SelectedItem is not string item) return;
         string name = ChoiceName();
         bool call = item.StartsWith(name + "(", StringComparison.Ordinal);
-        var example = choiceMember ? LanguageReference.ExampleFor("." + name, choiceReceiver)
+        var example = item.StartsWith("in {") ? item + "\nprofile\n  |> extrude(:Z * (height * 1mm))"
+            : choiceMember ? LanguageReference.ExampleFor("." + name, choiceReceiver)
             : call ? CallExample(name, item) : null;
 
         exampleInsertion = null;

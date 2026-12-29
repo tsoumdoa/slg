@@ -9,17 +9,36 @@ public sealed class Script
 
     public IReadOnlyList<string> OutputNames { get; }
     public IReadOnlySet<string> ModuleExports { get; }
+    public IReadOnlyList<InputSpec> DeclaredInputs { get; }
+    public string SavedSource { get; }
     private readonly bool named;
 
     private Script(string source, string? library)
     {
         program = Parser.Parse(source);
+        DeclaredInputs = Array.Empty<InputSpec>();
+        SavedSource = source;
+        if (program is InputBlock block)
+        {
+            program = block.Body;
+            DeclaredInputs = Array.AsReadOnly(block.Ports);
+            foreach (var port in block.Ports.Reverse())
+            {
+                if (port.From == null) continue;
+                int start = port.Start;
+                while (start > 0 && source[start - 1] is ' ' or '\t') start--;
+                SavedSource = SavedSource.Remove(start, port.End - start);
+            }
+        }
         try { module = Parser.ParseModule(library ?? ""); }
         catch (FormatException e) { throw new FormatException($"lib: {e.Message}", e); }
         var exports = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
         for (var node = module; node is Let binding; node = binding.Body)
             if (!binding.Id.StartsWith('_')) exports.Add(binding.Id);
         ModuleExports = exports.ToImmutable();
+        foreach (var port in DeclaredInputs)
+            if (ModuleExports.Contains(port.Id))
+                throw new FormatException($"{port.Site.Location}: Input '{port.Id}' conflicts with lib.");
         var result = program;
         while (result is Let binding) result = binding.Body;
         named = result is Outputs;
@@ -35,9 +54,9 @@ public sealed class Script
         // A new built-in must not steal a wire from a saved definition.
         var known = Builtins.Union(hostNames ?? []).Except(existingInputs ?? []);
 
-        var found = new List<string>();
+        var found = DeclaredInputs.Select(p => p.Id).ToList();
         var seen = new Dictionary<string, Name>(StringComparer.Ordinal);
-        Visit(program, ModuleExports.ToImmutableHashSet());
+        Visit(program, ModuleExports.ToImmutableHashSet().Union(found));
         return found;
 
         void Visit(Expr expr, ImmutableHashSet<string> scope, bool receiver = false, bool callback = false)
@@ -110,6 +129,13 @@ public sealed class Script
                 if (scope.ContainsKey(name)) throw new InvalidOperationException($"Input '{name}' conflicts with module.");
                 scope = scope.Add(name, value);
             }
+        foreach (var port in DeclaredInputs)
+        {
+            var value = scope.GetValueOrDefault(port.Id) ?? new MissingInput(port.Id);
+            if (value is not MissingInput && port.Type != null)
+                value = runtime.Guard(port, value);
+            scope = scope.SetItem(port.Id, value);
+        }
         return runtime.Eval(program, scope);
     }
 }
@@ -257,6 +283,34 @@ internal sealed class Runtime
         _ => value.GetType().Name
     };
 
+    internal Lazy<object> Guard(InputSpec port, object value) => new(() =>
+    {
+        void Check(object item, string path, int depth)
+        {
+            Tick();
+            if (depth > 192) throw Located($"{port.Site.Location}: Input nested too deeply.");
+            if (port.Type is not ("List" or "Tree"))
+            {
+                if (item is Tree tree)
+                {
+                    foreach (var branch in tree.Branches)
+                        Check(branch.Value, $"{path}{{{branch.Key}}}", depth + 1);
+                    return;
+                }
+                if (item is object[] items)
+                {
+                    for (int i = 0; i < items.Length; i++) Check(items[i], $"{path}[{i}]", depth + 1);
+                    return;
+                }
+            }
+            var actual = ArgumentType(item);
+            if (SlgTypes.Score(actual, port.Type!) < 0)
+                throw Located($"{port.Site.Location}: Input '{port.Id}'{path} expects {port.Type}, received {actual}.");
+        }
+        Check(value, "", 0);
+        return value;
+    });
+
     private sealed class Closure(Runtime runtime, Lambda lambda, ImmutableDictionary<string, object> env)
     {
         internal Lambda Definition => lambda;
@@ -276,7 +330,7 @@ internal sealed class Runtime
                 if (lambda.Types[i] is string expected)
                 {
                     string actual = runtime.ArgumentType(value);
-                    if (actual != expected)
+                    if (SlgTypes.Score(actual, expected) < 0)
                         throw new InvalidOperationException($"Parameter '{lambda.Parameters[i]}' expects {expected}, received {actual}.");
                 }
                 inner = inner.SetItem(lambda.Parameters[i], value);
@@ -449,7 +503,7 @@ internal sealed class Runtime
                 Name n => env.TryGetValue(n.Id, out var local) ?
                     local is MissingInput missing
                         ? throw Located($"{n.Location}: Missing input: {missing.Id}. Connect data or reapply after changing lib.")
-                        : local :
+                        : local is Lazy<object> guard ? guard.Value : local :
                     globals.TryGetValue(n.Id, out var global) ? global :
                     throw Unknown(n, env),
                 Outputs outputs => EvaluateOutputs(outputs, env),

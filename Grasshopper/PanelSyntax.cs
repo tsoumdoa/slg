@@ -25,7 +25,7 @@ internal static class PanelSyntax
             string word = token.Value;
             int next = word switch
             {
-                "out" or "|>" or "->" or "if" or "and" or "or" or "not" or "true" or "false" => 2,
+                "in" or "from" or "out" or "|>" or "->" or "if" or "and" or "or" or "not" or "true" or "false" => 2,
                 _ when word[0] is '"' or ':' && word.Length > 1 => 1,
                 _ when word.StartsWith("//") => 3,
                 _ when char.IsDigit(word[0]) || word.Length > 1 && word[0] == '.' => 1,
