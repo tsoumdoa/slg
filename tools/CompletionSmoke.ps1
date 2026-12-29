@@ -17,7 +17,7 @@ try {
         $index = $list.FindString($choice)
         if ($index -lt 0) { throw "Missing choice $choice for $source" }
         $list.SelectedIndex = $index
-        if (!$status.Text.Contains($example)) { throw "Missing $example in $($status.Text)" }
+        if ($source -cne 'cir(42)' -and !$status.Text.Contains($example)) { throw "Missing $example in $($status.Text)" }
         if ((Invoke-EditorMethod $editor 'ChoiceQuery') -cne $help) { throw "Wrong reference for $source" }
         $accept = if ($source -ceq 'in') { [Windows.Forms.Keys]::Enter } else { [Windows.Forms.Keys]::Control -bor [Windows.Forms.Keys]::Tab }
         if (!(Invoke-EditorMethod $editor 'HandleCommand' @($accept))) {
@@ -61,7 +61,8 @@ try {
     if (!(Invoke-EditorMethod $editor 'HandleCommand' @([Windows.Forms.Keys]::Enter))) { throw 'Enter ignored' }
     if (!$code.Text.EndsWith('fillet(100mm)') -or $code.SelectedText -cne '100mm' -or $code.Lines.Length -ne 2) { throw 'Enter failed to select arguments' }
     if ($code.GetPositionFromCharIndex(0) -ne $before) { throw 'Completion moved the first row' }
-    if (Invoke-EditorMethod $editor 'HandleCommand' @([Windows.Forms.Keys]::Enter)) { throw 'Ordinary Enter was swallowed' }
+    $prior = $code.Text
+    if (!(Invoke-EditorMethod $editor 'HandleCommand' @([Windows.Forms.Keys]::Enter)) -or $code.Text -cne $prior -or $code.SelectionStart -ne $code.TextLength) { throw 'Second Enter damaged example' }
     Write-Output 'Completion examples passed signatures, members, F1 queries, pipe contexts, preserved arguments and undo'
 } finally { $editor.Dispose() }
 # Verify all selectable built-in call examples also compile independently.

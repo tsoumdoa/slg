@@ -38,7 +38,7 @@ public sealed partial class BlockComponent
                 !sender.Controls.OfType<BlockEditor>().Any())
             {
                 e.Handled = true;
-                ((BlockComponent)Owner).EditInline(sender, new PointF(CodeBounds.Left + 30, CodeBounds.Top + TextTop));
+                ((BlockComponent)Owner).EditFromKeyboard(sender);
                 return GH_ObjectResponse.Handled;
             }
             if (scrub == null || e.KeyCode != Keys.Escape) return base.RespondToKeyDown(sender, e);

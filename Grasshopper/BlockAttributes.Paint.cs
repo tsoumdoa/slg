@@ -59,7 +59,10 @@ public sealed partial class BlockComponent
 
                 StringFormat Format(StringAlignment alignment)
                 {
-                    var format = Own(StringFormat.GenericTypographic);
+                    // GDI+ generic formats can share native state even through
+                    // distinct managed wrappers. Never mutate that shared state.
+                    using var template = StringFormat.GenericTypographic;
+                    var format = Own(new StringFormat(template));
                     format.Alignment = alignment;
                     format.FormatFlags |= StringFormatFlags.NoWrap;
                     format.LineAlignment = StringAlignment.Center;

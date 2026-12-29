@@ -62,7 +62,11 @@ The local Windows package includes fourteen Grasshopper definitions, including t
 
 In Canopies, edit the middle block and type `pads.` to see rectangle members. Try `pads.center.` to switch to point members. Press Esc to dismiss suggestions and Esc again to review unsaved changes.
 
-## Editing blocks in v0.10.0
+## Functional workflows
+
+Try [landings.slg](examples/landings.slg) for a four-block example that turns floor heights into geometry. The [functional guide](docs/Functional.md) walks through local bindings, accumulators, list pairing and grouping.
+
+## Editing blocks in v0.11.0-beta.1
 
 SLG blocks never draw in Rhino viewports, even with Preview enabled. Right-click **Show output in Rhino** and choose an output to add a separate wired Geometry parameter. You can undo this in Grasshopper. For styling, wire Custom Preview yourself. The optional wireframe inside the canvas panel is independent.
 
@@ -85,11 +89,15 @@ On a fresh, unwired starter block, **Insert example** offers slider inputs, roun
 | Key | Action |
 | --- | --- |
 | F2 on the selected block | Open the inline editor when the canvas forwards the key |
-| Enter, click or Ctrl+Tab in suggestions | Insert an example. For a fully typed word in an automatic list, Enter inserts a newline. Use Ctrl+Space or arrow keys to choose explicitly. |
-| Tab with example arguments selected | Move past the closing parenthesis without replacing the selection |
+| Enter, click or Ctrl+Tab | Insert the highlighted example and select its first argument. An empty pipe with no highlight keeps Enter as a newline. |
+| Shift+Enter | Insert an indented newline even when suggestions are open |
+| Ctrl+/ | Toggle line comments. A first-line `/// ` comment stays in the text so it can be uncommented inline |
+| Ctrl+S | Show a draft warning. Run first, then save the definition in Grasshopper |
+| Tab and Shift+Tab inside a snippet | Move through argument placeholders. Tab after the final field or Enter with the list closed moves past the call |
+| Tab and Shift+Tab on selected lines | Indent or outdent |
 | Ctrl+Space | Suggest functions, local names, existing inputs and known module exports |
 | Dot after a value | Show members with result types |
-| Up / Down or Page Up / Page Down, then Tab | Navigate and complete just the name, with empty parentheses for calls |
+| Up / Down or Page Up / Page Down, then Tab | Complete the name, with empty parentheses for calls. A callback slot inserts the bare function |
 | F8 or click an error | Select the underlined token. Shared module errors belong to the connected Panel |
 | Ctrl+Shift+F | Format a valid draft, aligning pipes two spaces inside their enclosing expression |
 | Ctrl+Enter | Format, update sockets and run as one undo event |

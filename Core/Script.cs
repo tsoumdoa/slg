@@ -1,13 +1,15 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace Slg;
 
-public sealed class Script
+public sealed partial class Script
 {
     private readonly Expr program;
     private readonly Expr module;
+    internal Expr Module => module;
 
     public IReadOnlyList<string> OutputNames { get; }
     public IReadOnlyList<OutputRename> OutputRenames { get; }
@@ -35,7 +37,12 @@ public sealed class Script
             if (ModuleExports.Contains(port.Id))
                 throw new FormatException($"{port.Site.Location}: Input '{port.Id}' conflicts with lib.");
         var result = program;
-        while (result is Let binding) result = binding.Body;
+        while (result is Let binding)
+        {
+            if (ModuleExports.Contains(binding.Id))
+                throw new FormatException($"Duplicate name '{binding.Id}'. Rename the local binding or the export from lib.");
+            result = binding.Body;
+        }
         named = result is Outputs;
         OutputNames = Array.AsReadOnly(result is Outputs outputs ? outputs.Labels : ["R"]);
         OutputRenames = result is Outputs namedOutputs ? namedOutputs.Renames : [];
@@ -70,24 +77,30 @@ public sealed class Script
         var known = Builtins.Union(hostNames ?? []).Except(existingInputs ?? []);
 
         var found = DeclaredInputs.Select(p => p.Id).ToList();
-        var seen = new Dictionary<string, Name>(StringComparer.Ordinal);
+        var seen = new Dictionary<string, (Name Site, int Order)>(StringComparer.Ordinal);
+        int order = 0;
         Visit(program, ModuleExports.ToImmutableHashSet().Union(found));
         return found;
 
         void Visit(Expr expr, ImmutableHashSet<string> scope, bool receiver = false, bool callback = false)
         {
+            // A free name in a sibling expression can also be a lambda local.
+            int start = order;
+            while (expr is Let let)
+            {
+                Visit(let.Value, scope);
+                if (seen.TryGetValue(let.Id, out var reference) && reference.Order >= start)
+                    throw new FormatException($"{reference.Site.Location}: '{let.Id}' is used before its binding. Move the binding above this expression.");
+                scope = scope.Add(let.Id);
+                expr = let.Body;
+            }
             switch (expr)
             {
                 case Name n when !n.Id.StartsWith(':') && !n.Id.StartsWith('.') && !scope.Contains(n.Id)
                     && (!known.Contains(n.Id) || receiver && n.Id == "plane"
-                        || !callback && n.Id is "offset" or "mesh") && seen.TryAdd(n.Id, n):
-                    found.Add(n.Id);
-                    break;
-                case Let let:
-                    Visit(let.Value, scope);
-                    if (seen.TryGetValue(let.Id, out var reference))
-                        throw new FormatException($"{reference.Location}: '{let.Id}' is used before its binding. Move the binding above this expression.");
-                    Visit(let.Body, scope.Add(let.Id));
+                        || !callback && n.Id is "offset" or "mesh"):
+                    if (!seen.ContainsKey(n.Id)) found.Add(n.Id);
+                    seen[n.Id] = (n, order++);
                     break;
                 case Lambda lambda:
                     for (int i = 0; i < lambda.Parameters.Length; i++)
@@ -148,7 +161,7 @@ public sealed class Script
         foreach (var port in DeclaredInputs)
         {
             var value = scope.GetValueOrDefault(port.Id) ?? new MissingInput(port.Id);
-            if (value is not MissingInput && port.Type != null)
+            if (value is not (MissingInput or InvalidInput) && port.Type != null)
                 value = runtime.Guard(port, value);
             scope = scope.SetItem(port.Id, value);
         }
@@ -204,6 +217,8 @@ internal sealed class Runtime
                         _ => throw new InvalidOperationException($"'{op}' is not defined for text.")
                     };
                 }
+                if (op == "+" && (args[0] is string || args[1] is string))
+                    throw new InvalidOperationException("To join text with a number or boolean, convert it first, for example \"n = \" + text(3).");
                 if (args is [bool first, bool second] && op is "==" or "!=")
                     return op == "==" ? first == second : first != second;
                 if (fallback != null && (!Numeric(args[0]) || args.Length == 2 && !Numeric(args[1]))) return fallback(args);
@@ -244,7 +259,8 @@ internal sealed class Runtime
         });
         Register("at", 2, a =>
         {
-            var list = a[0] as object[] ?? throw new InvalidOperationException("at expects a list. Use branch for trees.");
+            if (a[0] is Tree) throw new InvalidOperationException("at expects a list. Use branch or item_at for trees.");
+            var list = a[0] as object[] ?? [a[0]];
             int i = Count(a[1]);
             return i < list.Length ? list[i] : throw new InvalidOperationException($"Index {i} outside list of length {list.Length}.");
         });
@@ -259,10 +275,10 @@ internal sealed class Runtime
         Collection("map", 2, (b, a) => b.Select(v => Invoke(a[1], [v])).ToArray());
         Collection("filter", 2, (b, a) => b.Where(v => Invoke(a[1], [v]) is bool ok
             ? ok : throw new InvalidOperationException("filter expects a boolean predicate.")).ToArray());
-        Collection("sort_by", 2, (b, a) => b.OrderBy(v => Num(Invoke(a[1], [v]))).ToArray());
+        Collection("sort_by", 2, (b, a) => SortBy(b, a[1]));
         Collection("reverse", 1, (b, _) => b.Reverse().ToArray());
         Collection("sum", 1, (b, _) => b.Sum(Num));
-        Collection("average", 1, (b, _) => b.Average(Num));
+        Collection("average", 1, (b, _) => b.Length == 0 ? b : b.Average(Num));
         Collection("len", 1, (b, _) => (double)b.Length);
         Collection("take", 2, (b, a) =>
         {
@@ -273,7 +289,8 @@ internal sealed class Runtime
         Collection("chunk", 2, (b, a) =>
         {
             int size = Count(a[1]);
-            if (size > 0) ExpansionBudget.Reserve(b.Length + (b.Length + (long)size - 1) / size);
+            if (size == 0) throw new InvalidOperationException("Use a positive chunk size, at least 1.");
+            ExpansionBudget.Reserve(b.Length + (b.Length + (long)size - 1) / size);
             return b.Chunk(size).Cast<object>().ToArray();
         });
     }
@@ -301,9 +318,16 @@ internal sealed class Runtime
         if (args.Length != n) throw new InvalidOperationException($"{name} expects {n} arguments, received {args.Length}.");
     }
 
+    static string ValueKind(object v) => v switch
+    {
+        object[] => "List", Tree => "Tree", Native or Raw => "Function",
+        bool => "Boolean", string => "Text", _ when Numeric(v) => "Number",
+        _ => v.GetType().Name
+    };
+
     static bool Numeric(object v) => v is double or float or int or long;
     static double Num(object v) => Numeric(v) ? Convert.ToDouble(v)
-        : throw new InvalidOperationException($"Expected a number, received {v.GetType().Name}.");
+        : throw new InvalidOperationException($"Expected a number, received {ValueKind(v)}.");
 
     static int Count(object value)
     {
@@ -325,6 +349,24 @@ internal sealed class Runtime
             var value = f(items);
             return value as object[] ?? [value];
         });
+
+    object[] SortBy(object[] items, object key)
+    {
+        bool? text = null;
+        object Key(object value)
+        {
+            var k = Invoke(key, [value]);
+            bool isText = k is string;
+            if ((!isText && !Numeric(k)) || (text ??= isText) != isText)
+                throw new InvalidOperationException("sort_by keys must be all Number or all Text.");
+            return isText ? k : Num(k);
+        }
+        // OrderBy caches each key and retains input order for ties.
+        return items.OrderBy(Key, KeyComparer).ToArray();
+    }
+
+    private static readonly IComparer<object> KeyComparer = Comparer<object>.Create((x, y) =>
+        x is string a ? string.CompareOrdinal(a, (string)y) : ((double)x).CompareTo((double)y));
 
     void Collection(string name, int n, Func<object[], object[], object> f) =>
         Register(name, n, a =>
@@ -386,6 +428,8 @@ internal sealed class Runtime
                 }
             }
             var actual = ArgumentType(item);
+            if (port.Type == "List" && item is Tree)
+                return $" expects List, received Tree. Use branch({port.Id}, [0, 0]) to select a path or flatten({port.Id}) to combine all paths. Remove the List guard first.";
             return SlgTypes.Score(actual, port.Type!) < 0 ? $" expects {port.Type}, received {actual}." : null;
         }
         if (Check(value, 0) is string problem) throw Located($"{port.Site.Location}: Input '{port.Id}'{problem}");
@@ -416,7 +460,7 @@ internal sealed class Runtime
                 }
                 inner = inner.SetItem(lambda.Parameters[i], value);
             }
-            return runtime.Eval(lambda.Body, inner);
+            return runtime.Eval(lambda.Body, inner, localBlock: true);
         }
     }
 
@@ -457,7 +501,7 @@ internal sealed class Runtime
     }
 
     private static bool Boolean(object value, string op) => value is bool flag ? flag :
-        throw new InvalidOperationException($"{op} requires a boolean, got {value.GetType().Name}. Use map or filter for collections.");
+        throw new InvalidOperationException($"{op} requires a boolean, got {ValueKind(value)}. Use map or filter for collections.");
 
     private object EvaluateCall(Call call, ImmutableDictionary<string, object> env)
     {
@@ -480,6 +524,9 @@ internal sealed class Runtime
                 && env.TryGetValue(target.Id, out var data) && data is not Delegate
                 && TryGlobal(target.Id, out var builtin) ? builtin : Eval(expr, env);
             var fn = Function(call.Target);
+            if (fn is not (Native or Raw) && call.Target is Name shadow && env.ContainsKey(shadow.Id)
+                && TryGlobal(shadow.Id, out var original) && original is Native or Raw)
+                throw new InvalidOperationException($"'{shadow.Id}' is a {ArgumentType(fn)} here. Rename the binding that hides the built-in function.");
             var args = new object[call.Args.Length];
             for (int i = 0; i < args.Length; i++)
                 args[i] = call.IsCallback(i) && fn is Raw && call.Target is Name op && !env.ContainsKey(op.Id)
@@ -501,14 +548,20 @@ internal sealed class Runtime
     private static InvalidOperationException Located(string message, Exception? cause = null)
     {
         var error = new InvalidOperationException(message, cause);
+        if (cause?.Data.Contains(typeof(ParentMatching)) == true) error.Data[typeof(ParentMatching)] = true;
         error.Data[typeof(Runtime)] = true;
         return error;
     }
 
     private InvalidOperationException Unknown(Name name, ImmutableDictionary<string, object> env)
     {
+        return Located(UnknownMessage(name, Names.Concat(env.Keys)));
+    }
+
+    internal static string UnknownMessage(Name name, IEnumerable<string> available)
+    {
         bool member = name.Id.StartsWith('.');
-        var candidates = Names.Concat(env.Keys)
+        var candidates = available
             .Where(k => k.StartsWith('.') == member && k.Length > 0 &&
                 (member || char.IsAsciiLetter(k[0]) || k[0] == '_'))
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
@@ -528,7 +581,7 @@ internal sealed class Runtime
             : name.InModule ? " Module functions can only use built-ins and earlier bindings. Pass canvas values as arguments."
             : "";
         string prefix = name.Line == 0 ? "" : name.Location + ": ";
-        return Located($"{prefix}Unknown {(member ? "member" : "name")} '{name.Id}'.{help}");
+        return $"{prefix}Unknown {(member ? "member" : "name")} '{name.Id}'.{help}";
     }
 
     // Small, bounded edit distance including transposed adjacent letters.
@@ -561,16 +614,20 @@ internal sealed class Runtime
         return results;
     }
 
-    public object Eval(Expr expr, ImmutableDictionary<string, object> env)
+    public object Eval(Expr expr, ImmutableDictionary<string, object> env, bool localBlock = false)
     {
         Tick();
-        if (++depth > 192) throw new InvalidOperationException("Expression nesting limit exceeded.");
+        // A higher-order callback can traverse many native/managed frames
+        // per expression. The host thread may have only a 1 MB stack.
+        if (depth >= 192 || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            throw new InvalidOperationException("Expression nesting limit exceeded.");
+        depth++;
         try
         {
             while (expr is Let binding)
             {
-                if (env.ContainsKey(binding.Id)) throw new InvalidOperationException($"Duplicate name '{binding.Id}'.");
-                env = env.Add(binding.Id, Eval(binding.Value, env));
+                if (!localBlock && env.ContainsKey(binding.Id)) throw new InvalidOperationException($"Duplicate name '{binding.Id}'.");
+                env = env.SetItem(binding.Id, Eval(binding.Value, env));
                 expr = binding.Body;
             }
             return expr switch
@@ -584,6 +641,7 @@ internal sealed class Runtime
                 Name n => env.TryGetValue(n.Id, out var local) ?
                     local is MissingInput missing
                         ? throw Located($"{n.Location}: Missing input: {missing.Id}. Connect data or reapply after changing lib.")
+                        : local is InvalidInput invalid ? throw Located($"{n.Location}: {invalid.Message}")
                         : local is Lazy<object> guard ? guard.Value : local :
                     TryGlobal(n.Id, out var global) ? global :
                     throw Unknown(n, env),

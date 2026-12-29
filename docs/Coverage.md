@@ -59,7 +59,7 @@ A typed GH wrapper, the Rhino object returned by its ScriptVariable and the orig
 | --- | --- | --- |
 | Numbers and units | Arithmetic, comparisons, abs, floor, ceil, round, sqrt, pow, min, max, clamp, trigonometry, radians and degrees | Numeric values are doubles. Length literals convert to model units. No dimensional type checking. |
 | Booleans and conditions | Comparisons, and, or, not, if, all, any, type_of, is_type | if evaluates one branch. Use map for per-item choices and filter for selection. |
-| Text | Quoted strings, concatenation, contains, upper, lower, split, join, text, number | Numeric-looking external GH text may be coerced to a number. |
+| Text | Quoted strings, concatenation, contains, upper, lower, split, join, text, number | Declare Text to preserve numeric-looking Panel labels. Untyped finite numeric strings convert to numbers. |
 | Color | rgb with optional alpha, red, green, blue, alpha | Integer channels from 0 to 255 |
 | Interval | interval, start, end, length, min, max, mid | A directed one-dimensional interval. No Interval2D toolkit. |
 | Lists | range, series, map, filter, sort_by, partition, mask, dispatch, indices, distinct, first, last, at, take, drop, chunk, sum, average | range excludes its stop. An empty list produces no scalar pairs. |

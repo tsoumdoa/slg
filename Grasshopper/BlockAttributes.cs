@@ -101,7 +101,7 @@ public sealed partial class BlockComponent
                 source = sourceCache.TrimEnd().ReplaceLineEndings("\n").Replace("\t", "    ").Split('\n');
                 previewLimit = 0;
             }
-            bool caption = source[0].TrimStart().StartsWith("//");
+            bool caption = PanelSyntax.IsTitle(source[0]);
             title = owner.NickName != "SLG" ? owner.NickName :
                 caption ? source[0].TrimStart()[2..].Split('|')[0].Trim() : "";
             int start = caption ? 1 : 0;

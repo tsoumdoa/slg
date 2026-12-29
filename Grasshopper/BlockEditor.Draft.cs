@@ -5,7 +5,6 @@ namespace Slg;
 internal sealed partial class BlockEditor
 {
     private bool explicitChoice, closing, confirming;
-    private (int Start, int Length)? argumentSelection;
     private string? activeSignature;
     private string portChange = "", compactError = "";
     private string composition = "";
@@ -19,10 +18,11 @@ internal sealed partial class BlockEditor
             if (composition.Length > 0) return composition;
             if (choices.Visible)
             {
-                if (!explicitChoice) return "↑↓ select · Tab name";
+                if (choices.SelectedIndex < 0) return "↑↓ select · Enter newline";
                 return exampleInsertion == null ? "Enter or Tab · insert" : "Enter example · Tab name";
             }
             if (error.Length > 0) return activeSignature == null ? error : $"{error} · {activeSignature}";
+            if (snippetSession is { } session) return $"{session.Index + 1}/{session.Slots.Count} · Tab next · Shift+Tab back · Enter finish";
             return portChange.Length > 0 ? portChange : activeSignature ?? "";
         }
     }
@@ -38,7 +38,11 @@ internal sealed partial class BlockEditor
                 : $"Unused {kind} · {string.Join(", ", kept)}";
         }
         var input = Describe(ports.Inputs, inputNames, ports.KeptInputs, "inputs");
-        return input.Length > 0 ? input : Describe(ports.Outputs, outputNames, ports.KeptOutputs, "outputs");
+        if (input.Length > 0) return input;
+        var output = Describe(ports.Outputs, outputNames, ports.KeptOutputs, "outputs");
+        if (output.Length > 0) return output;
+        var added = ports.Inputs.Except(inputNames).ToArray();
+        return added.Length > 0 ? $"New input · {string.Join(", ", added)}" : "";
     }
 
     internal void RestoreDraft(string text)

@@ -7,13 +7,15 @@ namespace Slg;
 internal record PortPlan(string[] Inputs, string[] Outputs, string[] KeptInputs, string[] KeptOutputs)
 {
     public required Script Script { get; init; }
+    public IReadOnlyDictionary<string, Name>? InputMoves { get; init; }
+    public IReadOnlyDictionary<string, Name>? OutputMoves { get; init; }
     public string[] AllInputs => [.. Inputs, .. KeptInputs];
     public string[] AllOutputs => [.. Outputs, .. KeptOutputs];
 }
 
 public sealed partial class BlockComponent
 {
-    private static readonly string[] HostNames = Geometry.Library(1).Keys.ToArray();
+    internal static readonly string[] HostNames = Geometry.Library(1).Keys.ToArray();
     private bool legacy;
     private IEnumerable<IGH_Param> DataInputs => Params.Input.SkipLast(1);
     private static bool HasData(IGH_Param p) =>
@@ -34,37 +36,48 @@ public sealed partial class BlockComponent
                 throw new InvalidOperationException($"Input '{param.NickName}' conflicts with lib. Rename the export or disconnect and clear the input.");
     }
 
+    // Resolve the entire permutation against the original names before recording undo.
+    // An occupied destination is safe only if its socket is also moving in this edit.
+    private static void ValidateMoves(Dictionary<string, Name> moves, IEnumerable<string> current,
+        string[] requested, string side)
+    {
+        var originals = current.ToLookup(n => n, StringComparer.Ordinal);
+        var destinations = moves.Values.Select(site => site.Id).ToHashSet(StringComparer.Ordinal);
+        var retained = requested.Except(destinations).ToHashSet(StringComparer.Ordinal);
+        foreach (var (old, site) in moves)
+        {
+            string at = $"Line {site.Line}, column {site.Column}";
+            if (originals[old].Count() != 1)
+                throw new FormatException($"{at}: Cannot rename '{old}'. Use the name of one existing {side}.");
+            if (originals.Contains(site.Id) && !moves.ContainsKey(site.Id))
+                throw new FormatException($"{at}: The {side} '{site.Id}' already exists. Rename it in the same edit or choose a free name.");
+            if (retained.Contains(old))
+                throw new FormatException($"{at}: Replace references to '{old}' with '{site.Id}' before renaming.");
+        }
+    }
+
     private PortPlan Plan(Script script)
     {
         CheckModuleInputs(script);
         var inputs = Discover(script);
         var outputs = script.OutputNames.ToArray();
+        Dictionary<string, Name>? inputMoves = null, outputMoves = null;
         foreach (var port in script.DeclaredInputs)
-        {
-            if (port.From is not string old) continue;
-            string at = $"Line {port.Site.Line}, column {port.Site.Column}";
-            if (DataInputs.Count(p => p.NickName == old) != 1)
-                throw new FormatException($"{at}: Cannot rename '{old}'. Use the name of one existing input.");
-            if (DataInputs.Any(p => p.NickName == port.Id))
-                throw new FormatException($"{at}: Input '{port.Id}' already exists. Choose a new name.");
-            if (inputs.Contains(old))
-                throw new FormatException($"{at}: Replace references to '{old}' with '{port.Id}' before renaming.");
-        }
+            if (port.From is string old) (inputMoves ??= new(StringComparer.Ordinal)).Add(old, port.Site);
         foreach (var port in script.OutputRenames)
-        {
-            string at = $"Line {port.Site.Line}, column {port.Site.Column}";
-            if (Params.Output.Count(p => (legacy ? "R" : p.NickName) == port.From) != 1)
-                throw new FormatException($"{at}: Cannot rename '{port.From}'. Use the name of one existing output.");
-            if (Params.Output.Any(p => (legacy ? "R" : p.NickName) == port.Id))
-                throw new FormatException($"{at}: Output '{port.Id}' already exists. Choose a new name.");
-        }
+            (outputMoves ??= new(StringComparer.Ordinal)).Add(port.From, port.Site);
+        if (inputMoves != null)
+            ValidateMoves(inputMoves, DataInputs.Select(p => p.NickName), inputs, "input");
+        if (outputMoves != null)
+            ValidateMoves(outputMoves, Params.Output.Select(p => legacy ? "R" : p.NickName), outputs, "output");
         var occupied = DataInputs.Where(HasData).Select(p => p.NickName).ToArray();
         if (occupied.Distinct().Count() != occupied.Length || occupied.Contains("lib"))
             throw new FormatException("Rename duplicate or reserved legacy inputs before applying.");
-        return new(inputs, outputs, occupied.Except(inputs).Except(script.DeclaredInputs.Select(p => p.From).OfType<string>()).ToArray(),
+        return new(inputs, outputs, occupied.Except(inputs).Where(n => inputMoves?.ContainsKey(n) != true).ToArray(),
             Params.Output.Where(p => p.Recipients.Count != 0)
                 .Select(p => legacy ? "R" : p.NickName).Except(outputs)
-                .Except(script.OutputRenames.Select(p => p.From)).ToArray()) { Script = script };
+                .Where(n => outputMoves?.ContainsKey(n) != true).ToArray())
+            { Script = script, InputMoves = inputMoves, OutputMoves = outputMoves };
     }
 
     private void ApplySource(string text)
@@ -74,16 +87,20 @@ public sealed partial class BlockComponent
             && Params.Output.Select(p => p.NickName).SequenceEqual(plan.AllOutputs)) return;
 
         RecordUndoEvent("Edit SLG");
-        foreach (var port in plan.Script.DeclaredInputs)
+        if (plan.InputMoves is { } inputMoves)
         {
-            if (port.From is not string old) continue;
-            var param = DataInputs.Single(p => p.NickName == old);
-            param.NickName = port.Id;
-            if (treeInputs.Remove(old)) treeInputs.Add(port.Id);
+            // Visit each physical socket exactly once. Looking up the next socket by
+            // nickname after changing one would confuse cycles and overlapping chains.
+            foreach (var param in DataInputs)
+                if (inputMoves.TryGetValue(param.NickName, out var site)) param.NickName = site.Id;
+            var movedTrees = treeInputs.Select(n => inputMoves.GetValueOrDefault(n)?.Id ?? n).ToArray();
+            treeInputs.Clear();
+            treeInputs.UnionWith(movedTrees);
         }
         if (legacy) Params.Output[0].NickName = "R";
-        foreach (var port in plan.Script.OutputRenames)
-            Params.Output.Single(p => p.NickName == port.From).NickName = port.Id;
+        if (plan.OutputMoves is { } outputMoves)
+            foreach (var param in Params.Output)
+                if (outputMoves.TryGetValue(param.NickName, out var site)) param.NickName = site.Id;
         source = plan.Script.SavedSource;
         compiled = null;
         SetPorts(plan.AllInputs, plan.AllOutputs, false);

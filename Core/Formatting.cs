@@ -21,10 +21,16 @@ public static partial class Editing
         // its expressions has a pipeline. Leave short calls on a single line.
         var groups = new Stack<int>();
         var expanded = new HashSet<int>();
-        string prior = "";
+        string prior = "", significant = "";
         for (int i = 0; i < tokens.Length; i++)
         {
             var token = tokens[i];
+            if (token == "{" && significant == "->")
+            {
+                expanded.Add(i);
+                foreach (var group in groups) expanded.Add(group);
+            }
+            if (token != "\n" && !token.StartsWith("//", StringComparison.Ordinal)) significant = token;
             // Label and type separators follow an identifier. A world axis
             // instead follows an operator, delimiter, or the start of a line.
             if (token == ":" && (prior.Length == 0 || Operator(prior) || !(char.IsAsciiLetter(prior[0]) || prior[0] == '_')))

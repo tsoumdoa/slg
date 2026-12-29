@@ -24,6 +24,16 @@ public sealed class Parser
         int line = 1, start = 0, pos = 0;
         while (pos < source.Length)
         {
+            var remaining = source.AsSpan(pos);
+            string? suggestion = source[pos] switch
+            {
+                '=' when remaining.StartsWith("=>") => "Use '->' for a function, e.g. x -> x * 2",
+                '&' when remaining.StartsWith("&&") => "Use 'and' instead of '&&'",
+                '|' when remaining.StartsWith("||") => "Use 'or' instead of '||'",
+                '^' => "Use pow(base, exponent) for powers, e.g. pow(x, 2)",
+                _ => null
+            };
+            if (suggestion != null) throw Error(new("", line, pos - start + 1), suggestion);
             var match = Lexeme.Match(source, pos);
             if (!match.Success && source[pos] == '"')
                 throw Error(new("\"", line, pos - start + 1), "Unterminated text literal. Close it with a double quote");
@@ -75,6 +85,11 @@ public sealed class Parser
 
     public static Expr Parse(string source) => new Parser(source).Program();
 
+    // Only closers inserted by the editor may stand in for a missing result.
+    private int syntheticStart = int.MaxValue;
+    internal static Expr ParseProbe(string source, int syntheticStart) =>
+        new Parser(source) { syntheticStart = syntheticStart }.Program();
+
     // Keep editor-only declaration locations outside the syntax records.
     private Dictionary<Expr, Name[]>? declarations;
     internal static Expr ParseForHints(string source, Dictionary<Expr, Name[]> sites) =>
@@ -84,7 +99,6 @@ public sealed class Parser
 
     private Expr Program()
     {
-        var bindings = new List<(Token Name, Expr Value)>();
         var defined = new HashSet<string>(StringComparer.Ordinal);
         var ports = new List<InputSpec>();
         if (!module && Current.Text == "in" && tokens[index + 1].Text == "{")
@@ -116,28 +130,24 @@ public sealed class Parser
                     end = old.Position + from.Length;
                 }
                 ports.Add(new InputSpec(Located(site), type, from) { Start = start.Position, End = end });
-            } while (Take(","));
+            } while (Take(",") && Current.Text != "}");
             Expect("}");
+            if (previous.Count != 0)
+                foreach (var port in ports)
+                    if (port.From == null && previous.Contains(port.Id))
+                        throw new FormatException($"{port.Site.Location}: Input '{port.Id}' is being renamed. Give it a different source with 'from' or remove it.");
             if (!Take(";") && Current.Line == tokens[index - 1].Line && Current.Text != "")
                 throw Error(Current, "Start the expression after in { ... } on a new line");
         }
-        while (Identifier(Current.Text) && tokens[index + 1].Text == "=")
-        {
-            var name = Current;
-            if (!defined.Add(name.Text)) throw Error(name, $"Duplicate binding '{name.Text}'");
-            index += 2;
-            if (Current.Text is "" or ";") throw Error(Current, $"Expected a value after '{name.Text} ='");
-            bindings.Add((name, Expression()));
-            if (!Take(";") && Current.Text != "" && Current.Line == tokens[index - 1].Line)
-                throw Error(Current, "Expected a newline or ';' after binding");
-        }
-
+        var bindings = ReadBindings(defined);
         Expr result;
         if (module)
         {
             if (Current.Text != "") throw Error(Current, "Only bindings are allowed in lib. Use name = expression");
             result = new Number(0);
         }
+        else if (Current.Text == "" && syntheticStart != int.MaxValue)
+            result = new Number(0);
         else
         {
             if (Current.Text == "") throw Error(Current, "Expected a result expression or out { name: value }");
@@ -146,11 +156,7 @@ public sealed class Parser
             Take(";");
             if (Current.Text != "") throw Error(Current, $"Unexpected token '{Current.Text}'");
         }
-        for (int i = bindings.Count - 1; i >= 0; i--)
-        {
-            result = new Let(bindings[i].Name.Text, bindings[i].Value, result);
-            declarations?.Add(result, [Located(bindings[i].Name)]);
-        }
+        result = Bind(bindings, result);
 
         // Flat chains of calls, pipes or operators can build deep trees without
         // ever hitting the recursive descent limit. Bound those before evaluation.
@@ -163,8 +169,10 @@ public sealed class Parser
             switch (node)
             {
                 case Let let:
+                    // Program bindings are a sequence. The evaluator advances
+                    // through Body in a loop and only recurses into each Value.
+                    pending.Push((let.Body, level));
                     pending.Push((let.Value, level + 1));
-                    pending.Push((let.Body, level + 1));
                     break;
                 case Lambda lambda:
                     pending.Push((lambda.Body, level + 1));
@@ -184,6 +192,45 @@ public sealed class Parser
             }
         }
         return ports.Count == 0 ? result : new InputBlock(ports.ToArray(), result);
+    }
+
+    private List<(Token Name, Expr Value)> ReadBindings(HashSet<string> defined)
+    {
+        var bindings = new List<(Token Name, Expr Value)>();
+        while (Identifier(Current.Text) && tokens[index + 1].Text == "=")
+        {
+            var name = Current;
+            if (!defined.Add(name.Text)) throw Error(name, $"Duplicate binding '{name.Text}'");
+            index += 2;
+            if (Current.Text is "" or ";" or "}") throw Error(Current, $"Expected a value after '{name.Text} ='");
+            bindings.Add((name, Expression()));
+            if (!Take(";") && Current.Text is not ("" or "}") && Current.Line == tokens[index - 1].Line)
+                throw Error(Current, "Expected a newline or ';' after binding");
+        }
+        return bindings;
+    }
+
+    private Expr Bind(List<(Token Name, Expr Value)> bindings, Expr result)
+    {
+        for (int i = bindings.Count - 1; i >= 0; i--)
+        {
+            result = new Let(bindings[i].Name.Text, bindings[i].Value, result);
+            declarations?.Add(result, [Located(bindings[i].Name)]);
+        }
+        return result;
+    }
+
+    private Expr LambdaBlock(string[] parameters)
+    {
+        var bindings = ReadBindings(new HashSet<string>(parameters, StringComparer.Ordinal));
+        if (Current.Position >= syntheticStart && Take("}")) return Bind(bindings, new Number(0));
+        if (Current.Text is "" or "}") throw Error(Current, "End the function block with a result expression");
+        if (Current.Text is "in" or "out" && tokens[index + 1].Text == "{")
+            throw Error(Current, "Port declarations belong at script level. End the function block with a result expression");
+        var result = Expression();
+        Take(";");
+        if (!Take("}")) throw Error(Current, "Expected '}' after the function result");
+        return Bind(bindings, result);
     }
 
     private Outputs ReadOutputs()
@@ -221,9 +268,13 @@ public sealed class Parser
         } while (Take(",") && Current.Text != "}");
         if (!Take("}")) throw Error(Current, "Expected ',' between outputs or '}' to close out");
         if (renames != null)
+        {
+            // A moved label can reappear only as an explicit destination, as in a swap.
+            names.ExceptWith(renames.Select(p => p.Id));
             foreach (var port in renames)
                 if (names.Contains(port.From))
-                    throw new FormatException($"{port.Site.Location}: Output '{port.From}' cannot also be kept when renaming it to '{port.Id}'.");
+                    throw new FormatException($"{port.Site.Location}: Output '{port.From}' is being renamed. Give it a different source with 'from' or remove it.");
+        }
         var output = new Outputs(labels.ToArray(), values.ToArray())
             { Renames = renames == null ? Array.Empty<OutputRename>() : renames.AsReadOnly() };
         declarations?.Add(output, sites!.ToArray());
@@ -244,7 +295,8 @@ public sealed class Parser
 
     private Expr Expression(int min = 1)
     {
-        if (++depth > 128) throw Error(Current, "Too many nested expressions");
+        if (++depth > 128 || !System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            throw Error(Current, "Too many nested expressions");
         Expr left;
         if (min == 1 && IsLambda())
         {
@@ -291,7 +343,8 @@ public sealed class Parser
                 defaults.Add(null);
             }
             Expect("->");
-            left = new Lambda(parameters, Expression()) { Types = types.ToArray(), Defaults = defaults.ToArray() };
+            var body = Take("{") ? LambdaBlock(parameters) : Expression();
+            left = new Lambda(parameters, body) { Types = types.ToArray(), Defaults = defaults.ToArray() };
             declarations?.Add(left, sites!.ToArray());
         }
         // "not a == b" reads as "not (a == b)" and stops before "and" / "or".
@@ -394,6 +447,8 @@ public sealed class Parser
     {
         while (true)
         {
+            if (Current.Text == "[" && Current.Line == tokens[index - 1].Line)
+                throw Error(Current, "Use at(items, index) for indexing, e.g. at(xs, 0)");
             if (Current.Line == tokens[index - 1].Line && Take("("))
             {
                 var site = value as Name ?? Located(tokens[index - 1], "call");

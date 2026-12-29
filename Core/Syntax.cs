@@ -3,6 +3,7 @@ namespace Slg;
 // A disconnected socket may be in a branch that is never taken. Defer the
 // error until the expression actually reads the input.
 public sealed record MissingInput(string Id);
+public sealed record InvalidInput(string Message);
 
 public abstract record Expr;
 public sealed record Text(string Value) : Expr;
@@ -50,11 +51,12 @@ public sealed record Lambda(string[] Parameters, Expr Body) : Expr
 public sealed record Call(Expr Target, Expr[] Args) : Expr
 {
     internal Name? Site { get; init; } = Target as Name;
-    internal bool IsCallback(int i) => Target is Name op && op.Id switch
+    internal bool IsCallback(int i) => Target is Name op && IsCallback(op.Id, i);
+    public static bool IsCallback(string operation, int i) => operation switch
     {
-        "map" or "filter" or "sort_by" or "partition" or "indices" or "branches" or "map_index" or "filter_index"
+        "map" or "flat_map" or "group_by" or "pairwise" or "filter" or "sort_by" or "partition" or "indices" or "branches" or "map_index" or "filter_index"
             or "map_branches" or "filter_branches" or "repath" => i == 1,
-        "longest" or "shortest" or "cycle" or "strict" or "match_parent" => i == 2,
+        "longest" or "shortest" or "cycle" or "strict" or "match_parent" or "fold" or "scan" => i == 2,
         _ => false
     };
     internal bool IsPipe { get; init; }

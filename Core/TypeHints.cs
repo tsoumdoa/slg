@@ -21,12 +21,12 @@ public static partial class Editing
         var sites = new Dictionary<Expr, Name[]>(ReferenceEqualityComparer.Instance);
         var program = Parser.ParseForHints(source, sites);
         var script = new Script(source, module, program);
-        hints = CollectHints(source, types, program, sites, out outputs);
+        hints = CollectHints(source, types, program, sites, out outputs, script.Module);
         return script;
     }
 
     private static TypeHint[] CollectHints(string source, IReadOnlyDictionary<string, string>? types,
-        Expr program, Dictionary<Expr, Name[]> sites, out IReadOnlyDictionary<string, string> outputs)
+        Expr program, Dictionary<Expr, Name[]> sites, out IReadOnlyDictionary<string, string> outputs, Expr? module = null)
     {
         var starts = new List<int> { 0 };
         for (int i = 0; i < source.Length; i++)
@@ -43,9 +43,9 @@ public static partial class Editing
             {
                 Name value => value,
                 Call call => call.Site,
-                _ => sites[node][index]
+                _ => sites.TryGetValue(node, out var locations) ? locations[index] : null
             };
-            if (site == null || site.Line <= 0) return;
+            if (site == null || site.InModule || site.Line <= 0) return;
             int start = starts[site.Line - 1] + site.Column - 1;
             string token = site.Id.TrimStart('.');
             // Direction pipes introduce a synthetic move() at the axis location.
@@ -63,7 +63,7 @@ public static partial class Editing
             hints.Add(start, new TypeHint(start, token.Length, site.Id, type));
         }
 
-        outputs = new TypeProbe(types, probing: true, observe: Record).Analyze(program);
+        outputs = new TypeProbe(types, probing: true, observe: Record).Analyze(program, module);
         return hints.Values.OfType<TypeHint>().ToArray();
     }
 }

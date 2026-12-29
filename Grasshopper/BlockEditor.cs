@@ -59,7 +59,7 @@ internal sealed partial class BlockEditor : Form
         };
         code.TextChanged += (_, _) =>
         {
-            argumentSelection = null;
+            TrackSnippet();
             if (replacing || Source == analyzedSource) return;
             choices.Hide();
             ValidateCode();
@@ -100,7 +100,9 @@ internal sealed partial class BlockEditor : Form
     private bool HandleCommand(Keys keyData)
     {
         if (code.Composing) return false;
-        if (keyData == Keys.F1)
+        if (NavigateSnippet(keyData)) return true;
+        if (keyData == (Keys.Control | Keys.S)) ShowSaveNotice();
+        else if (keyData == Keys.F1)
         {
             string query = choices.Visible ? ChoiceQuery() : ReferenceToken();
             HideChoices();
@@ -118,21 +120,16 @@ internal sealed partial class BlockEditor : Form
             if (keyData is Keys.Up or Keys.PageUp) step = -step;
             choices.SelectedIndex = Math.Clamp(choices.SelectedIndex + step, 0, choices.Items.Count - 1);
         }
-        else if (choices.Visible && keyData == Keys.Enter && !explicitChoice)
+        else if (choices.Visible && keyData == Keys.Enter && choices.SelectedIndex < 0)
         {
             HideChoices();
-            return false; // a complete word followed by a normal newline
+            return HandleIndent(keyData);
         }
         else if (choices.Visible && (keyData == Keys.Enter || keyData == (Keys.Control | Keys.Tab))) InsertExample();
         else if (choices.Visible && keyData == Keys.Tab) AcceptChoice();
         else if (choices.Visible && keyData == Keys.Escape) HideChoices();
-        else if (keyData == Keys.Tab && argumentSelection == (code.SelectionStart, code.SelectionLength))
-        {
-            code.Select(code.SelectionStart + code.SelectionLength + 1, 0);
-            argumentSelection = null;
-        }
         else if (keyData == Keys.Escape) RequestCancel();
-        else return false;
+        else return HandleIndent(keyData);
         return true;
     }
 
@@ -221,12 +218,13 @@ internal sealed partial class BlockEditor : Form
         code.Focus();
         if (diagnosticOffset < 0) return;
         code.Select(diagnosticOffset, code.MarkerLength);
+        if (toolbar == 0) Follow(diagnosticOffset);
         code.ScrollToCaret();
     }
 
     private void ShowHint()
     {
-        var signature = Editing.Signature(Prefix, types);
+        var signature = Editing.Signature(Prefix, types, ModuleHints);
         activeSignature = signature;
         bool invalid = error.Length != 0;
         var tip = invalid ? CodeDiagnostic.Tip(error) : "";
@@ -262,6 +260,10 @@ internal sealed partial class BlockEditor : Form
             hint = kept.Any() ? $"Keeping unused sockets: {string.Join(", ", kept)}"
                 : "Ctrl+Space suggests   ·   F1 help";
             portChange = DescribeChanges(ports);
+            // The library is a snapshot. A stale or unsolved module must not
+            // prevent saving a draft that will resolve on the next solve.
+            try { script.CheckNames(BlockComponent.HostNames); }
+            catch (FormatException warning) { ReportError(warning.Message); return true; }
             compactError = error = "";
             diagnosticOffset = -1;
             code.Mark(-1);

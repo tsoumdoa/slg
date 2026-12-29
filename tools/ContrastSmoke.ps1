@@ -15,7 +15,15 @@ function Get-SlgLuminance([Drawing.Color]$color) {
 $canvas=[Grasshopper.GUI.Canvas.GH_Canvas]::new()
 try {
     $ink=$block.Attributes.GetType().GetNestedType('CanvasInk',32)
+    $defaults=[Drawing.StringFormat]::GenericTypographic
+    $originalAlignment=$defaults.Alignment
     $palette=$ink.GetMethod('For',40).Invoke($null,@($canvas))
+    foreach($pair in @('Left','Near'),@('Center','Center'),@('Right','Far')){
+        $alignment=$ink.GetField($pair[0],36).GetValue($palette).Alignment
+        if ($alignment.ToString() -cne $pair[1]) {throw "Canvas $($pair[0]) has shared alignment $alignment"}
+    }
+    if ($defaults.Alignment -ne $originalAlignment) { throw 'Canvas changed the GDI+ generic alignment' }
+    $defaults.Dispose()
     $foreground=@($ink.GetField('Syntax',36).GetValue($palette))
     foreach ($state in 'Normal','Locked','Error','Warning') {
         $foreground+=$ink.GetField($state,36).GetValue($palette).Accent

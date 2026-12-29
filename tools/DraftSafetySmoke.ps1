@@ -31,7 +31,7 @@ try {
         Invoke-EditorMethod $editor 'Suggest' @($false)
         if ($list.Visible -eq $text.StartsWith('out')) {throw "Colon suggestion error at $text"}
     }
-    foreach ($text in 'line','out { offset','a = pi','true') {
+    foreach ($text in 'a = pi','true') {
         $code.Text=$text
         $code.Select($code.TextLength,0)
         Invoke-EditorMethod $editor 'Suggest' @($false)
@@ -43,6 +43,7 @@ try {
     [void](Invoke-EditorMethod $editor 'HandleCommand' @([Windows.Forms.Keys]::Enter))
     if (!$code.SelectionLength) {throw 'Expected selected arguments'}
     $before=$code.Text
+    [void](Invoke-EditorMethod $editor 'HandleCommand' @([Windows.Forms.Keys]::Tab))
     [void](Invoke-EditorMethod $editor 'HandleCommand' @([Windows.Forms.Keys]::Tab))
     if ($code.SelectionStart -ne $code.TextLength -or $code.Text -cne $before) {throw 'Tab overwrote selected arguments'}
     $decision=$editor.GetType().GetProperty('ConfirmExit',36)

@@ -75,6 +75,7 @@ try
     var sockets = script.InputNames();
     if (command == "check")
     {
+        script.CheckNames();
         Console.WriteLine(JsonSerializer.Serialize(new
         {
             inputs = sockets, outputs = script.OutputNames, exports = script.ModuleExports.Order(StringComparer.Ordinal)

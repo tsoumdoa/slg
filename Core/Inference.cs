@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 
 namespace Slg;
 
@@ -7,16 +8,16 @@ public static partial class Editing
     /// <summary>Infer output item types without evaluating geometry or user code.
     /// Omit unknown and heterogeneous results. Lists and trees expose their leaf type.</summary>
     public static IReadOnlyDictionary<string, string> InferOutputs(string source,
-        IReadOnlyDictionary<string, string>? types = null)
+        IReadOnlyDictionary<string, string>? types = null, ModuleInfo? module = null)
     {
-        try { return new TypeProbe(types).Analyze(Parser.Parse(source)); }
+        try { return new TypeProbe(types).Analyze(Parser.Parse(source), module?.Program); }
         catch (FormatException) { return ImmutableDictionary<string, string>.Empty; }
     }
 
     // An abstract value is a leaf type or a closure over other abstract values.
     // No host objects or runtime delegates participate in this interpreter.
     private sealed class TypeProbe(IReadOnlyDictionary<string, string>? types, bool probing = false,
-        Action<Expr, int, string>? observe = null)
+        Action<Expr, int, string>? observe = null, Action<Lambda, string>? declaredReturn = null)
     {
         internal const string Cursor = "__slg_completion_receiver__";
         private readonly record struct Hint(string Type, Func<Hint[], Hint>? Apply = null, Lambda? Declaration = null, string Shape = "", int Nested = 0)
@@ -40,24 +41,35 @@ public static partial class Editing
         }
         public string Receiver { get; private set; } = "";
         public string ReceiverKind { get; private set; } = "";
+        public int ReceiverRank { get; private set; }
         private int remaining = 20000;
         private int nesting;
 
-        public Dictionary<string, string> Analyze(Expr program)
+        public Dictionary<string, string> Analyze(Expr program, Expr? module = null)
         {
             var results = new Dictionary<string, string>();
             var env = ImmutableDictionary<string, Hint>.Empty;
+            // Module lambdas close over earlier exports and private helpers,
+            // never the block's wire hints. Only public names reach its body.
+            if (module is Let)
+            {
+                for (var node = module; node is Let binding; node = binding.Body)
+                    env = env.SetItem(binding.Id, Visit(binding.Value, env));
+                env = env.RemoveRange(env.Keys.Where(key => key.StartsWith('_')));
+            }
             if (types != null)
                 foreach (var (name, type) in types) env = env.SetItem(name, new Hint(Leaf(type), Shape: type.StartsWith("Tree<") ? "Tree" :
                     type.StartsWith("List<") || type.EndsWith("[]") ? "List" : "",
                     Nested: Math.Max(0, type.Count(c => c is '<' or '[') - 1)));
             if (program is InputBlock inputs)
             {
+                var incoming = env;
                 foreach (var port in inputs.Ports)
                 {
-                    var hint = env.TryGetValue(port.From ?? port.Id, out var wired) ? wired : new Hint("");
-                    if (port.Type is string type && SlgTypes.Score(hint.Type, type) < 0)
-                        hint = new Hint(type, Shape: type is "Tree" or "List" ? type : hint.Shape, Nested: hint.Nested);
+                    var hint = incoming.TryGetValue(port.From ?? port.Id, out var wired) ? wired : new Hint("");
+                    if (port.Type is "List" or "Tree") hint = hint with { Shape = port.Type };
+                    else if (port.Type is string type && SlgTypes.Score(hint.Type, type) < 0)
+                        hint = new Hint(type, Shape: hint.Shape, Nested: hint.Nested);
                     observe?.Invoke(port.Site, 0, hint.Display);
                     env = env.SetItem(port.Id, hint);
                 }
@@ -97,6 +109,17 @@ public static partial class Editing
 
         private Hint Visit(Expr node, ImmutableDictionary<string, Hint> env, bool target = false)
         {
+            // Callback inference can run on a small host thread even after
+            // evaluation has already rejected a recursive expression.
+            if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) return "";
+            while (node is Let binding)
+            {
+                if (remaining <= 0) return "";
+                var local = Visit(binding.Value, env);
+                observe?.Invoke(binding, 0, local.Display);
+                env = env.SetItem(binding.Id, local);
+                node = binding.Body;
+            }
             var result = Infer(node, env);
             if (!target && node is Name or Call) observe?.Invoke(node, 0, result.Display);
             return result;
@@ -158,8 +181,11 @@ public static partial class Editing
                             return Visit(lambda.Body, inner);
                         }
                         // An uncalled local function can contain the active caret.
-                        if (probing && lambda.Types.Any(t => t != null))
-                            Apply(Enumerable.Repeat(new Hint(""), lambda.Parameters.Length).ToArray());
+                        if (probing && (declaredReturn != null || lambda.Types.Any(t => t != null)))
+                        {
+                            var result = Apply(Enumerable.Repeat(new Hint(""), lambda.Parameters.Length).ToArray());
+                            if (result.Type != "") declaredReturn?.Invoke(lambda, result.Display);
+                        }
                         return new Hint("", Apply, lambda, "Function");
                     case Call call:
                         // Mirror runtime function resolution for geometry names
@@ -192,6 +218,7 @@ public static partial class Editing
             {
                 Receiver = a;
                 ReceiverKind = first.Kind;
+                ReceiverRank = first.Rank;
                 return "";
             }
             if (name == "overload")
@@ -222,7 +249,7 @@ public static partial class Editing
                 return new Hint(Leaf(type), Shape: first.Shape == "Tree" ? "Tree" :
                     rank > 0 ? "List" : "", Nested: Math.Max(0, rank - 1));
             }
-            if (name is "filter" or "sort_by" or "indices" or "partition" && args.Length == 2)
+            if (name is "filter" or "sort_by" or "group_by" or "indices" or "partition" && args.Length == 2)
                 args[1].Apply?.Invoke([first.Item]); // Visit a cursor inside a predicate/key.
             if (name is "first" or "last" or "at")
                 return first.Shape == "Tree" && name != "at" ? first.Item with { Shape = "Tree" } : first.Item;
@@ -234,7 +261,28 @@ public static partial class Editing
             if (name == "with_paths" && args.Length == 2)
                 return new Hint(b, Shape: "Tree", Nested: Math.Max(0, args[1].Rank - 2));
             if (name == "align_parent" && args.Length == 2) return AsTree(args[1]);
+            if (name is "concat" or "zip" && args.Length == 2)
+            {
+                var other = args[1];
+                var item = first.Item.Type == other.Item.Type && first.Item.Rank == other.Item.Rank ? first.Item : new Hint("");
+                if (name == "zip") item = item.Wrapped("List");
+                return item.Wrapped(first.Shape == "Tree" || other.Shape == "Tree" ? "Tree" : "List");
+            }
+            if (name == "group_by") return first.Item.Wrapped("List").Wrapped(first.Shape == "Tree" ? "Tree" : "List");
             if (name == "simplify") return AsTree(first);
+            if (name is "fold" or "scan" && args.Length == 3)
+            {
+                var next = args[2].Apply?.Invoke([args[1], first.Item]) ?? new Hint("");
+                var state = next.Type == args[1].Type && next.Rank == args[1].Rank ? next : new Hint("");
+                if (first.Shape == "Tree") return state.Wrapped("Tree");
+                return name == "scan" ? state.Wrapped("List") : state;
+            }
+            if (name is "pairwise" or "flat_map" && args.Length == 2)
+            {
+                var resultHint = args[1].Apply?.Invoke(name == "pairwise" ? [first.Item, first.Item] : [first.Item]) ?? new Hint("");
+                if (name == "flat_map") resultHint = resultHint.Item;
+                return resultHint.Wrapped(first.Shape == "Tree" ? "Tree" : "List");
+            }
             if (name is "map_index" or "filter_index" && args.Length == 2)
             {
                 var mapped = args[1].Apply?.Invoke([first.Item, "Number"]) ?? new Hint("");
@@ -312,6 +360,7 @@ public static partial class Editing
             string shape = name switch
             {
                 "tree" or "graft" or "branches" => "Tree",
+                "range" when first.Shape == "Tree" => "Tree",
                 "flatten" or "paths" or "range" or "series" => "List",
                 "sum" or "average" or "len" or "any" or "all" or "join"
                     or "polyline" or "mesh" or "bounds_all" => first.Shape == "Tree" ? "Tree" : "",
@@ -327,6 +376,8 @@ public static partial class Editing
             {
                 "chunk" or "partition" or "dispatch" => Math.Max(1, first.Rank),
                 "paths" => 1,
+                "range" => first.Rank,
+                "len" or "sum" or "average" or "any" or "all" or "join" => 0,
                 "subdivide_uv" => first.Rank + 1,
                 "split_curve" or "offset" or "intersections" or "divide" or "divide_length"
                     or "union" or "intersection" or "difference" or "decompose_plane" or "split" or "explode" => args.Max(h => h.Rank),

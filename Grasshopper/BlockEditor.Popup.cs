@@ -4,24 +4,55 @@ namespace Slg;
 
 internal sealed partial class BlockEditor
 {
-    private Label? choiceLegend;
+    private Legend? choiceLegend;
 
     private sealed class Legend : Label
     {
-        protected override void OnPaint(PaintEventArgs e) =>
-            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, ForeColor,
-                TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter |
-                TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+        private const TextFormatFlags Flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+        private string preview = "", keys = "";
+        private Font? keysFont;
+
+        internal void SetContent(string example, string shortcuts, Font ui)
+        {
+            preview = example;
+            keys = shortcuts;
+            keysFont = ui;
+            Text = preview + Environment.NewLine + keys;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (keysFont == null) return;
+            int pad = Math.Max(2, Font.Height / 4);
+            var area = Rectangle.Inflate(ClientRectangle, -pad, -pad / 2);
+            if (area.Width <= 0 || area.Height <= 0) return;
+            bool twoRows = area.Height >= Font.Height + keysFont.Height;
+            bool wrap = twoRows && TextRenderer.MeasureText(e.Graphics, preview, Font, Size.Empty,
+                Flags | TextFormatFlags.SingleLine).Width > area.Width;
+            if (twoRows && !wrap)
+            {
+                var bottom = new Rectangle(area.Left, area.Bottom - keysFont.Height, area.Width, keysFont.Height);
+                TextRenderer.DrawText(e.Graphics, keys, keysFont, bottom, PanelSyntax.Colors[0],
+                    Flags | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+                area.Height -= bottom.Height;
+            }
+            TextRenderer.DrawText(e.Graphics, preview, Font, area, ForeColor,
+                Flags | TextFormatFlags.EndEllipsis | (wrap ? TextFormatFlags.WordBreak :
+                    TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter));
+        }
     }
 
     private void UpdateChoiceLegend()
     {
         if (choiceLegend is not { IsDisposed: false } legend || !choices.Visible) return;
-        string enter = !explicitChoice ? "Enter newline" :
-            choiceMember || exampleInsertion == null ? "Enter accept" : "Enter example";
-        string keys = $"↑↓  ·  Tab name  ·  {enter}  ·  F1  ·  Esc";
-        legend.Text = exampleInsertion is string snippet && !choiceMember && explicitChoice
-            ? keys + "    " + snippet.ReplaceLineEndings(" ") : keys;
+        bool selected = choices.SelectedIndex >= 0;
+        string preview = selected ? (exampleInsertion ?? ChoiceName()).ReplaceLineEndings(" ") : "newline";
+        string keys = selected
+            ? $"↑↓ select  ·  Tab {(choiceCallback ? "function" : "name")}  ·  F1 help  ·  Esc"
+            : "↑↓ select  ·  Esc close";
+        legend.SetContent("Enter  " + preview, keys, Font);
+        hover.SetToolTip(legend, legend.Text);
         if (legend.Height > 0)
         {
             legend.Show();
@@ -44,6 +75,7 @@ internal sealed partial class BlockEditor
         choices.VisibleChanged += (_, _) =>
         {
             if (!choices.Visible && !legend.IsDisposed) legend.Hide();
+            else if (choices.SelectedIndex < 0) UpdateChoiceLegend();
         };
         void Moved(object? sender, EventArgs e)
         {
@@ -87,8 +119,16 @@ internal sealed partial class BlockEditor
         int below = area.Bottom - Math.Max(pos.Y + lineHeight + gap, area.Top);
         int frame = choices.Height - choices.ClientSize.Height;
         int available = Math.Max(above, below) - frame;
-        int footer = choiceLegend != null && available >= choices.ItemHeight + Font.Height + Px(6)
-            ? Font.Height + Px(6) : 0;
+        // Reserve the same space for every selection, including no selection.
+        // On a short canvas the example takes priority over secondary keys.
+        int footer = 0;
+        if (choiceLegend != null)
+        {
+            int row = choices.Font.Height + Px(6);
+            int full = row + Math.Max(Font.Height, choices.Font.Height) + Px(2);
+            if (available >= choices.ItemHeight + full) footer = full;
+            else if (available >= choices.ItemHeight + row) footer = row;
+        }
         int count = Math.Min(Math.Min(matches.Length, 6), (available - footer) / choices.ItemHeight);
         if (count < 1 || area.Width <= 0) return false;
         int height = count * choices.ItemHeight + frame;
@@ -100,7 +140,7 @@ internal sealed partial class BlockEditor
         choices.SetBounds(x, y, width, height);
         if (choiceLegend is { } legend)
         {
-            legend.Font = Font;
+            legend.Font = choices.Font;
             legend.SetBounds(x, y + height, width, footer);
         }
         choices.BringToFront();

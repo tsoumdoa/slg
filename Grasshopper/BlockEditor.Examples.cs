@@ -15,12 +15,17 @@ internal sealed partial class BlockEditor
 
     private void ShowChoiceExample()
     {
-        if (choices.SelectedItem is not string item) return;
+        if (choices.SelectedItem is not string item)
+        {
+            exampleInsertion = null;
+            UpdateChoiceLegend();
+            return;
+        }
         string name = ChoiceName();
-        bool call = item.StartsWith(name + "(", StringComparison.Ordinal);
+        bool call = !choiceCallback && item.StartsWith(name + "(", StringComparison.Ordinal);
         var example = item.StartsWith("in {") ? item + "\nprofile\n  |> extrude(:Z * (height * 1mm))"
             : choiceMember ? LanguageReference.ExampleFor("." + name, choiceReceiver)
-            : call ? CallExample(name, item) : null;
+            : call && choiceScope?.IsCustom(name) != true ? CallExample(name, item) : null;
 
         exampleInsertion = null;
         if (example != null)
@@ -35,11 +40,22 @@ internal sealed partial class BlockEditor
             else if (example.StartsWith(name + "(", StringComparison.Ordinal) || Source.Trim() == Word(Prefix))
                 exampleInsertion = example;
         }
-        string keys = exampleInsertion == null || choiceMember ? "" : "   ·   Enter example";
+        if (call && exampleInsertion == null)
+        {
+            exampleInsertion = SignatureSnippet(name, item);
+            if (exampleInsertion != null) example = (choicePipe ? "|> " : "") + exampleInsertion;
+        }
+        if (call && HasArguments())
+        {
+            exampleInsertion = null;
+            example = null;
+        }
+        string keys =
+            exampleInsertion == null || choiceMember ? "" : "   ·   Enter example";
         header.Text = "↑ ↓ select   ·   Tab name" + keys + "   ·   F1 help   ·   Esc closes";
         status.ForeColor = ForeColor;
         status.Cursor = Cursors.Default;
-        status.Text = example == null ? Editing.Signature(Prefix, types) ?? item
+        status.Text = example == null ? Editing.Signature(Prefix, types, ModuleHints) ?? item
             : "Example    " + Regex.Replace(example, @"\s*\n\s*", "  ");
         UpdateChoiceLegend();
     }
@@ -118,7 +134,19 @@ internal sealed partial class BlockEditor
             "map" when type == "Number" => "n -> n * 2",
             "sort_by" when type == "Number" => "n -> -n",
             "filter" or "partition" or "indices" => "item -> true",
+            "sort_by" when type is not ("Text" or "Number") => "item -> 0",
             "map" or "sort_by" => "item -> item",
+            "fold" or "scan" when type == "Vector" => "origin, (p, v) -> p + v",
+            "fold" or "scan" when type == "Number" => "0, (total, n) -> total + n",
+            "fold" or "scan" => "0, (count, item) -> count + 1",
+            "pairwise" when type == "Point" => "line",
+            "pairwise" when type == "Number" => "(a, b) -> b - a",
+            "pairwise" => "(a, b) -> [a, b]",
+            "zip" => "[1, 2]",
+            "concat" => "[]",
+            "group_by" when type == "Number" => "n -> n % 2",
+            "group_by" => "item -> item",
+            "flat_map" => "item -> [item, item]",
             "map_index" => "(v, i) -> i",
             "filter_index" => "(v, i) -> i % 2 == 0",
             "map_branches" => "(items, path) -> len(items)",
@@ -133,6 +161,17 @@ internal sealed partial class BlockEditor
             _ => null
         };
         return args == null ? null : $"{name}({args})";
+    }
+
+    private bool HasArguments()
+    {
+        var suffix = Source.AsSpan(code.SelectionStart);
+        int i = 0;
+        while (i < suffix.Length && (char.IsAsciiLetterOrDigit(suffix[i]) || suffix[i] == '_')) i++;
+        while (i < suffix.Length && suffix[i] is ' ' or '\t') i++;
+        if (i >= suffix.Length || suffix[i++] != '(') return false;
+        while (i < suffix.Length && suffix[i] is ' ' or '\t') i++;
+        return i == suffix.Length || suffix[i] != ')';
     }
 
     private void InsertExample()
@@ -153,11 +192,11 @@ internal sealed partial class BlockEditor
             end = close + 1;
         }
         choices.Hide();
-        int open = snippet.IndexOf('(');
-        bool selectArgs = open >= 0 && snippet.EndsWith(')') && snippet.StartsWith(ChoiceName() + "(", StringComparison.Ordinal);
-        int length = selectArgs ? snippet.Length - open - 2 : 0;
-        Replace(start, end - start, snippet, start + (length > 0 ? open + 1 : snippet.Length), length);
-        argumentSelection = length > 0 ? (code.SelectionStart, length) : null;
+        var slots = ArgumentSlots(snippet, start);
+        var first = slots.Count > 0 ? slots[0] : (Start: start + snippet.Length, Length: 0);
+        snippetSession = null;
+        Replace(start, end - start, snippet, first.Start, first.Length);
+        if (slots.Count > 0) snippetSession = new Snippet(Source, slots, start + snippet.Length);
         ValidateCode();
         code.Focus();
     }

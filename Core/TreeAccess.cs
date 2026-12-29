@@ -26,6 +26,60 @@ public static class TreeAccess
                 : Apply(Items(args[0]));
         }
 
+        // Accumulators belong to one branch. An explicit seed makes an empty
+        // branch well-defined and lets scan describe a complete path from its origin.
+        object Accumulate(object[] args, bool scan)
+        {
+            object Apply(object[] items)
+            {
+                object state = args[1];
+                if (scan) ExpansionBudget.Reserve(items.Length + 1L);
+                object[]? states = scan ? new object[items.Length + 1] : null;
+                if (states != null) states[0] = state;
+                for (int i = 0; i < items.Length; i++)
+                {
+                    state = invoke(args[2], [state, items[i]]);
+                    if (states != null) states[i + 1] = state;
+                }
+                return states ?? state;
+            }
+            if (args[0] is not Tree tree) return Apply(Items(args[0]));
+            return tree.MapBranches((_, items) => scan ? (object[])Apply(items) : [Apply(items)]);
+        }
+
+        object PerBranch(object value, Func<object[], object[]> apply) => value is Tree tree
+            ? tree.MapBranches((_, items) => apply(items)) : apply(Items(value));
+
+        Add("fold", 3, args => Accumulate(args, false));
+        Add("scan", 3, args => Accumulate(args, true));
+        Add("pairwise", 2, args => PerBranch(args[0], items =>
+        {
+            int count = Math.Max(0, items.Length - 1);
+            ExpansionBudget.Reserve(count);
+            var pairs = new object[count];
+            for (int i = 0; i < count; i++) pairs[i] = invoke(args[1], [items[i], items[i + 1]]);
+            return pairs;
+        }));
+        Add("flat_map", 2, args => PerBranch(args[0], items =>
+        {
+            var result = new List<object>();
+            for (int i = 0; i < items.Length; i++)
+            {
+                if (invoke(args[1], [items[i]]) is not object[] group)
+                    throw new ArgumentException($"flat_map expects a List from the callback at item {i}. Use map for a single value.");
+                ExpansionBudget.Reserve(group.Length);
+                result.AddRange(group);
+            }
+            return result.ToArray();
+        }));
+        Add("group_by", 2, args => PerBranch(args[0], items =>
+        {
+            ExpansionBudget.Reserve(items.Length);
+            return items.GroupBy(item => invoke(args[1], [item]), ItemEquality.Instance)
+                .Select(group => { ExpansionBudget.Reserve(1); return (object)group.ToArray(); }).ToArray();
+        }));
+        Add("concat", 2, args => Combine(args, false));
+        Add("zip", 2, args => Combine(args, true));
         Add("map_index", 2, args => Indexed(args, false));
         Add("filter_index", 2, args => Indexed(args, true));
         Add("map_branches", 2, args => (args[0] as Tree ?? Shapes.ToTree(args[0])).MapBranches(
@@ -53,6 +107,39 @@ public static class TreeAccess
         Add("repath", 2, args => new Tree(Branches(args[0]).Select(b =>
             KeyValuePair.Create(OutputPath(invoke(args[1], [Address(b.Key)])), b.Value))));
         Add("simplify", 1, args => Simplify(args[0] as Tree ?? Shapes.ToTree(args[0])));
+    }
+
+    // Binary list operations broadcast a plain list to every branch, but
+    // two trees must agree on all addresses, including empty branches.
+    private static object Combine(object[] args, bool zip)
+    {
+        object[] Join(object[] left, object[] right, string path = "")
+        {
+            if (!zip)
+            {
+                ExpansionBudget.Reserve((long)left.Length + right.Length);
+                return [.. left, .. right];
+            }
+            if (left.Length != right.Length)
+                throw new ArgumentException($"zip requires equal lengths{path}, received {left.Length} and {right.Length}. Use shortest or longest to match uneven lists.");
+            ExpansionBudget.Reserve(3L * left.Length);
+            var result = new object[left.Length];
+            for (int i = 0; i < result.Length; i++) result[i] = new object[] { left[i], right[i] };
+            return result;
+        }
+
+        var a = args[0] as Tree;
+        var b = args[1] as Tree;
+        if (a == null && b == null) return Join(Items(args[0]), Items(args[1]));
+        if (a != null && b != null)
+        {
+            foreach (var path in a.Branches.Keys)
+                if (!b.Branches.ContainsKey(path)) throw new ArgumentException($"Missing right branch {{{path}}}.");
+            foreach (var path in b.Branches.Keys)
+                if (!a.Branches.ContainsKey(path)) throw new ArgumentException($"Missing left branch {{{path}}}.");
+        }
+        return (a ?? b!).MapBranches((path, _) =>
+            Join(a?.Branches[path] ?? Items(args[0]), b?.Branches[path] ?? Items(args[1]), $" at {{{path}}}"));
     }
 
     private static object[] Items(object value) => value as object[] ?? [value];

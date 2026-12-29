@@ -1,0 +1,23 @@
+// Floor to floor heights
+heights = [3m, 4m, 3m, 3m]
+// --- heights
+// Include ground level
+levels = heights
+  |> scan(0, (z0, rise) -> z0 + rise)
+// --- levels
+// Step back at each landing
+landings = levels
+  |> map_index((elevation, i) -> {
+    setback = i * 500mm
+    point(setback, 0, elevation)
+  })
+// --- landings
+// One flight between neighboring landings
+flights = landings
+  |> pairwise(line)
+out {
+  flights: flights,
+  lengths: flights.length,
+  total: flights.length |> fold(0, (s, n) -> s + n),
+  top: last(landings)
+}

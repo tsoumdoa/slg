@@ -47,8 +47,8 @@ public static partial class Editing
         new("move(geometry, dx, dy, dz) → same type", Geometry),
         new("move(plane: Plane, distance) → Plane", "Plane"),
         new("rotate(plane, angle, [axis: Vector]) → Plane", "Plane"),
-        new("rec(corner: Point|Plane, width, height) → Rectangle", "Point Plane"),
         new("rec(width, height) → Rectangle", "Number"),
+        new("rec(corner: Point|Plane, width, height) → Rectangle", "Point Plane"),
         new("circle(center: Point|Plane, radius) → Circle", "Point Plane"), new("circle(radius) → Circle", "Number"),
         new("arc(base: Point|Plane, radius, sweep) → Arc", "Point Plane"), new("arc(radius, sweep) → Arc", "Number"),
         new("arc(start: Point, via: Point, end: Point) → Arc", "Point"),
@@ -108,6 +108,9 @@ public static partial class Editing
         new("match_parent(target: Tree, lookup: Tree, function, [mode: Text]) → Tree"),
         new("align_parent(target: Tree, lookup: Tree) → Tree"),
         new("parent_branch(lookup: Tree, path: Number[]) → List"),
+        new("group_by(items, key) → List or Tree"), new("zip(items, other) → List or Tree"), new("concat(items, other) → List or Tree"),
+        new("fold(items, seed, function) → State or Tree"), new("scan(items, seed, function) → List or Tree"),
+        new("pairwise(items, function) → List or Tree"), new("flat_map(items, function) → List or Tree"),
         new("map_index(items, function) → List or Tree"), new("filter_index(items, predicate) → List or Tree"),
         new("map_branches(tree, function) → Tree"), new("filter_branches(tree, predicate) → Tree"),
         new("item_at(tree, path: Number[], index: Number) → Item"),
@@ -122,7 +125,7 @@ public static partial class Editing
         new("drop(items, count) → List"), new("distinct(items) → List"), new("indices(items, predicate) → Number[]"),
         new("partition(items, predicate) → List"), new("mask(items, flags) → List"), new("dispatch(items, flags) → List"),
         new("all(flags) → Boolean", "Boolean"), new("any(flags) → Boolean", "Boolean"),
-        new("text(value) → Text"), new("number(text) → Number", "Text"), new("upper(text) → Text", "Text"),
+        new("text(value) → Text", "Text Number Boolean"), new("number(text) → Number", "Text"), new("upper(text) → Text", "Text"),
         new("lower(text) → Text", "Text"), new("contains(text, part) → Boolean", "Text"),
         new("split(text, separator) → Text[]", "Text"), new("join(items, separator) → Text"),
         .. "abs sin cos tan asin acos atan sqrt floor ceil radians degrees".Split(' ').Select(n => new Overload(n + "(n) → Number", "Number"))
@@ -181,10 +184,10 @@ public static partial class Editing
         return code.ToString();
     }
 
-    public static string? Signature(string prefix, IReadOnlyDictionary<string, string>? types = null)
+    public static string? Signature(string prefix, IReadOnlyDictionary<string, string>? types = null, ModuleInfo? module = null)
     {
         if (CodePrefix(prefix) is not string code) return null;
-        Overload[]? locals = null;
+        CompletionScope? scope = null;
         int depth = 0, commas = 0, firstComma = -1, secondComma = -1;
         for (int i = code.Length - 1; i >= 0; i--)
         {
@@ -194,17 +197,17 @@ public static partial class Editing
             if (depth > 0) { depth--; continue; }
             var token = Regex.Match(code[..i], @"\w+\s*$");
             string name = token.Value.Trim();
-            locals ??= LocalSignatures(code[..(i + 1)]).ToArray();
-            var signatures = locals.Where(s => s.Name == name).ToArray();
+            scope ??= ScopeAt(code[..(i + 1)], module);
+            var signatures = CustomSignatures(scope).Where(s => s.Name == name).ToArray();
             bool custom = signatures.Length > 0;
-            if (signatures.Length == 0) signatures = Signatures.Where(s => s.Name == name).ToArray();
+            if (!scope.IsCustom(name)) signatures = Signatures.Where(s => s.Name == name).ToArray();
             if (code[i] != '(' || signatures.Length == 0) { commas = 0; firstComma = secondComma = -1; continue; }
             string before = code[..token.Index].TrimEnd();
             bool pipe = before.EndsWith("|>", StringComparison.Ordinal);
             string firstArg = code[(i + 1)..(firstComma >= 0 ? firstComma : code.Length)].Trim();
             string kind = "";
-            string receiver = pipe ? Receiver(before, types, out kind) :
-                firstArg.Length > 0 ? Receiver(before + "(" + firstArg + ") |> ", types, out kind) : "";
+            string receiver = pipe ? Receiver(before, types, out kind, module) :
+                firstArg.Length > 0 ? Receiver(before + "(" + firstArg + ") |> ", types, out kind, module) : "";
             if (custom) receiver = kind;
             int provided = commas + (pipe ? 1 : 0) + (code.Length > i + 1 ? 1 : 0);
             var matching = signatures.Where(s => s.Accepts(receiver) && s.Arity >= provided).ToArray();
@@ -213,7 +216,7 @@ public static partial class Editing
                 // After a pipe, the first explicit argument selects axis vs XYZ
                 // offsets. The one-number local-normal overload is plane-only.
                 string next = pipe ? firstArg : firstComma > 0 ? code[(firstComma + 1)..(secondComma >= 0 ? secondComma : code.Length)].Trim() : "";
-                string type = next.Length == 0 ? "" : Receiver(code[..(i + 1)] + "(" + next + ") |> ", types);
+                string type = next.Length == 0 ? "" : Receiver(code[..(i + 1)] + "(" + next + ") |> ", types, out _, module);
                 if (type is "Vector" or "Number")
                     matching = matching.Where(s => s.Signature.Contains(": Vector") == (type == "Vector")).ToArray();
             }
@@ -234,30 +237,17 @@ public static partial class Editing
             if (c is ')' or ']' or '}' && (!closing.TryPop(out char close) || close != c)) return null;
         }
         string candidate = left + TypeProbe.Cursor + new string(closing.ToArray());
-        Expr root;
-        try { root = Parser.Parse(candidate); }
-        catch (FormatException)
-        {
-            try { root = Parser.Parse(candidate + "\n0"); }
-            catch (FormatException) { return null; }
-        }
-        return root;
+        try { return Parser.ParseProbe(candidate, left.Length + TypeProbe.Cursor.Length); }
+        catch (FormatException) { return null; }
     }
 
-    private static IEnumerable<Overload> LocalSignatures(string code)
+    private static IEnumerable<Overload> CustomSignatures(CompletionScope scope)
     {
-        if (!code.Contains("->")) yield break;
-        var parsed = ProbeExpression(code);
-        for (var root = parsed is InputBlock block ? block.Body : parsed; root is Let let; root = let.Body)
+        foreach (var (id, choices) in scope.Symbols)
         {
-            IEnumerable<Lambda> choices = let.Value switch
-            {
-                Lambda single => [single],
-                Call { Target: Name { Id: "overload" } } group => group.Args.OfType<Lambda>(),
-                _ => []
-            };
             foreach (var choice in choices)
-                yield return new Overload(let.Id + choice.Signature, choice.Types.FirstOrDefault() switch
+                yield return new Overload(id + choice.Signature + (scope.Returns?.TryGetValue(choice, out var typeName) == true
+                    ? " → " + typeName : ""), choice.Types.FirstOrDefault() switch
                 {
                     "Curve" => Profile,
                     "Geometry" => Geometry,
@@ -269,13 +259,18 @@ public static partial class Editing
     private static string Receiver(string left, IReadOnlyDictionary<string, string>? types) =>
         Receiver(left, types, out _);
 
-    private static string Receiver(string left, IReadOnlyDictionary<string, string>? types, out string kind)
+    private static string Receiver(string left, IReadOnlyDictionary<string, string>? types, out string kind, ModuleInfo? module = null) =>
+        Receiver(left, types, out kind, module, out _);
+
+    private static string Receiver(string left, IReadOnlyDictionary<string, string>? types, out string kind, ModuleInfo? module, out int rank)
     {
+        rank = 0;
         kind = "";
         if (ProbeExpression(left) is not Expr root) return "";
         var probe = new TypeProbe(types, probing: true);
-        probe.Analyze(root);
+        probe.Analyze(root, module?.Program);
         kind = probe.ReceiverKind;
+        rank = probe.ReceiverRank;
         return probe.Receiver;
     }
 
@@ -288,12 +283,17 @@ public static partial class Editing
     }
 
     public static string[] Complete(string prefix, IEnumerable<string>? extra = null,
-        IReadOnlyDictionary<string, string>? types = null) =>
-        CompleteWithReceiver(prefix, extra, types, out _);
+        IReadOnlyDictionary<string, string>? types = null, ModuleInfo? module = null) =>
+        CompleteWithReceiver(prefix, extra, types, out _, module, out _);
 
     public static string[] CompleteWithReceiver(string prefix, IEnumerable<string>? extra,
-        IReadOnlyDictionary<string, string>? types, out string receiver)
+        IReadOnlyDictionary<string, string>? types, out string receiver) =>
+        CompleteWithReceiver(prefix, extra, types, out receiver, null, out _);
+
+    public static string[] CompleteWithReceiver(string prefix, IEnumerable<string>? extra,
+        IReadOnlyDictionary<string, string>? types, out string receiver, ModuleInfo? module, out CompletionScope context)
     {
+        context = EmptyScope;
         receiver = "";
         if (CodePrefix(prefix) is not string code) return [];
         string word = Regex.Match(code, @"\w*\z").Value;
@@ -305,7 +305,7 @@ public static partial class Editing
             candidates = ["x → Vector", "y → Vector", "z → Vector"];
         else if (left.EndsWith('.'))
         {
-            string type = receiver = Receiver(left, types);
+            string type = receiver = Receiver(left, types, out _, module);
             if (type != "" && !Members.ContainsKey(type)) return [];
             candidates = (Members.TryGetValue(type, out var names) ? names : string.Join(" ", Members.Values))
                 .Split(' ').Distinct().Select(m => m + " → " + MemberType(m, type));
@@ -317,16 +317,28 @@ public static partial class Editing
             candidates = ["X → Vector", "Y → Vector", "Z → Vector"];
         else
         {
-            var locals = Regex.Matches(left, @"\b[A-Za-z_]\w*(?=\s*(?:=(?!=)|->))").Select(m => m.Value);
+            // Keep a final newline so the probe starts a new expression after
+            // a binding instead of joining the caret to the previous token.
+            var scope = context = ScopeAt(code[..(code.Length - word.Length)], module);
+            var locals = scope.Symbols.Keys;
             bool pipe = left.EndsWith("|>", StringComparison.Ordinal);
             string kind = "";
-            string type = receiver = pipe ? Receiver(left, types, out kind) : "";
-            var custom = LocalSignatures(left).ToArray();
-            if (left.Contains("in") && ProbeExpression(left) is InputBlock declared)
-                locals = locals.Concat(declared.Ports.Select(p => p.Id)).Distinct();
+            int rank = 0;
+            string type = receiver = pipe ? Receiver(left, types, out kind, module, out rank) : "";
+            bool Compatible(Overload candidate)
+            {
+                if (!pipe) return true;
+                if (candidate.Name is "bounds" or "bounds_all" && type == "Plane") return false;
+                if (candidate.Name == "at" && kind == "Tree") return false;
+                if (rank > 1 && candidate.Name is "sum" or "average" or "min" or "max" or "sort_by" or "join") return false;
+                return candidate.Accepts(type);
+            }
+            // Callbacks on a nested list receive a row, not the leaf.
+            if (rank > 1) receiver = "List";
+            var custom = CustomSignatures(scope).ToArray();
             var names = custom.Select(s => s.Name).ToHashSet();
             var functions = custom.Where(s => !pipe || s.Accepts(kind))
-                .Concat(Signatures.Where(s => !names.Contains(s.Name) && (!pipe || s.Accepts(type))))
+                .Concat(Signatures.Where(s => !scope.IsCustom(s.Name) && Compatible(s)))
                 .Select(s => s.Describe(pipe, type));
             var values = locals.Concat(extra ?? []).Concat(types?.Keys ?? []).Except(names)
                 .Select(id => types != null && types.TryGetValue(id, out string? hint) && hint.Length > 0 ? id + " → " + hint : id);

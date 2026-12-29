@@ -20,11 +20,12 @@ profile
   |> extrude(:Z * (rise * 1mm))
 ```
 
-Run once. SLG removes `from height` and keeps the socket identity, wires, stored values and Tree access setting. This also works for a previously automatic input. The old name must exist and the new one must be free. Changing a name without `from` leaves connected or populated old sockets unused. Disconnect and clear them before running again to remove them.
+Run once. SLG removes `from height` and keeps the socket identity, wires, stored values and Tree access setting. This also works for a previously automatic input. The old name must exist. An occupied target must move in the same edit. For example, `in { width from height, height from width }` swaps two wires in one Run. Changing a name without `from` leaves connected or populated old sockets unused. Disconnect and clear them before running again to remove them.
 
 - `Curve` accepts lines, arcs, circles, ellipses, rectangles and Rhino curves. `Geometry` or `Geo` also accepts points, planes, surfaces, Breps, meshes, boxes, spheres and cylinders. Vectors are separate. Guards preserve the incoming value.
 - Use `items |> filter(g -> is_type(g, "Curve"))` to keep compatible profiles from mixed data. Use `type_of(g) == "Line"` for just SLG lines. An upstream Rhino curve may already be a generic Curve.
-- A typed input checks every leaf on first use. A bad value reports its branch and item index. Unread inputs can stay disconnected. `List` and `Tree` check the outer container. Enable **Tree access** for a tree that could collapse to one item.
+- A typed input checks every leaf on first use. A bad value reports its branch and item index. Unread inputs can stay disconnected. `List` and `Tree` check the outer container. A declared `List` keeps a single item on `{0}` in a list. A declared `Tree` or **Tree access** preserves even a single `{0}` branch. Other addresses such as `{0;0}` remain trees. Use `branch(v, [0, 0])` to select one or `flatten(v)` to deliberately drop addresses. Use an unguarded or Tree input for those operations.
+- Declare `in { code: Text }` for identifiers such as `"007"`. Ordinary Panel strings that parse as finite numbers otherwise become numbers. Direct SLG wires preserve explicit text, so use `number(code)` for an intentional conversion. Null items report the socket, path and index on first use.
 - The block never draws in Rhino. Choose **Show output in Rhino** to add a separate Geometry parameter, or connect **Custom Preview** yourself. **Wireframe in panel** only affects the canvas.
 
 ## Rename an output

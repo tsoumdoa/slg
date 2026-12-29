@@ -20,19 +20,28 @@ public sealed partial class BlockComponent
         public Dictionary<string, string> Inputs(BlockComponent block)
         {
             var types = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var input in block.DataInputs)
+            var script = block.compiled;
+            if (script == null && HasDeclaration(block.source))
             {
+                try { script = Script.Compile(block.source, block.module); }
+                catch (FormatException) { /* The draft editor reports invalid source. */ }
+            }
+            for (int i = 0; i < block.Params.Input.Count - 1; i++)
+            {
+                var input = block.Params.Input[i];
                 if (input.HasProxySources) continue;
+                var type = SocketType(script, i, input.NickName);
+                bool preserveText = type == "Text";
                 string? hint;
-                if (input.VolatileDataCount > 0) hint = Inspect(input.VolatileData);
+                if (input.VolatileDataCount > 0) hint = Inspect(input.VolatileData, preserveText);
                 else if (input.SourceCount == 0 && input is Param_GenericObject stored)
-                    hint = Inspect(stored.PersistentData);
+                    hint = Inspect(stored.PersistentData, preserveText);
                 else
                 {
                     hint = null;
                     foreach (var port in input.Sources)
                     {
-                        string? next = Output(port);
+                        string? next = Output(port, preserveText);
                         if (next == null || hint != null && next != hint)
                         {
                             hint = null;
@@ -42,20 +51,37 @@ public sealed partial class BlockComponent
                     }
                 }
                 if (hint == null) continue;
-                if (block.treeInputs.Contains(input.NickName) && !hint.StartsWith("Tree<", StringComparison.Ordinal))
+                if ((type == "Tree" || block.treeInputs.Contains(input.NickName)) && !hint.StartsWith("Tree<", StringComparison.Ordinal))
                 {
                     if (hint.EndsWith("[]", StringComparison.Ordinal)) hint = hint[..^2];
                     if (hint.StartsWith("List<", StringComparison.Ordinal)) hint = hint[5..^1];
                     hint = $"Tree<{hint}>";
                 }
+                else if (type == "List" && !hint.EndsWith("[]", StringComparison.Ordinal) && !hint.Contains('<'))
+                    hint += "[]";
                 types[input.NickName] = hint;
             }
             return types;
         }
 
-        private string? Output(IGH_Param port)
+        // An unsolved upstream block has no compiled script yet. Skip an extra
+        // parse for ordinary expressions, including names like point and origin.
+        private static bool HasDeclaration(ReadOnlySpan<char> source)
         {
-            if (port.VolatileDataCount > 0) return Inspect(port.VolatileData);
+            source = source.TrimStart();
+            while (source.StartsWith("//"))
+            {
+                int end = source.IndexOfAny('\r', '\n');
+                if (end < 0) return false;
+                source = source[end..].TrimStart();
+            }
+            return source.StartsWith("in") && source.Length > 2 &&
+                (source[2] is '{' or '/' || char.IsWhiteSpace(source[2]));
+        }
+
+        private string? Output(IGH_Param port, bool preserveText)
+        {
+            if (port.VolatileDataCount > 0) return Inspect(port.VolatileData, preserveText);
             if (port.Attributes?.Parent?.DocObject is not BlockComponent upstream)
                 return ItemType(port.Type);
 
@@ -64,7 +90,8 @@ public sealed partial class BlockComponent
                 if (remaining-- <= 0 || visiting.Count >= 32 || !visiting.Add(upstream)) return null;
                 try
                 {
-                    outputs = Editing.InferOutputs(upstream.source, Inputs(upstream));
+                    outputs = Editing.InferOutputs(upstream.source, Inputs(upstream),
+                        string.IsNullOrWhiteSpace(upstream.module) ? null : new Editing.ModuleInfo(upstream.module));
                     cache[upstream] = outputs;
                 }
                 catch (FormatException) { return null; }
@@ -73,16 +100,17 @@ public sealed partial class BlockComponent
             return outputs.GetValueOrDefault(upstream.legacy ? "R" : port.NickName);
         }
 
-        private static string? Inspect(IGH_Structure data)
+        private static string? Inspect(IGH_Structure data, bool preserveText)
         {
             // A generic wire may carry arbitrary mixtures. Avoid guessing from
             // its first value, and cap inspection time on large definitions.
             if (data.DataCount is 0 or > 4096) return null;
             string? type = null;
-            foreach (var goo in data.AllData(true))
+            foreach (var goo in data.AllData(false))
             {
+                if (goo == null) return null;
                 var next = OriginalValues.TryGetValue(goo, out var original) ? ItemType(original.GetType())
-                    : goo is GH_String text ? ItemType(Unwrap(text).GetType())
+                    : goo is GH_String or GH_ObjectWrapper { Value: string } ? ItemType(Unwrap(goo, preserveText)?.GetType())
                     : ItemType(goo is GH_ObjectWrapper wrapper ? wrapper.Value?.GetType() : goo.GetType());
                 if (next == null || type != null && type != next) return null;
                 type = next;

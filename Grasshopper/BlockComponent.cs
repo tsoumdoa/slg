@@ -165,9 +165,10 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
                     WarnUnused("input", param);
                     continue;
                 }
-                if (param.SourceCount == 0 && param.VolatileDataCount == 0) continue;
+                if (param.SourceCount == 0 && param.VolatileData.PathCount == 0) continue;
                 if (!da.GetDataTree(i, out GH_Structure<IGH_Goo> data)) continue;
-                if (!inputs.TryAdd(name, treeInputs.Contains(name) ? ReadTree(data) : ReadData(data)))
+                var type = SocketType(compiled, i, name);
+                if (!inputs.TryAdd(name, ReadSocket(data, name, type, treeInputs.Contains(name))))
                     throw new InvalidOperationException($"Duplicate input name '{name}'. Rename one of the inputs.");
             }
             // Both branches have sockets. Only report missing data when an
@@ -250,33 +251,63 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
         }
     }
 
-    private static object ReadData(GH_Structure<IGH_Goo> data)
+    // Declared sockets always come first. Verify the label before applying
+    // conversion rules in case an old definition has a different port order.
+    private static string? SocketType(Script? script, int index, string name)
     {
-        if (data.PathCount == 1 && data.Paths[0].Indices is [0])
-        {
-            var items = data.Branches[0];
-            return items.Count == 1 ? Unwrap(items[0]) : items.Select(Unwrap).ToArray();
-        }
-
-        return ReadTree(data);
+        if (script?.DeclaredInputs is not { Count: > 0 } ports) return null;
+        return index < ports.Count && ports[index].Id == name ? ports[index].Type : null;
     }
 
-    private static Tree ReadTree(GH_Structure<IGH_Goo> data) =>
-        new(data.Paths.Select((path, i) =>
-            KeyValuePair.Create(string.Join(";", path.Indices), data.Branches[i].Select(Unwrap).ToArray())));
+    private static object ReadData(GH_Structure<IGH_Goo> data)
+    {
+        var value = ReadSocket(data, "data", null, false);
+        return value is InvalidInput bad ? throw new InvalidOperationException(bad.Message) : value;
+    }
+
+    private static object ReadSocket(GH_Structure<IGH_Goo> data, string name, string? type, bool treeAccess)
+    {
+        // A declaration can prevent the conventional {0} collapse, but must
+        // never flatten non-default addresses or discard empty branches.
+        bool asTree = treeAccess || type == "Tree" || data.PathCount != 1 || data.Paths[0].Indices is not [0];
+        var branches = asTree ? new KeyValuePair<string, object[]>[data.PathCount] : null;
+        bool preserveText = type == "Text";
+        for (int b = 0; b < data.PathCount; b++)
+        {
+            var items = data.Branches[b];
+            var path = data.Paths[b];
+            if (!asTree && type != "List" && items.Count == 1)
+                return Unwrap(items[0], preserveText) ?? NullItem(name, path, 0);
+
+            var values = new object[items.Count];
+            for (int i = 0; i < values.Length; i++)
+            {
+                var item = Unwrap(items[i], preserveText);
+                if (item == null) return NullItem(name, path, i);
+                values[i] = item;
+            }
+            if (branches == null) return values;
+            branches[b] = KeyValuePair.Create(string.Join(";", path.Indices), values);
+        }
+        return new Tree(branches!);
+
+        // Report the first malformed item only when the expression uses this socket.
+        static InvalidInput NullItem(string name, GH_Path path, int index) =>
+            new($"Input '{name}'{path}[{index}] is null. Remove null items before running SLG.");
+    }
 
     // GH converts analytic shapes to previewable curves/Breps and text to GH_String.
     // Preserve their exact SLG values on direct wires, while leaving ordinary GH
     // components and their native casts untouched. The keys do not retain old solves.
     private static readonly ConditionalWeakTable<IGH_Goo, object> OriginalValues = new();
 
-    private static object Unwrap(IGH_Goo? goo) =>
+    private static object? Unwrap(IGH_Goo? goo, bool preserveText) =>
         goo != null && OriginalValues.TryGetValue(goo, out var original) ? original : goo?.ScriptVariable() switch
     {
-        null => throw new InvalidOperationException("Remove null items from the input before running SLG."),
         IConvertible number when number is int or long or float or decimal or short or byte =>
             number.ToDouble(CultureInfo.InvariantCulture),
-        string s when double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) => n,
+        string s when !preserveText && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double n)
+            && double.IsFinite(n) => n,
         var value => value
     };
 
@@ -334,7 +365,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
         {
             var title = source.ReplaceLineEndings("\n");
             int end = title.IndexOf('\n');
-            editor.RestoreDraft((end >= 0 && title.TrimStart().StartsWith("//") ? title[..(end + 1)] : "") + recovery.Draft);
+            editor.RestoreDraft((end >= 0 && PanelSyntax.IsTitle(title.AsSpan(0, end)) ? title[..(end + 1)] : "") + recovery.Draft);
         }
         interrupted = null;
         if (editor.ShowDialog(Grasshopper.Instances.ActiveCanvas) == DialogResult.OK)
@@ -347,7 +378,10 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
     private Action? positionEditor;
     private BlockEditor? inline;
 
-    private void EditInline(GH_Canvas canvas, PointF click)
+    private void EditInline(GH_Canvas canvas, PointF click) => OpenInline(canvas, click);
+    private void EditFromKeyboard(GH_Canvas canvas) => OpenInline(canvas, null);
+
+    private void OpenInline(GH_Canvas canvas, PointF? click)
     {
         if (canvas.Controls.OfType<BlockEditor>().FirstOrDefault() is { } open)
         {
@@ -417,6 +451,10 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
         interrupted = null;
         if (!editor.Dirty && RuntimeMessages(GH_RuntimeMessageLevel.Error).FirstOrDefault() is { } message)
             editor.ReportSavedError(message);
-        editor.PlaceCaret(((BlockAttributes)Attributes).Local(click));
+        // A click always wins over a previous diagnostic. F2 has no location,
+        // so put the problem in view even in a collapsed or short panel.
+        if (click is PointF point) editor.PlaceCaret(((BlockAttributes)Attributes).Local(point));
+        else if (editor.Marker >= 0) editor.JumpToDiagnostic();
+        else editor.PlaceCaret(new PointF(30, 0));
     }
 }

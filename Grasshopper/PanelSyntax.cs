@@ -4,6 +4,13 @@ namespace Slg;
 
 internal static class PanelSyntax
 {
+    // Keep a toggled first line available to Ctrl+/ in the inline editor.
+    internal static bool IsTitle(ReadOnlySpan<char> line)
+    {
+        line = line.TrimStart();
+        return line.StartsWith("//") && !line.StartsWith("/// ");
+    }
+
     internal const float Row = 15, Cell = 6.6f;
     internal static readonly Color[] Colors =
     [

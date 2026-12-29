@@ -29,6 +29,9 @@ try {
         @{ command = 'format'; options = @('--check'); text = '1+2'; error = 'Formatting differs' }
         @{ command = 'check'; text = '1 +'; error = 'Line \d+, column' }
         @{ command = 'run'; text = 'out { good: 1, bad: n -> n }'; error = 'function' }
+        # Run recursion in a child process. A stack overflow kills the entire host.
+        @{ command = 'run'; text = 'f = (g, n) -> match_parent([n], [n], (a, b) -> g(g, a)); f(f, 0)'
+            error = '^(?!.*Target .*Target ).*Line 1, column \d+.*Expression nesting limit exceeded' }
         @{ command = 'run'; text = 'missing + 1'; error = 'Missing input' }
         @{ command = 'run'; options = @($source,'--lib',$lib,'--inputs','-'); text = '{"nums":null}'; error = 'finite' }
         @{ command = 'run'; options = @($source,'--lib',$lib,'--inputs','-'); text = '{"names":[],"names":[]}'; error = 'Duplicate input' }

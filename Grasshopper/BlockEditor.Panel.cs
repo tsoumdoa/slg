@@ -43,7 +43,7 @@ internal sealed partial class BlockEditor
         }
         var text = Source;
         int newline = text.IndexOf('\n');
-        if (newline >= 0 && text.AsSpan(0, newline).TrimStart().StartsWith("//"))
+        if (newline >= 0 && PanelSyntax.IsTitle(text.AsSpan(0, newline)))
         {
             caption = text[..(newline + 1)];
             firstLine = 1;
@@ -66,6 +66,58 @@ internal sealed partial class BlockEditor
         header.TextChanged += RefreshHeader;
         choices.VisibleChanged += RefreshHeader;
         LayoutPanel();
+    }
+
+    // The normal hint can be only a few characters wide on a folded panel.
+    // Host this transient message on the canvas, outside the editor's empty clip.
+    private Label? saveNotice;
+    private System.Windows.Forms.Timer? noticeTimer;
+
+    private void ShowSaveNotice()
+    {
+        HideChoices();
+        ClearCanvasTip();
+        Control host = toolbar == 0 && Parent != null ? Parent : this;
+        if (saveNotice == null)
+        {
+            saveNotice = new Label
+            {
+                AccessibleRole = AccessibleRole.Alert, AccessibleName = "Grasshopper save reminder",
+                ForeColor = Color.FromArgb(37, 36, 33), BackColor = Color.FromArgb(252, 193, 100),
+                AutoSize = true, UseMnemonic = false, Padding = new Padding(Px(9), Px(5), Px(9), Px(5))
+            };
+            noticeTimer = new System.Windows.Forms.Timer { Interval = 6000 };
+            void Dismiss(object? sender, EventArgs e)
+            {
+                noticeTimer.Stop();
+                saveNotice.Hide();
+            }
+            noticeTimer.Tick += Dismiss;
+            saveNotice.Click += Dismiss;
+            code.TextChanged += Dismiss;
+            code.SelectionChanged += Dismiss;
+            LocationChanged += Dismiss;
+            Resize += Dismiss;
+            Disposed += (_, _) =>
+            {
+                noticeTimer.Dispose();
+                saveNotice.Dispose();
+            };
+            host.Controls.Add(saveNotice);
+        }
+        saveNotice.MaximumSize = new Size(Math.Max(1, Math.Min(Px(360), host.ClientSize.Width)), 0);
+        saveNotice.Text = (toolbar == 0 ? Dirty : Source != baseline)
+            ? "Draft not saved. Press Ctrl+Enter to run, then Ctrl+S in Grasshopper to save."
+            : "File not saved. Close the editor and press Ctrl+S in Grasshopper.";
+        var box = host == this ? status.Bounds : Bounds;
+        int x = Math.Clamp(box.Left, 0, Math.Max(0, host.ClientSize.Width - saveNotice.Width));
+        int y = box.Top - saveNotice.Height - Px(4);
+        if (y < 0) y = Math.Max(0, Math.Min(box.Bottom + Px(4), host.ClientSize.Height - saveNotice.Height));
+        saveNotice.Location = new Point(x, y);
+        saveNotice.Show();
+        saveNotice.BringToFront();
+        noticeTimer!.Stop();
+        noticeTimer.Start();
     }
 
     internal void Execute(int action)
@@ -163,7 +215,13 @@ internal sealed partial class BlockEditor
 
     internal void AnchorToCode(Rectangle body, double zoom)
     {
-        if (Bounds == body && grid == (float)zoom && Font.Unit == GraphicsUnit.Pixel) return;
+        // Reassigning RichEdit.Font while handling a text change records an
+        // extra formatting undo. Growth and panning only change the bounds.
+        if (grid == (float)zoom && grid > 0)
+        {
+            if (Bounds != body) Bounds = body;
+            return;
+        }
         // Viewport projection already includes the screen transform. Applying
         // Windows scaling again makes text twice as big on a 200% display.
         float next = Math.Clamp((float)zoom, 1, Math.Max(1, DeviceDpi / 96f));
@@ -175,7 +233,10 @@ internal sealed partial class BlockEditor
             choices.ItemHeight = choices.Font.Height + Px(5);
         }
         float px = Math.Clamp((float)zoom * 12, 5, 120);
-        if (code.Font.Unit != GraphicsUnit.Pixel || Math.Abs(code.Font.Size - px) > .1f)
+        // Inline text is rendered in canvas coordinates. RichEdit records a
+        // font assignment as an edit even when the text does not change.
+        // Set its base font only on entry, then update paragraph spacing via TOM.
+        if (grid == 0)
         {
             SetFont(code, ref codeFont, new Font("Consolas", px, FontStyle.Regular, GraphicsUnit.Pixel));
         }
@@ -229,7 +290,8 @@ internal sealed partial class BlockEditor
         float unit = grid > 0 ? grid : code.Font.Height / 15f;
         using var font = new Font("Segoe UI", unit * 10, GraphicsUnit.Pixel);
         using var ink = new SolidBrush(PanelSyntax.Colors[3]);
-        using var fmt = StringFormat.GenericTypographic;
+        using var template = StringFormat.GenericTypographic;
+        using var fmt = new StringFormat(template);
         fmt.Alignment = StringAlignment.Far;
         fmt.LineAlignment = StringAlignment.Center;
         fmt.FormatFlags = StringFormatFlags.NoWrap;

@@ -240,7 +240,7 @@ public static class Geometry
     }
 
     private static Native Member(string name, Func<object, object?> read) => args =>
-        args is [var value] ? read(value) ?? throw Expected($"a valid .{name} receiver, got {value.GetType().Name}")
+        args is [var value] ? read(value) ?? throw Expected($"a valid .{name} receiver, got {TypeName(value.GetType()) ?? value.GetType().Name}")
             : throw Expected($".{name} without arguments");
 
     private static Native Coordinate(int index) => args => args switch

@@ -83,7 +83,7 @@ public static class DataOps
         Collect("distinct", 1, (b, _) =>
         {
             ExpansionBudget.Reserve(b.Length);
-            return b.Distinct().ToArray();
+            return b.Distinct(ItemEquality.Instance).ToArray();
         });
         Collect("all", 1, (b, _) => b.Select(Flag).Aggregate(true, (x, y) => x && y));
         Collect("any", 1, (b, _) => b.Select(Flag).Aggregate(false, (x, y) => x || y));

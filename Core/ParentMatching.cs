@@ -57,10 +57,14 @@ public static class ParentMatching
                 }
                 return (object[])Shapes.Lift(apply, [items, parent.Items], mode);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or ArithmeticException)
+            // Keep only the innermost target/lookup pair. Wrapping at every
+            // recursive call can exhaust the stack while handling an error.
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or ArithmeticException
+                && !ex.Data.Contains(typeof(ParentMatching)))
             {
                 var error = new InvalidOperationException(
                     $"Target {{{path}}}, lookup {{{parent.Path}}}: {ex.Message}", ex);
+                error.Data[typeof(ParentMatching)] = true;
                 // Preserve a callback's original location for editor navigation.
                 if (ex.Data.Contains(typeof(Runtime))) error.Data[typeof(Runtime)] = true;
                 throw error;

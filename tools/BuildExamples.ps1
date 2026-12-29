@@ -66,11 +66,18 @@ function Test-ExampleArchive($path, $sources, $expected) {
     Write-Output "$path verified (blocks $($sources.Count), wires $wireCount, outputs $($expected.Count))"
 }
 
-foreach ($name in 'canopies', 'terraces', 'braces', 'frame', 'local-axes', 'conditional-grid', 'mixed-filter', 'attractor', 'splice', 'pedestals', 'parent-match') {
+foreach ($name in 'canopies', 'terraces', 'braces', 'frame', 'local-axes', 'conditional-grid', 'mixed-filter', 'attractor', 'splice', 'pedestals', 'parent-match', 'landings') {
     $text = [IO.File]::ReadAllText("$PSScriptRoot/../examples/$name.slg")
     $expected = [Slg.Script]::Compile($text).RunOutputs($null, $library)
     # Also check design dimensions independently of the archive round trip.
     switch ($name) {
+        'landings' {
+            $distance = 3 * [math]::Sqrt(9.25) + [math]::Sqrt(16.25)
+            if ($expected['flights'].Length -ne 4 -or $expected['top'].Z -ne 13 -or
+                $expected['top'].X -ne 2 -or [math]::Abs($expected['total'] - $distance) -gt 1e-9) {
+                throw 'Landing progression or total length changed'
+            }
+        }
         'parent-match' {
             if ($expected['sample'] -ne 200 -or $expected['values'].Branches['0;2;1'][1] -ne 60 -or
                 $expected['values'].Branches['0;9;3'][0] -ne 100) { throw 'Parent matching changed' }

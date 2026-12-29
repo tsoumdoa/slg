@@ -48,6 +48,37 @@ internal sealed partial class BlockEditor
 
     private static string Word(string prefix) => Regex.Match(prefix, @"\w*\z").Value;
 
+    private Editing.ModuleInfo? moduleHints;
+    private Editing.ModuleInfo? ModuleHints => string.IsNullOrWhiteSpace(module) ? null : moduleHints ??= new(module);
+    private Editing.CompletionScope? choiceScope;
+    private bool choiceCallback;
+
+    // Only a bare name at the start of a callback slot should be inserted as
+    // a value. In a lambda body or nested expression calls still need "()".
+    private static bool AtCallback(string left, Editing.CompletionScope? scope)
+    {
+        if (left.Contains('"') || left.Contains("//", StringComparison.Ordinal))
+            left = Regex.Replace(left, """//[^\r\n]*|"(?:\\.|[^"\\])*["]""", m => m.Value[0] == '/' ? "" : "0").TrimEnd();
+        if (!left.EndsWith('(') && !left.EndsWith(',')) return false;
+        int depth = 0, argument = 0;
+        for (int i = left.Length - 1; i >= 0; i--)
+        {
+            char c = left[i];
+            if (c is ')' or ']' or '}') depth++;
+            if (c == ',' && depth == 0) argument++;
+            if (c is not ('(' or '[' or '{')) continue;
+            if (depth > 0) { depth--; continue; }
+            if (c != '(') return false;
+            var before = left.AsSpan(0, i).TrimEnd();
+            int start = before.Length;
+            while (start > 0 && (char.IsAsciiLetterOrDigit(before[start - 1]) || before[start - 1] == '_')) start--;
+            var op = before[start..].ToString();
+            if (before[..start].TrimEnd().EndsWith("|>", StringComparison.Ordinal)) argument++;
+            return scope?.IsCallback(op, argument) == true;
+        }
+        return false;
+    }
+
     private void Suggest(bool force)
     {
         HideChoices();
@@ -64,25 +95,27 @@ internal sealed partial class BlockEditor
         if (!force && !rename.Success && !member && !pipe && !annotation && word.Length < 2) return;
         if (member && left.Length >= 2 && char.IsDigit(left[^2]) && Regex.IsMatch(left, @"(?:^|\W)\d+\.$")) return;
         string receiver = "";
+        choiceScope = null;
         var matches = rename.Success
             ? (rename.Groups[1].Value == "in" ? inputNames : outputNames)
                 .Where(n => n.StartsWith(word, StringComparison.OrdinalIgnoreCase)).ToArray()
-            : Editing.CompleteWithReceiver(prefix, names, types, out receiver);
+            : Editing.CompleteWithReceiver(prefix, inputNames, types, out receiver, ModuleHints, out choiceScope);
         if (matches.Length == 0) return;
         choices.BeginUpdate();
         try
         {
             choices.Items.Clear();
             choices.Items.AddRange(matches);
-            choices.SelectedIndex = 0;
+            // An empty pipe or member prefix should never insert an arbitrary
+            // first item. Any highlighted suggestion is accepted by Enter.
+            bool exactValue = matches.Any(x => x == word || x.StartsWith(word + " →", StringComparison.Ordinal));
+            choices.SelectedIndex = force || word.Length > 0 && !exactValue ? 0 : -1;
             choices.TopIndex = 0;
         }
         finally { choices.EndUpdate(); }
         if (!PlaceChoices(matches)) return;
-        // Exact words like "line" may be values. Keep Enter as a newline
-        // until the user deliberately selects a completion.
-        explicitChoice = force || !matches.Any(m => m.StartsWith(word, StringComparison.Ordinal) &&
-            (m.Length == word.Length || m[word.Length] is '(' or ' '));
+        explicitChoice = force;
+        choiceCallback = AtCallback(left, choiceScope);
         SetHover(null);
         choiceMember = member;
         choicePipe = pipe;
@@ -93,6 +126,7 @@ internal sealed partial class BlockEditor
 
     private void AcceptChoice()
     {
+        if (choices.SelectedIndex < 0 && choices.Items.Count > 0) choices.SelectedIndex = 0;
         if (choices.SelectedItem is not string item) return;
         string word = Word(Prefix);
         string name = Regex.Match(item, @"^\w+").Value;
@@ -102,7 +136,7 @@ internal sealed partial class BlockEditor
         string text = Source;
         // Completing in the middle of an identifier replaces its suffix as well.
         while (end < text.Length && (char.IsAsciiLetterOrDigit(text[end]) || text[end] == '_')) end++;
-        bool call = item.StartsWith(name + "(", StringComparison.Ordinal);
+        bool call = !choiceCallback && item.StartsWith(name + "(", StringComparison.Ordinal);
         int opening = end;
         while (opening < text.Length && text[opening] is ' ' or '\t') opening++;
         bool existing = call && opening < text.Length && text[opening] == '(';

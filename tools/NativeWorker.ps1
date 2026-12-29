@@ -14,6 +14,9 @@ try {
     }
     & "$PSScriptRoot/SliderExamples.ps1" -Rhino $Rhino -Native
     & "$PSScriptRoot/MenuSmoke.ps1" -Rhino $Rhino -Native
+    & "$PSScriptRoot/ReferenceSmoke.ps1" -Rhino $Rhino -Native
+    & "$PSScriptRoot/NativeCatalog.ps1"
+    & "$PSScriptRoot/NativeGuide.ps1"
 } finally {
     $core.Dispose()
 }
