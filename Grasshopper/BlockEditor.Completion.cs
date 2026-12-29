@@ -26,7 +26,13 @@ internal sealed partial class BlockEditor
         };
         choices.MouseClick += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left && choices.IndexFromPoint(e.Location) >= 0) AcceptChoice();
+            int index = choices.IndexFromPoint(e.Location);
+            if (e.Button != MouseButtons.Left || index < 0) return;
+            // WinForms can raise MouseClick before SelectedIndexChanged.
+            // Resolve the clicked row now, even when the index already changed.
+            choices.SelectedIndex = index;
+            ShowChoiceExample();
+            InsertExample();
         };
         Controls.Add(choices);
         choices.BringToFront();
@@ -64,7 +70,7 @@ internal sealed partial class BlockEditor
         }
         finally { choices.EndUpdate(); }
         Point pos = code.GetPositionFromCharIndex(code.SelectionStart);
-        int width = Math.Min(code.Width, Math.Clamp(matches.Max(m => m.Length) * 9 + 26, 165, 520));
+        int width = Math.Min(code.Width, Math.Clamp(matches.Max(m => m.Length) * choices.Font.Height / 2 + Px(26), Px(165), Px(520)));
         int below = code.Height - pos.Y - code.Font.Height;
         int available = Math.Max(pos.Y, below);
         int rows = Math.Clamp((available - 4) / choices.ItemHeight, 1, Math.Min(matches.Length, 6));

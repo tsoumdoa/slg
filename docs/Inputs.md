@@ -16,7 +16,7 @@ profile
 
 Radius zero keeps the corners square. A positive radius must be less than half the shorter side. `extrude` makes uncapped walls. `solid_extrude` also closes the ends. The file returns both profile and solid so you can wire them separately.
 
-Type `|> fi` after a rectangle. Select `fillet` and press Ctrl+Tab to insert `fillet(100mm)` with editable arguments. Tab inserts just the completion. F1 opens the reference for the selected entry. When a safe example is unavailable the editor keeps ordinary completion.
+Type `|> fi` after a rectangle. Click **fillet** or select it and press Enter to insert `fillet(100mm)` with editable arguments. Tab inserts just the completion. F1 opens the reference for the selected entry. When a safe example is unavailable the editor keeps ordinary completion.
 
 ## One selector for Breps and meshes
 

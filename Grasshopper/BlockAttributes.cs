@@ -13,6 +13,13 @@ public sealed partial class BlockComponent
     private sealed partial class BlockAttributes(BlockComponent owner) : GH_ComponentAttributes(owner)
     {
         internal RectangleF CodeBounds => m_innerBounds;
+        private static float GridPitch(float pitch, GH_Canvas canvas)
+        {
+            float zoom = (float)canvas.Viewport.Zoom;
+            // At overview scales, extra rounding can run past the panel edge.
+            return zoom >= 1.5f ? MathF.Round(pitch * zoom) / zoom : pitch;
+        }
+
         private const float Header = 23, Row = 15, Cell = 6.6f, Grip = 12;
         private readonly record struct Line(string Number, PanelSyntax.Run[] Runs);
         private Line[] lines = [];
@@ -132,17 +139,17 @@ public sealed partial class BlockComponent
                 _ => Color.FromArgb(184, 208, 148)
             };
             using var paper = new SolidBrush(Color.FromArgb(37, 36, 33));
-            using var bar = new SolidBrush(Selected ? Color.FromArgb(65, 73, 47) : Color.FromArgb(48, 47, 43));
-            using var stripe = new SolidBrush(Color.FromArgb(41, 40, 37));
+            bool engaged = Selected || owner.inline != null;
+            using var bar = new SolidBrush(engaged ? Color.FromArgb(65, 73, 47) : Color.FromArgb(48, 47, 43));
             using var ivory = new SolidBrush(PanelSyntax.Colors[0]);
             using var amber = new SolidBrush(PanelSyntax.Colors[1]);
             using var sage = new SolidBrush(PanelSyntax.Colors[2]);
             using var muted = new SolidBrush(PanelSyntax.Colors[3]);
             using var state = new SolidBrush(accent);
             using var rule = new Pen(Color.FromArgb(74, 72, 65), .65f);
-            using var outline = new Pen(Selected ? Color.FromArgb(203, 236, 128) :
+            using var outline = new Pen(engaged ? Color.FromArgb(203, 236, 128) :
                 owner.RuntimeMessageLevel is GH_RuntimeMessageLevel.Warning or GH_RuntimeMessageLevel.Error ? accent : Color.FromArgb(26, 25, 22),
-                Selected ? 2 : 1);
+                engaged ? 2 : 1);
             using var mono = new Font("Consolas", 12, FontStyle.Regular, GraphicsUnit.Pixel);
             using var ui = new Font("Segoe UI", 10, FontStyle.Regular, GraphicsUnit.Pixel);
             using var bold = new Font("Segoe UI", 10, FontStyle.Bold, GraphicsUnit.Pixel);
@@ -183,28 +190,32 @@ public sealed partial class BlockComponent
             g.DrawLine(glyph, tx - 4, ty, tx + 4, ty);
             if (owner.compact) g.DrawLine(glyph, tx, ty - 4, tx, ty + 4);
 
+            // RichEdit lays out monospace cells and lines in device pixels.
+            // Snap before multiplying by the column/row so rounding cannot
+            // accumulate across a long expression or a tall panel.
+            float step = GridPitch(Row, canvas);
+            float advance = GridPitch(Cell, canvas);
             float x = m_innerBounds.Left;
             float top = m_innerBounds.Top + (owner.compact ? (m_innerBounds.Height - lines.Length * Row) / 2 : 6);
             for (int i = 0; i < lines.Length; i++)
             {
-                float lineY = top + i * Row;
-                if (i % 2 == 1) g.FillRectangle(stripe, x, lineY, m_innerBounds.Width, Row);
+                float lineY = top + i * step;
                 if (scrub is { } active && i == active.RowIndex)
-                    g.DrawLine(glyph, x + 30 + active.Column * Cell, lineY + Row - 1,
-                        x + 30 + (active.Column + active.Width) * Cell, lineY + Row - 1);
+                    g.DrawLine(glyph, x + 30 + active.Column * advance, lineY + Row - 1,
+                        x + 30 + (active.Column + active.Width) * advance, lineY + Row - 1);
                 fmt.Alignment = StringAlignment.Far;
                 g.DrawString(lines[i].Number, ui, muted, new RectangleF(x, lineY, 17, Row), fmt);
                 fmt.Alignment = StringAlignment.Near;
                 foreach (var run in lines[i].Runs)
                     g.DrawString(run.Text, mono, inks[run.ColorIndex],
-                        new PointF(x + 30 + run.Start * Cell, lineY + Row / 2), fmt);
+                        new PointF(x + 30 + run.Start * advance, lineY + Row / 2), fmt);
             }
             if (owner.errorSite is { } site && site.Line > previewStart && site.Line <= previewStart + lines.Length)
             {
                 int row = site.Line - 1 - previewStart;
                 int pos = site.Column - 1;
                 int end = Math.Min(previewLimit, pos + Math.Max(1, site.Length));
-                CodeDiagnostic.Wave(g, x + 30 + pos * Cell, x + 30 + end * Cell, top + (row + 1) * Row - 1);
+                CodeDiagnostic.Wave(g, x + 30 + pos * advance, x + 30 + end * advance, top + (row + 1) * step - 1);
             }
             g.DrawLine(rule, x + 22, y + 4, x + 22, m_innerBounds.Bottom - 4);
             if (PreviewHeight > 0)

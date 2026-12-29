@@ -40,6 +40,26 @@ try {
     Test-Example 'cir()' 'circle(radius' 'circle(2m)' 'circle(2m)' 'circle' 3
     Test-Example 'world_xy |> mo' 'move(dx' 'move(0, 0, 2m)' 'world_xy |> move(0, 0, 2m)' 'move'
     Test-Example 'world_xy |> mo' 'move(axis' 'move(:Z, 2m)' 'world_xy |> move(:Z, 2m)' 'move'
+    # Mouse acceptance must use the clicked row, not the previous example.
+    $code.Text = 'items |> f'
+    $code.Select($code.TextLength,0)
+    Invoke-EditorMethod $editor 'Suggest' @($true)
+    $index = $list.FindString('filter(')
+    $list.TopIndex = $index
+    $rect = $list.GetItemRectangle($index)
+    $eventArgs = [Windows.Forms.MouseEventArgs]::new('Left',1,5,($rect.Top+3),0)
+    $list.GetType().GetMethod('OnMouseClick',36).Invoke($list,@($eventArgs))
+    if ($code.Text -cne 'items |> filter(item -> true)' -or $code.SelectedText -cne 'item -> true') { throw "Clicked wrong example: $($code.Text)" }
+
+    $code.Text = "outline = rec(3m, 2m)`noutline |> fi"
+    $code.Select($code.TextLength,0)
+    Invoke-EditorMethod $editor 'Suggest' @($true)
+    $list.SelectedIndex = $list.FindString('fillet(')
+    $before = $code.GetPositionFromCharIndex(0)
+    if (!(Invoke-EditorMethod $editor 'HandleCommand' @([Windows.Forms.Keys]::Enter))) { throw 'Enter ignored' }
+    if (!$code.Text.EndsWith('fillet(100mm)') -or $code.SelectedText -cne '100mm' -or $code.Lines.Length -ne 2) { throw 'Enter failed to select arguments' }
+    if ($code.GetPositionFromCharIndex(0) -ne $before) { throw 'Completion moved the first row' }
+    if (Invoke-EditorMethod $editor 'HandleCommand' @([Windows.Forms.Keys]::Enter)) { throw 'Ordinary Enter was swallowed' }
     Write-Output 'Completion examples passed signatures, members, F1 queries, pipe contexts, preserved arguments and undo'
 } finally { $editor.Dispose() }
 # Verify all selectable built-in call examples also compile independently.

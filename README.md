@@ -62,7 +62,7 @@ The local Windows package includes fourteen Grasshopper definitions, including t
 
 In Canopies, edit the middle block and type `pads.` to see rectangle members. Try `pads.center.` to switch to point members. Press Esc to dismiss suggestions and Esc again to cancel.
 
-## Editing blocks in v0.8.3
+## Editing blocks in v0.8.4
 
 **Alt+drag a number** horizontally on an expanded saved panel. Eight screen pixels change the last written digit by one. For example, drag `1.20m` right 16 pixels for `1.22m`. The header shows the pending value. Release to apply once, or press Esc to cancel. Units, precision and exponent spelling survive. Strings and comments are excluded.
 
@@ -76,10 +76,10 @@ Double-click a line to edit it in place. Drag the SLG logo to move the block whi
 
 | Key | Action |
 | --- | --- |
-| Ctrl+Tab while suggestions are open | Insert the displayed example where supported. F1 opens help for the highlighted suggestion. |
+| Enter, click or Ctrl+Tab in suggestions | Insert the example and select its arguments for editing. Existing arguments stay intact. |
 | Ctrl+Space | Suggest functions, local names, existing inputs and known module exports |
 | Dot after a value | Show members with result types |
-| Up / Down or Page Up / Page Down, then Tab | Navigate and insert a completion |
+| Up / Down or Page Up / Page Down, then Tab | Navigate and complete just the name, with empty parentheses for calls |
 | F8 or click an error | Select the underlined token. Shared module errors belong to the connected Panel |
 | Ctrl+Shift+F | Format a valid draft, aligning pipes two spaces inside their enclosing expression |
 | Ctrl+Enter | Format, update sockets and run as one undo event |

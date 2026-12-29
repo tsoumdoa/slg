@@ -34,8 +34,8 @@ internal sealed partial class BlockEditor
             else if (example.StartsWith(name + "(", StringComparison.Ordinal) || Source.Trim() == Word(Prefix))
                 exampleInsertion = example;
         }
-        string keys = exampleInsertion == null || choiceMember ? "" : "   ·   Ctrl+Tab example";
-        header.Text = "↑ ↓ select   ·   Tab accepts" + keys + "   ·   F1 help   ·   Esc closes";
+        string keys = exampleInsertion == null || choiceMember ? "" : "   ·   Enter example";
+        header.Text = "↑ ↓ select   ·   Tab name" + keys + "   ·   F1 help   ·   Esc closes";
         status.ForeColor = ForeColor;
         status.Cursor = Cursors.Default;
         status.Text = example == null ? Editing.Signature(Prefix, types) ?? item
@@ -115,6 +115,8 @@ internal sealed partial class BlockEditor
             "filter" or "partition" or "indices" when type == "Number" => "n -> n > 0",
             "map" when type == "Number" => "n -> n * 2",
             "sort_by" when type == "Number" => "n -> -n",
+            "filter" or "partition" or "indices" => "item -> true",
+            "map" or "sort_by" => "item -> item",
             "map_index" => "(v, i) -> i",
             "filter_index" => "(v, i) -> i % 2 == 0",
             "map_branches" => "(items, path) -> len(items)",
@@ -143,8 +145,10 @@ internal sealed partial class BlockEditor
         // Never replace user arguments. An empty pair is safe to fill.
         if (next < text.Length && text[next] == '(')
         {
-            if (!text.AsSpan(next).StartsWith("()")) { AcceptChoice(); return; }
-            end = next + 2;
+            int close = next + 1;
+            while (close < text.Length && text[close] is ' ' or '\t') close++;
+            if (close >= text.Length || text[close] != ')') { AcceptChoice(); return; }
+            end = close + 1;
         }
         choices.Hide();
         int open = snippet.IndexOf('(');

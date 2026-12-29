@@ -104,7 +104,7 @@ internal sealed partial class BlockEditor : Form
             if (keyData is Keys.Up or Keys.PageUp) step = -step;
             choices.SelectedIndex = Math.Clamp(choices.SelectedIndex + step, 0, choices.Items.Count - 1);
         }
-        else if (choices.Visible && keyData == (Keys.Control | Keys.Tab)) InsertExample();
+        else if (choices.Visible && (keyData == Keys.Enter || keyData == (Keys.Control | Keys.Tab))) InsertExample();
         else if (choices.Visible && keyData == Keys.Tab) AcceptChoice();
         else if (choices.Visible && keyData == Keys.Escape) HideChoices();
         else if (keyData == Keys.Escape && Finish != null) Finish(false);
@@ -150,6 +150,7 @@ internal sealed partial class BlockEditor : Form
 
     private void Replace(int index, int count, string text, int start, int length = 0)
     {
+        var previous = code.ScrollPosition;
         replacing = true;
         try
         {
@@ -157,7 +158,7 @@ internal sealed partial class BlockEditor : Form
             code.Select(index, count);
             code.SelectedText = text;
             code.Select(start, length);
-            code.ScrollToCaret();
+            code.RestoreView(previous);
         }
         finally { replacing = false; }
     }

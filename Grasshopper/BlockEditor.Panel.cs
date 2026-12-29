@@ -123,10 +123,22 @@ internal sealed partial class BlockEditor
     {
         int w = ClientSize.Width;
         float fontSize = code.Font.Unit == GraphicsUnit.Pixel ? code.Font.Size : code.Font.SizeInPoints * DeviceDpi / 72;
-        int left = Math.Max(6, (int)(fontSize * 2.5));
-        int top = toolbar + Math.Max(2, Math.Min(left / 5, (ClientSize.Height - toolbar) / 6));
+        int left = Math.Max(6, (int)Math.Round(fontSize * 2.5));
+        int top = toolbar + Math.Max(2, (int)Math.Round(fontSize / 2));
         code.SetBounds(left, top, Math.Max(1, w - left - 2), Math.Max(1, ClientSize.Height - top));
-        if (toolbar == 0) { Invalidate(); return; }
+        if (toolbar == 0)
+        {
+            // Leave the header rule, outer stroke and gutter separator on
+            // the canvas. A child HWND otherwise covers the parent paint.
+            int gap = Math.Max(1, (int)Math.Ceiling(grid));
+            int rule = (int)Math.Round(22 * grid);
+            var region = new Region(new Rectangle(gap, gap, Math.Max(0, w - 2 * gap),
+                Math.Max(0, ClientSize.Height - 2 * gap)));
+            region.Exclude(new Rectangle(rule - gap, 0, 2 * gap + 1, ClientSize.Height));
+            Region = region;
+            Invalidate();
+            return;
+        }
         bool compact = w < Px(250);
         int button = Math.Min(Px(compact ? 30 : 59), w / 3);
         format.Text = compact ? "≡" : "Format";
@@ -145,8 +157,12 @@ internal sealed partial class BlockEditor
     {
         code.Focus();
         if (click is not Point point) return;
+        // Showing RichEdit can scroll to a previous selection. Hit test
+        // against the same first row that was visible on the panel.
+        code.ScrollPosition = Point.Empty;
         point.Offset(-Left - code.Left, -Top - code.Top);
         code.Select(code.GetCharIndexFromPosition(point), 0);
+        code.ScrollPosition = Point.Empty;
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -157,8 +173,11 @@ internal sealed partial class BlockEditor
         int y = toolbar;
         using var bar = new SolidBrush(header.BackColor);
         using var line = new Pen(Color.FromArgb(74, 72, 65));
-        g.FillRectangle(bar, 0, 0, Width, y);
-        g.DrawLine(line, 0, y, Width, y);
+        if (toolbar > 0)
+        {
+            g.FillRectangle(bar, 0, 0, Width, y);
+            g.DrawLine(line, 0, y, Width, y);
+        }
         if (TopLevel && format.Left > Px(26)) BlockComponent.DrawMark(g, Px(7), format.Top + Px(4), Px(19), PanelSyntax.Colors[2]);
         int rule = grid > 0 ? (int)Math.Round(22 * grid) : code.Left * 3 / 4;
         g.DrawLine(line, rule, y + 3, rule, ClientSize.Height - 3);

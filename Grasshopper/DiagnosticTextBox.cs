@@ -25,6 +25,29 @@ internal sealed class DiagnosticTextBox : RichTextBox
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr wParam, out IntPtr lParam);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr wParam, ref Point location);
+
+    internal Point ScrollPosition
+    {
+        get
+        {
+            var point = Point.Empty;
+            SendMessageW(Handle, 0x04DD, IntPtr.Zero, ref point); // EM_GETSCROLLPOS
+            return point;
+        }
+        set => SendMessageW(Handle, 0x04DE, IntPtr.Zero, ref value); // EM_SETSCROLLPOS
+    }
+
+    internal void RestoreView(Point previous)
+    {
+        ScrollPosition = previous;
+        var caret = GetPositionFromCharIndex(SelectionStart);
+        if (caret.Y < 0 || caret.Y + Font.Height > ClientSize.Height ||
+            caret.X < 0 || caret.X >= ClientSize.Width)
+            ScrollToCaret();
+    }
+
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);

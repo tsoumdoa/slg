@@ -170,6 +170,7 @@ try {
         $corner = [Drawing.Point]::Round($canvas.Viewport.ProjectPoint($box.Location))
         $end = [Drawing.Point]::Round($canvas.Viewport.ProjectPoint([Drawing.PointF]::new($box.Right,$box.Bottom)))
         Assert-Slg ($editor.Top -eq $corner.Y -and $editor.Left -eq $corner.X -and $editor.Bottom -eq $end.Y) "Detached inline editor"
+        Assert-Slg (!$editor.Region.IsVisible(0,0) -and !$editor.Region.IsVisible(44,20) -and $editor.Region.IsVisible(62,20)) "Editor covered the canvas frame or divider"
         Assert-Slg ($code.SelectionLength -eq 4) "Moving lost selection"
         foreach ($b in $editor.Controls | Where-Object { $_ -is [Windows.Forms.Button] }) {
             Assert-Slg (!$b.Visible -and $b.Height -eq 0) "Inline editor must have no toolbar"
