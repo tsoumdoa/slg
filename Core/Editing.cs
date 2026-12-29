@@ -8,6 +8,7 @@ public static partial class Editing
     // The first argument is both the overload discriminator and the implicit
     // pipe receiver. Empty receiver sets admit any element type.
     private const string Profile = "Line Curve Arc Ellipse Rectangle Circle";
+    private const string Solid = "Brep Sphere Cylinder Box";
     private const string Geometry = Profile + " Plane Point Surface Brep Mesh Box Sphere Cylinder";
     private record Overload(string Signature, string Receivers = "")
     {
@@ -20,7 +21,7 @@ public static partial class Editing
             if (receiver != "")
             {
                 text = text.Replace("→ same type", "→ " + receiver);
-                if (receiver == "Line" && Name is "trim" or "reverse_curve")
+                if (receiver == "Line" && Name is "trim" or "reverse_curve" or "split_curve")
                     text = text.Replace("→ Curve", "→ Line");
             }
             if (!pipe) return text;
@@ -64,7 +65,25 @@ public static partial class Editing
         new("point_at(profile, t) → Point   0 ≤ t ≤ 1", Profile), new("polyline(points) → Curve", "Point"),
         new("divide(curve, count) → Point[]", Profile), new("extrude(curve, direction: Vector) → Surface", Profile),
         new("reverse_curve(curve) → Curve", "Line Curve"), new("bounds(geometry) → Box", Geometry),
-        new("surface_at(surface, u, v) → Point", "Surface"), new("normal_at(surface, u, v) → Vector", "Surface"),
+        new("offset(profile, distance, [plane: Plane], [tolerance]) → Curve[]", Profile),
+        new("join_curves(profiles, [tolerance]) → Curve[]", Profile),
+        new("split_curve(profile, t) → Curve[]   0 < t < 1", Profile),
+        new("fillet(profile, radius, [tolerance]) → Curve", Profile),
+        new("closest_point(geometry, point: Point) → Point", Profile + " Plane Mesh Surface Brep Sphere"),
+        new("intersections(curveA, curveB, [tolerance]) → Point[]", Profile),
+        new("divide_length(curve, length) → Point[]", Profile),
+        new("loft(profiles, [closed: Boolean]) → Brep[]", Profile),
+        new("sweep(rail, sections, [tolerance]) → Brep[]", Profile),
+        new("planar(profiles, [tolerance]) → Brep[]", Profile),
+        new("subdivide_uv(surface, uCount, vCount) → Surface[][]", "Surface Brep"),
+        new("surface_at(surface, u, v) → Point", "Surface Brep"), new("normal_at(surface, u, v) → Vector", "Surface Brep"),
+        new("solid_extrude(profile, direction: Vector, [tolerance]) → Brep", "Rectangle Circle Arc Ellipse Curve"),
+        new("cap(surfaceOrBrep, [tolerance]) → Brep", "Surface Brep"),
+        new("union(a, b, [tolerance]) → Brep[]", Solid), new("difference(a, b, [tolerance]) → Brep[]", Solid),
+        new("intersection(a, b, [tolerance]) → Brep[]", Solid),
+        new("mesh(vertices: Point[], faces: Number[][]) → Mesh", "Point"),
+        new("set_vertex(mesh, index, point: Point) → Mesh", "Mesh"),
+        new("triangulate(mesh) → Mesh", "Mesh"), new("flip_mesh(mesh) → Mesh", "Mesh"),
         new("unit(vector) → Vector", "Vector"), new("amplitude(vector, length) → Vector", "Vector"),
         new("dot(a, b) → Number", "Vector"), new("cross(a, b) → Vector", "Vector"),
         new("angle(a, b) → Number", "Vector"), new("distance(a: Point, b: Point) → Number", "Point"),
@@ -74,6 +93,7 @@ public static partial class Editing
         new("compose(first: Transform, second: Transform) → Transform", "Transform"),
         new("rgb(red, green, blue, [alpha]) → Color", "Number"),
         new("if(condition, then, else) → value", "Boolean"),
+        new("overload(function1, function2, …) → Function", "Function"),
         new("type_of(value) → Text"), new("is_type(value, name: Text) → Boolean"),
         new("map(items, function) → List"), new("filter(items, predicate) → List"), new("sort_by(items, key) → List"),
         new("len(items) → Number"), new("at(items, index) → Item"), new("take(items, count) → List"), new("chunk(items, size) → List"),
@@ -106,7 +126,7 @@ public static partial class Editing
         ["Ellipse"] = "plane center start end radius_x radius_y area length closed",
         ["Sphere"] = "plane center radius diameter area volume", ["Cylinder"] = "plane center radius diameter height axis area volume",
         ["Box"] = "plane center width depth height area volume corners", ["Interval"] = "start end min max mid length",
-        ["Surface"] = "area", ["Brep"] = "area vertices solid", ["Mesh"] = "area vertices faces closed solid",
+        ["Surface"] = "area", ["Brep"] = "area vertices solid volume", ["Mesh"] = "area vertices faces closed solid normals face_normals",
         ["Color"] = "red green blue alpha"
     };
 
@@ -117,6 +137,7 @@ public static partial class Editing
         "center" or "start" or "end" or "origin" => "Point",
         "corners" or "vertices" => "Point[]",
         "faces" => "Number[][]",
+        "normals" or "face_normals" => "Vector[]",
         "direction" or "axis" => "Vector",
         "plane" => "Plane",
         "closed" or "solid" => "Boolean",
@@ -148,6 +169,7 @@ public static partial class Editing
     public static string? Signature(string prefix, IReadOnlyDictionary<string, string>? types = null)
     {
         if (CodePrefix(prefix) is not string code) return null;
+        Overload[]? locals = null;
         int depth = 0, commas = 0, firstComma = -1, secondComma = -1;
         for (int i = code.Length - 1; i >= 0; i--)
         {
@@ -157,16 +179,21 @@ public static partial class Editing
             if (depth > 0) { depth--; continue; }
             var token = Regex.Match(code[..i], @"\w+\s*$");
             string name = token.Value.Trim();
-            var signatures = Signatures.Where(s => s.Name == name).ToArray();
+            locals ??= LocalSignatures(code[..(i + 1)]).ToArray();
+            var signatures = locals.Where(s => s.Name == name).ToArray();
+            bool custom = signatures.Length > 0;
+            if (signatures.Length == 0) signatures = Signatures.Where(s => s.Name == name).ToArray();
             if (code[i] != '(' || signatures.Length == 0) { commas = 0; firstComma = secondComma = -1; continue; }
             string before = code[..token.Index].TrimEnd();
             bool pipe = before.EndsWith("|>", StringComparison.Ordinal);
             string firstArg = code[(i + 1)..(firstComma >= 0 ? firstComma : code.Length)].Trim();
-            string receiver = pipe ? Receiver(before, types) :
-                firstArg.Length > 0 ? Receiver(before + "(" + firstArg + ") |> ", types) : "";
+            string kind = "";
+            string receiver = pipe ? Receiver(before, types, out kind) :
+                firstArg.Length > 0 ? Receiver(before + "(" + firstArg + ") |> ", types, out kind) : "";
+            if (custom) receiver = kind;
             int provided = commas + (pipe ? 1 : 0) + (code.Length > i + 1 ? 1 : 0);
             var matching = signatures.Where(s => s.Accepts(receiver) && s.Arity >= provided).ToArray();
-            if (name == "move" && matching.Length > 1 && firstArg.Length > 0)
+            if (!custom && name == "move" && matching.Length > 1 && firstArg.Length > 0)
             {
                 // After a pipe, the first explicit argument selects axis vs XYZ
                 // offsets. The one-number local-normal overload is plane-only.
@@ -183,13 +210,13 @@ public static partial class Editing
 
     // Lower a temporary call at the caret to reuse the parser's lexical scope
     // and type analysis, including incomplete calls around a lambda or output.
-    private static string Receiver(string left, IReadOnlyDictionary<string, string>? types)
+    private static Expr? ProbeExpression(string left)
     {
         var closing = new Stack<char>();
         foreach (char c in left)
         {
             if (c is '(' or '[' or '{') closing.Push(c switch { '(' => ')', '[' => ']', _ => '}' });
-            if (c is ')' or ']' or '}' && (!closing.TryPop(out char close) || close != c)) return "";
+            if (c is ')' or ']' or '}' && (!closing.TryPop(out char close) || close != c)) return null;
         }
         string candidate = left + TypeProbe.Cursor + new string(closing.ToArray());
         Expr root;
@@ -197,10 +224,37 @@ public static partial class Editing
         catch (FormatException)
         {
             try { root = Parser.Parse(candidate + "\n0"); }
-            catch (FormatException) { return ""; }
+            catch (FormatException) { return null; }
         }
-        var probe = new TypeProbe(types);
+        return root;
+    }
+
+    private static IEnumerable<Overload> LocalSignatures(string code)
+    {
+        if (!code.Contains("->")) yield break;
+        for (var root = ProbeExpression(code); root is Let let; root = let.Body)
+        {
+            IEnumerable<Lambda> choices = let.Value switch
+            {
+                Lambda single => [single],
+                Call { Target: Name { Id: "overload" } } group => group.Args.OfType<Lambda>(),
+                _ => []
+            };
+            foreach (var choice in choices)
+                yield return new Overload(let.Id + choice.Signature, choice.Types.FirstOrDefault() ?? "");
+        }
+    }
+
+    private static string Receiver(string left, IReadOnlyDictionary<string, string>? types) =>
+        Receiver(left, types, out _);
+
+    private static string Receiver(string left, IReadOnlyDictionary<string, string>? types, out string kind)
+    {
+        kind = "";
+        if (ProbeExpression(left) is not Expr root) return "";
+        var probe = new TypeProbe(types, probing: true);
         probe.Analyze(root);
+        kind = probe.ReceiverKind;
         return probe.Receiver;
     }
 
@@ -222,15 +276,23 @@ public static partial class Editing
             candidates = (Members.TryGetValue(type, out var names) ? names : string.Join(" ", Members.Values))
                 .Split(' ').Distinct().Select(m => m + " → " + MemberType(m, type));
         }
+        else if (left.EndsWith(':') && Regex.IsMatch(left, @"[(,]\s*[A-Za-z_]\w*\s*:$")
+            && left.LastIndexOf('(') > left.LastIndexOf('{'))
+            candidates = Members.Keys.Concat(["Number", "Boolean", "Text", "List", "Tree", "Function", "Transform"]);
         else if (left.EndsWith(':') && !Regex.IsMatch(left, @"\w\s*:$"))
             candidates = ["X → Vector", "Y → Vector", "Z → Vector"];
         else
         {
             var locals = Regex.Matches(left, @"\b[A-Za-z_]\w*(?=\s*(?:=(?!=)|->))").Select(m => m.Value);
             bool pipe = left.EndsWith("|>", StringComparison.Ordinal);
-            string type = pipe ? Receiver(left, types) : "";
-            var functions = Signatures.Where(s => !pipe || s.Accepts(type)).Select(s => s.Describe(pipe, type));
-            var values = locals.Concat(extra ?? []).Concat(types?.Keys ?? []).Distinct()
+            string kind = "";
+            string type = pipe ? Receiver(left, types, out kind) : "";
+            var custom = LocalSignatures(left).ToArray();
+            var names = custom.Select(s => s.Name).ToHashSet();
+            var functions = custom.Where(s => !pipe || s.Accepts(kind))
+                .Concat(Signatures.Where(s => !names.Contains(s.Name) && (!pipe || s.Accepts(type))))
+                .Select(s => s.Describe(pipe, type));
+            var values = locals.Concat(extra ?? []).Concat(types?.Keys ?? []).Except(names)
                 .Select(id => types != null && types.TryGetValue(id, out string? hint) && hint.Length > 0 ? id + " → " + hint : id);
             candidates = functions.Concat(pipe ? values.Where(v => !v.Contains(" → ")) : values);
             if (!pipe) candidates = candidates.Concat(["origin", "x", "y", "z", "world_xy", "world_yz", "world_zx", "pi",

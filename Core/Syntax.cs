@@ -16,7 +16,33 @@ public sealed record Name(string Id) : Expr
 }
 public sealed record Items(Expr[] Values) : Expr;
 public sealed record Let(string Id, Expr Value, Expr Body) : Expr;
-public sealed record Lambda(string[] Parameters, Expr Body) : Expr;
+public sealed record Lambda(string[] Parameters, Expr Body) : Expr
+{
+    public string?[] Types { get; init; } = new string?[Parameters.Length];
+    public Expr?[] Defaults { get; init; } = new Expr?[Parameters.Length];
+
+    // Typed supplied parameters take precedence over generic ones. Among
+    // equally specific signatures, prefer the one requiring fewer defaults.
+    internal int Match(string[] types)
+    {
+        if (types.Length > Parameters.Length ||
+            types.Length < Parameters.Length && Defaults[types.Length] == null) return -1;
+        int exact = 0;
+        bool unknown = false;
+        for (int i = 0; i < types.Length; i++)
+        {
+            if (Types[i] == null) continue;
+            if (types[i] is "" or "?") unknown = true;
+            else if (Types[i] != types[i]) return -1;
+            else exact++;
+        }
+        // The parser admits at most 16,384 tokens.
+        return unknown ? -2 : (exact + 1) * 16384 - (Parameters.Length - types.Length);
+    }
+
+    internal string Signature => "(" + string.Join(", ", Parameters.Select((name, i) =>
+        name + (Types[i] == null ? "" : ": " + Types[i]) + (Defaults[i] == null ? "" : " = ..."))) + ")";
+}
 public sealed record Call(Expr Target, Expr[] Args) : Expr
 {
     internal Name? Site { get; init; } = Target as Name;

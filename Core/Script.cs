@@ -40,12 +40,13 @@ public sealed class Script
         Visit(program, ModuleExports.ToImmutableHashSet());
         return found;
 
-        void Visit(Expr expr, ImmutableHashSet<string> scope, bool receiver = false)
+        void Visit(Expr expr, ImmutableHashSet<string> scope, bool receiver = false, bool callback = false)
         {
             switch (expr)
             {
                 case Name n when !n.Id.StartsWith(':') && !n.Id.StartsWith('.') && !scope.Contains(n.Id)
-                    && (!known.Contains(n.Id) || receiver && n.Id == "plane") && seen.TryAdd(n.Id, n):
+                    && (!known.Contains(n.Id) || receiver && n.Id == "plane"
+                        || !callback && n.Id is "offset" or "mesh") && seen.TryAdd(n.Id, n):
                     found.Add(n.Id);
                     break;
                 case Let let:
@@ -55,14 +56,30 @@ public sealed class Script
                     Visit(let.Body, scope.Add(let.Id));
                     break;
                 case Lambda lambda:
-                    Visit(lambda.Body, scope.Union(lambda.Parameters));
+                    for (int i = 0; i < lambda.Parameters.Length; i++)
+                    {
+                        if (lambda.Defaults[i] is Expr value) Visit(value, scope);
+                        scope = scope.Add(lambda.Parameters[i]);
+                    }
+                    Visit(lambda.Body, scope);
                     break;
                 case Call call:
                     if (call.Target is not Name) Visit(call.Target, scope);
                     // "plane" can be an input receiver in plane.x and plane |> ...
                     // while plane(...) and map(points, plane) use the constructor.
                     bool receives = call.IsPipe || call.Target is Name member && member.Id.StartsWith('.');
-                    for (int i = 0; i < call.Args.Length; i++) Visit(call.Args[i], scope, receives && i == 0);
+                    // Offset and mesh are common GH input names predating these functions.
+                    // In a callback position keep the function available as a value.
+                    for (int i = 0; i < call.Args.Length; i++)
+                    {
+                        bool functionSlot = call.Target is Name op && op.Id switch
+                        {
+                            "map" or "filter" or "sort_by" or "partition" or "indices" or "branches" => i == 1,
+                            "longest" or "shortest" or "cycle" or "strict" => i == 2,
+                            _ => false
+                        };
+                        Visit(call.Args[i], scope, receives && i == 0, functionSlot);
+                    }
                     break;
                 case Items items:
                     foreach (var value in items.Values) Visit(value, scope);
@@ -116,6 +133,7 @@ internal sealed class Runtime
         if (library != null)
             foreach (var pair in library) globals.Add(pair.Key, pair.Value);
         meter = Num(globals.GetValueOrDefault("meter", 1d));
+        globals["overload"] = (Raw)Overload;
         globals["true"] = true;
         globals["false"] = false;
         globals["pi"] = Math.PI;
@@ -231,6 +249,77 @@ internal sealed class Runtime
         _ => throw new InvalidOperationException("Expected a function.")
     };
 
+    private string ArgumentType(object value) => value switch
+    {
+        object[] => "List",
+        Tree => "Tree",
+        Native or Raw => "Function",
+        bool => "Boolean",
+        string => "Text",
+        _ when Numeric(value) => "Number",
+        _ when globals.GetValueOrDefault("type_of") is Native lookup => (string)lookup([value]),
+        _ => value.GetType().Name
+    };
+
+    private sealed class Closure(Runtime runtime, Lambda lambda, ImmutableDictionary<string, object> env)
+    {
+        internal Lambda Definition => lambda;
+
+        internal object Call(object[] args)
+        {
+            if (args.Length > lambda.Parameters.Length ||
+                args.Length < lambda.Parameters.Length && lambda.Defaults[args.Length] == null)
+            {
+                if (lambda.Defaults.LastOrDefault() == null) Arity("Function", args, lambda.Parameters.Length);
+                throw new InvalidOperationException($"Function expects {lambda.Signature}, received {args.Length} arguments.");
+            }
+            var inner = env;
+            for (int i = 0; i < lambda.Parameters.Length; i++)
+            {
+                var value = i < args.Length ? args[i] : runtime.Eval(lambda.Defaults[i]!, inner);
+                if (lambda.Types[i] is string expected)
+                {
+                    string actual = runtime.ArgumentType(value);
+                    if (actual != expected)
+                        throw new InvalidOperationException($"Parameter '{lambda.Parameters[i]}' expects {expected}, received {actual}.");
+                }
+                inner = inner.SetItem(lambda.Parameters[i], value);
+            }
+            return runtime.Eval(lambda.Body, inner);
+        }
+    }
+
+    private object Overload(object[] functions)
+    {
+        if (functions.Length < 2) throw new InvalidOperationException("overload expects at least two lambdas.");
+        var cases = Array.ConvertAll(functions, f => f is Raw { Target: Closure closure } ? closure :
+            throw new InvalidOperationException("overload expects SLG lambdas. Wrap a built-in in a lambda."));
+        return (Raw)(args =>
+        {
+            var types = Array.ConvertAll(args, ArgumentType);
+            int best = -1;
+            Closure? selected = null;
+            bool ambiguous = false;
+            foreach (var candidate in cases)
+            {
+                Tick();
+                int score = candidate.Definition.Match(types);
+                if (score < 0 || score < best) continue;
+                ambiguous = score == best;
+                best = score;
+                selected = candidate;
+            }
+            if (selected == null || ambiguous)
+            {
+                string problem = ambiguous ? "Ambiguous overload" : "No matching overload";
+                string choices = string.Join(", ", cases.Select(c => c.Definition.Signature));
+                throw new InvalidOperationException($"{problem} for ({string.Join(", ", types)}). Candidates: {choices}.");
+            }
+            // Never catch body or default errors to try a different overload.
+            return selected.Call(args);
+        });
+    }
+
     void Tick()
     {
         if (--remaining < 0) throw new InvalidOperationException("Evaluation budget exceeded.");
@@ -254,7 +343,11 @@ internal sealed class Runtime
                 if (op == "and" ? !first : first) return first;
                 return Boolean(Eval(call.Args[1], env), op);
             }
-            var fn = Eval(call.Target, env);
+            // GH sockets carry data. A socket named offset can still supply the
+            // distance in offset(profile, offset). Callable locals take precedence.
+            var fn = call.Target is Name { Id: "offset" or "mesh" or "plane" } target
+                && env.TryGetValue(target.Id, out var data) && data is not Delegate
+                && globals.TryGetValue(target.Id, out var builtin) ? builtin : Eval(call.Target, env);
             var args = Array.ConvertAll(call.Args, e => Eval(e, env));
             return Invoke(fn, args);
         }
@@ -362,13 +455,7 @@ internal sealed class Runtime
                 Outputs outputs => EvaluateOutputs(outputs, env),
                 Items items => Array.ConvertAll(items.Values, e => Eval(e, env)),
                 Call call => EvaluateCall(call, env),
-                Lambda lambda => (Raw)(args =>
-                {
-                    Arity("Function", args, lambda.Parameters.Length);
-                    var inner = env;
-                    for (int i = 0; i < args.Length; i++) inner = inner.SetItem(lambda.Parameters[i], args[i]);
-                    return Eval(lambda.Body, inner);
-                }),
+                Lambda lambda => (Raw)new Closure(this, lambda, env).Call,
                 _ => throw new InvalidOperationException("Unknown expression.")
             };
         }

@@ -1,0 +1,14 @@
+// Seven anchors along the floor
+anchors = point(range(7) * 1m, 0)
+// --- anchors
+// Project onto a sloping rail
+rail = line(point(0, 1m), point(6m, 3m))
+feet = rail
+  |> closest_point(anchors)
+ties = line(anchors, feet)
+out {
+  guide: rail,
+  cables: ties,
+  pads: circle(ties.start, ties.length / 8),
+  total: sum(ties.length)
+}

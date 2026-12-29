@@ -1,0 +1,52 @@
+# By default run only managed checks. -Native requires an initialized Rhino runtime.
+param(
+    [string]$Rhino = 'C:/Program Files/Rhino 8',
+    [string]$Bin = "$PSScriptRoot/../Grasshopper/bin/Release/net8.0",
+    [switch]$Native
+)
+$ErrorActionPreference = 'Stop'
+foreach ($file in "$Rhino/System/RhinoCommon.dll", "$Bin/Slg.Core.dll", "$Bin/Slg.Grasshopper.gha") {
+    [void][Reflection.Assembly]::LoadFrom($file)
+}
+$library = [Slg.Geometry]::Library(1000)
+
+function Assert-SolidFailure([string]$Source, [string]$Expected) {
+    try { [void][Slg.Script]::Compile($Source).Run($null, $library) }
+    catch {
+        if (!$_.Exception.ToString().Contains($Expected)) { throw }
+        return
+    }
+    throw "Expected failure for $Source"
+}
+
+Assert-SolidFailure 'solid_extrude(circle(3), vector(0,0))' 'nonzero vector'
+Assert-SolidFailure 'solid_extrude(line(origin, point(1,0)), :Z)' 'closed planar profile'
+Assert-SolidFailure 'arc(3,180deg) |> solid_extrude(:X)' 'closed planar profile'
+Assert-SolidFailure 'solid_extrude(rec(1,2), :Z, 0)' 'tolerance'
+Assert-SolidFailure 'cap(point(1,2))' 'surface or Brep'
+Assert-SolidFailure 'cap(origin, -1)' 'tolerance'
+foreach ($op in 'union','intersection','difference') {
+    Assert-SolidFailure "box(5,5,5) |> $op(1)" 'closed Breps'
+    Assert-SolidFailure "$op(sphere(2), cylinder(3,4), -1)" 'tolerance'
+    Assert-SolidFailure "$op(box(5,5,5), sphere(2), 1, 2)" 'closed Breps'
+}
+$volumes = [Slg.Script]::Compile('box([1,2],3,4).volume').Run($null, $library)
+if (($volumes -join ',') -ne '12,24') { throw 'Analytic volume regression' }
+Write-Output 'Solid signatures, invalid profiles, tolerance checks and analytic volumes passed'
+if (!$Native) { Write-Output 'Native solid construction and Boolean checks skipped'; return }
+
+function Assert-SolidVolume([string]$Source, [double]$Expected) {
+    $value = [Slg.Script]::Compile($Source).Run($null, $library)
+    if ($value -isnot [double] -or ![double]::IsFinite($value) -or [Math]::Abs($value - $Expected) -gt 1e-4) {
+        throw "Volume of $Source should be $Expected, received $value"
+    }
+}
+
+Assert-SolidFailure 'solid_extrude(rec(2,3), :X)' 'out of the profile plane'
+Assert-SolidVolume 'rec(2,3) |> solid_extrude(vector(1,0,-4)).volume' 24
+Assert-SolidVolume 'circle(2) |> extrude(:Z * 4) |> cap().volume' (16 * [Math]::PI)
+$pair = 'a = box(2,2,2); b = box(point(1,1,1),2,2,2); '
+Assert-SolidVolume ($pair + 'sum(union(a,b).volume)') 15
+Assert-SolidVolume ($pair + 'sum(intersection(a,b).volume)') 1
+Assert-SolidVolume ($pair + 'sum(difference(a,b).volume)') 7
+Write-Output 'Native solids, capping, volumes and pairwise Boolean checks passed'

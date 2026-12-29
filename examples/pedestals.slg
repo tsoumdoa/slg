@@ -1,0 +1,17 @@
+// Floor and wall mounting points
+mounts = [origin, plane(point(2m, 0, 1m), :Y)]
+// --- mounts
+// Lift points vertically and planes along their normals
+lift = overload(
+  (p: Point, d: Number = 900mm) -> move(p, :Z, d),
+  (p: Plane, d: Number = 300mm) -> move(p, d)
+)
+heads = mounts
+  |> map(lift)
+bases = circle(mounts, 200mm)
+tops = circle(heads, 250mm)
+out {
+  bases: bases,
+  tops: tops,
+  stems: line(bases.center, tops.center)
+}

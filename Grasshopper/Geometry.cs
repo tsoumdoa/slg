@@ -135,6 +135,11 @@ public static class Geometry
         ShapeOps.Register(lib);
         CurveOps.Register(lib);
         TransformOps.Register(lib);
+        ProfileOps.Register(lib);
+        QueryOps.Register(lib);
+        SurfaceOps.Register(lib);
+        SolidOps.Register(lib);
+        MeshOps.Register(lib);
         return lib;
     }
 
@@ -253,16 +258,28 @@ public static class Geometry
         }
     }
 
-    private static object WithCurve(object profile, Func<Curve, object> evaluate)
+    // All modeling operations take a positive tolerance in model units.
+    // Keep the fallback independent of the active document for headless evaluation.
+    internal static double Tolerance(object? value, double meter) =>
+        (value ?? meter * 0.00001) is double d && d > 0 && double.IsFinite(d)
+            ? d : throw Expected("a positive finite tolerance in model units");
+
+    // The caller owns the result. Never dispose a curve borrowed from a GH input.
+    internal static Curve CopyCurve(object profile) => profile switch
+    {
+        Curve curve => curve.DuplicateCurve() ?? throw Expected("a duplicable curve"),
+        Circle circle => new ArcCurve(circle),
+        Arc arc => new ArcCurve(arc),
+        Ellipse ellipse => ellipse.ToNurbsCurve() ?? throw Expected("a valid ellipse"),
+        Rectangle3d rectangle => new PolylineCurve(rectangle.ToPolyline()),
+        Line line => new LineCurve(line),
+        _ => throw Expected("a curve, circle, rectangle, line, arc or ellipse")
+    };
+
+    internal static object WithCurve(object profile, Func<Curve, object> evaluate)
     {
         if (profile is Curve curve) return evaluate(curve);
-        using Curve temporary = profile switch
-        {
-            Circle circle => new ArcCurve(circle),
-            Rectangle3d rectangle => new PolylineCurve(rectangle.ToPolyline()),
-            Line line => new LineCurve(line),
-            _ => throw Expected("a curve, circle, rectangle or line")
-        };
+        using var temporary = CopyCurve(profile);
         return evaluate(temporary);
     }
 

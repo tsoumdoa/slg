@@ -125,6 +125,8 @@ public sealed class Parser
                     break;
                 case Lambda lambda:
                     pending.Push((lambda.Body, level + 1));
+                    foreach (var value in lambda.Defaults)
+                        if (value != null) pending.Push((value, level + 1));
                     break;
                 case Call call:
                     pending.Push((call.Target, level + 1));
@@ -180,6 +182,8 @@ public sealed class Parser
         Expr left;
         if (min == 1 && IsLambda())
         {
+            var types = new List<string?>();
+            var defaults = new List<Expr?>();
             string[] parameters;
             if (Take("("))
             {
@@ -192,14 +196,35 @@ public sealed class Parser
                         var name = ReadName();
                         if (names.Contains(name)) throw Error(token, $"Duplicate parameter '{name}'");
                         names.Add(name);
+                        string? type = null;
+                        if (Take(":"))
+                        {
+                            var typeToken = Current;
+                            type = ReadName();
+                            if (type is not ("Number" or "Boolean" or "Text" or "List" or "Tree" or "Function"
+                                or "Plane" or "Box" or "Arc" or "Interval" or "Transform" or "Color" or "Mesh"
+                                or "Brep" or "Sphere" or "Cylinder" or "Ellipse" or "Point" or "Vector" or "Line"
+                                or "Circle" or "Rectangle" or "Curve" or "Surface"))
+                                throw Error(typeToken, $"Unknown parameter type '{type}'. Use a type such as Number, Point or Plane");
+                        }
+                        types.Add(type);
+                        if (Take("=")) defaults.Add(Expression());
+                        else if (defaults.Count > 0 && defaults[^1] != null)
+                            throw Error(token, $"Required parameter '{name}' must precede optional parameters");
+                        else defaults.Add(null);
                     } while (Take(","));
                     Expect(")");
                 }
                 parameters = names.ToArray();
             }
-            else parameters = [ReadName()];
+            else
+            {
+                parameters = [ReadName()];
+                types.Add(null);
+                defaults.Add(null);
+            }
             Expect("->");
-            left = new Lambda(parameters, Expression());
+            left = new Lambda(parameters, Expression()) { Types = types.ToArray(), Defaults = defaults.ToArray() };
         }
         // "not a == b" reads as "not (a == b)" and stops before "and" / "or".
         // A bare "not" in map(items, not) is the same first-class predicate.
@@ -250,17 +275,14 @@ public sealed class Parser
     {
         if (Identifier(Current.Text)) return tokens[index + 1].Text == "->";
         if (Current.Text != "(") return false;
-        int i = index + 1;
-        if (tokens[i].Text != ")")
+        // Defaults can contain nested calls and lambdas.
+        int nesting = 1;
+        for (int i = index + 1; i < tokens.Count - 1; i++)
         {
-            while (Identifier(tokens[i].Text))
-            {
-                i++;
-                if (tokens[i].Text != ",") break;
-                i++;
-            }
+            if (tokens[i].Text == "(") nesting++;
+            else if (tokens[i].Text == ")" && --nesting == 0) return tokens[i + 1].Text == "->";
         }
-        return tokens[i].Text == ")" && tokens[i + 1].Text == "->";
+        return false;
     }
 
     private Expr Atom()

@@ -86,9 +86,32 @@ function Test-ExampleArchive($path, $sources, $expected) {
     Write-Output "$path verified (blocks $($sources.Count), wires $wireCount, outputs $($expected.Count))"
 }
 
-foreach ($name in 'canopies', 'terraces', 'braces', 'frame', 'local-axes', 'conditional-grid', 'mixed-filter') {
+foreach ($name in 'canopies', 'terraces', 'braces', 'frame', 'local-axes', 'conditional-grid', 'mixed-filter', 'attractor', 'splice', 'pedestals') {
     $text = [IO.File]::ReadAllText("$PSScriptRoot/../examples/$name.slg")
     $expected = [Slg.Script]::Compile($text).RunOutputs($null, $library)
+    # Also check design dimensions independently of the archive round trip.
+    switch ($name) {
+        'attractor' {
+            if ($expected['cables'].Length -ne 7 -or [Math]::Abs($expected['total'] - 13.3328828746567) -gt 1e-9) {
+                throw 'Attractor cable schedule changed'
+            }
+        }
+        'pedestals' {
+            $stems = $expected['stems']
+            if ($stems.Length -ne 2 -or [Math]::Abs($stems[0].Direction.Z - 0.9) -gt 1e-9 -or
+                [Math]::Abs($stems[1].Direction.Y - 0.3) -gt 1e-9) { throw 'Incorrect overload or default distance' }
+        }
+        'splice' {
+            $lower = $expected['bottom'].Branches
+            $upper = $expected['top'].Branches
+            if ($lower.Count -ne 6 -or $upper.Count -ne 6) { throw 'Missing splice branches' }
+            foreach ($i in 0..5) {
+                $z = $lower["$i"][0].To.Z
+                if ([Math]::Abs($z - (0.75 + $i * 0.3)) -gt 1e-9 -or
+                    [Math]::Abs($upper["$i"][0].From.Z - $z - 0.03) -gt 1e-9) { throw "Incorrect joint on fin $i" }
+            }
+        }
+    }
     $parts = $text -csplit '(?m)^// --- (\w+)\r?$'
     $sources = for ($i = 0; $i -lt $parts.Count; $i += 2) {
         $source = $parts[$i].Trim()

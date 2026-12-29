@@ -26,10 +26,13 @@ out { points: pts, count: len(pts) }
 
 ## Wired examples
 
-The local Windows package includes seven Grasshopper definitions, including the single-block [Lifted frame](examples/frame.slg). Open one with SLG installed and zoom to the geometry in Rhino. Each linked script also runs as a single block.
+The local Windows package includes ten Grasshopper definitions, including the single-block [Lifted frame](examples/frame.slg). Open one with SLG installed and zoom to the geometry in Rhino. Each linked script also runs as a single block.
 
 | Example | What to check |
 | --- | --- |
+| [Attractor](examples/attractor.slg) | Project seven anchors onto a sloping rail. The ties total about 13.333 m. |
+| [Splice](examples/splice.slg) | Split six fins at staggered heights and leave a 30 mm joint in each. |
+| [Pedestals](examples/pedestals.slg) | A single function raises points vertically by 900 mm and planes along their normal by 300 mm. |
 | [Local axes](examples/local-axes.slg) | Compare 60 mm along local X, world Z and the plane normal. |
 | [Conditional grid](examples/conditional-grid.slg) | Five stations become three bays labeled short, tall, short. Total area is 7 m². |
 | [Mixed filter](examples/mixed-filter.slg) | One of four items is a circle with radius greater than 1 m. |
@@ -39,7 +42,7 @@ The local Windows package includes seven Grasshopper definitions, including the 
 
 In Canopies, edit the middle block and type `pads.` to see rectangle members. Try `pads.center.` to switch to point members. Press Esc to dismiss suggestions and Esc again to cancel.
 
-## Editing blocks in v0.5
+## Editing blocks in v0.6
 
 Start a script with a `//` comment to title the panel. Drag the lower-right corner to resize. Right-click **Fit panel to code** to restore automatic sizing. The header minus and plus collapse and expand while keeping the sockets available. Automatic previews show up to 12 rows and 96 characters per row. Resize to see more.
 
@@ -100,7 +103,7 @@ global = plane
 out { a: local.origin, b: global.origin }
 ```
 
-Here local X points along world Y. In millimeters the two origins are (0, 60, 0) and (0, 0, 60). Bare 60 means 60 model units. The direction shortcut accepts a named frame's .x, .y or .z, or an absolute axis `:X`, `:Y`, `:Z`, followed by a distance stage. Use `move` for arbitrary vectors. An unbound `plane` in `plane.x` or at the start of a pipe creates an input. In `plane(origin)` it names the constructor.
+Here local X points along world Y. In millimeters the two origins are (0, 60, 0) and (0, 0, 60). Bare 60 means 60 model units. The direction shortcut accepts a named frame's .x, .y or .z, or an absolute axis `:X`, `:Y`, `:Z`, followed by a distance stage. Use `move` for arbitrary vectors. An unbound `plane` in `plane.x` or at the start of a pipe creates an input. In `plane(origin)` it names the constructor. The data names `mesh` and `offset` also work alongside calls such as `offset(profile, offset)`.
 
 The editor narrows built-in signatures using the piped value. The runtime chooses by argument count and actual types for each matched item.
 
@@ -131,7 +134,33 @@ Comparisons bind before `not`, then `and`, then `or`. The type check above preve
 
 - `partition(items, predicate)` returns two lists in order, passing then failing. For a flat list use `at(groups, 0)` and `at(groups, 1)` to split them into outputs.
 - `indices(items, predicate)` returns zero-based matching positions. With an existing boolean list use `mask(items, flags)` to keep matches or `dispatch(items, flags)` for both groups. Shorter nonempty lists repeat their final item.
-- User functions have a single parameter list. To vary behavior by type, define `lift = g -> if(is_type(g, "Plane"), move(g, 60mm), move(g, :Z, 60mm))` and use `map(items, lift)`. Repeated declarations of the same name are errors.
+## Defining your own overloads
+
+The [Pedestals](examples/pedestals.slg) example uses a single name for two mounting details.
+
+```slg
+lift = overload(
+  (p: Point, d: Number = 900mm) -> move(p, :Z, d),
+  (p: Plane, d: Number = 300mm) -> move(p, d)
+)
+mounts = [origin, plane(point(2m, 0, 1m), :Y)]
+out {
+  standard: map(mounts, lift),
+  custom: map(mounts, p -> lift(p, 450mm))
+}
+```
+
+Use a parenthesized parameter list for annotations and defaults. Omit the type for a generic parameter. Defaults must trail required arguments and can refer to earlier parameters. A default runs only when omitted. As elsewhere, units convert to the current model.
+
+- Dispatch first checks arity and exact supplied types. The most typed matches win, then the fewest omitted defaults. A tie or a missing match reports candidate signatures. A failing body propagates its error.
+- Use SLG names such as `Number`, `Text`, `Point`, `Plane` and `Brep`. User functions receive whole values including `List`, `Tree` and `Function`. Use `map` for item-by-item dispatch. A pipe supplies the first argument.
+- Define the overload once in a shared Panel connected to **lib** to reuse it across blocks. Wrap built-ins in lambdas when making an overload.
+
+## Modeling in 0.6
+
+The [modeling guide](docs/Modeling.md) covers closest points, intersections, splitting and joining, fillets and offsets, lofts, sweeps, planar regions, UV subdivision, solid extrusion, capping, Booleans and mesh creation and editing. Operations with several possible results return lists. A fixed default tolerance of 0.01 mm keeps results independent of document tolerance. Supply a positive tolerance where needed.
+
+Native geometry creation needs Rhino. The new headless examples exercise managed code and Grasshopper wire conversion. The native checks are separate.
 
 ## Lists and trees
 
@@ -181,14 +210,16 @@ The plugin outputs are under `Grasshopper/bin/Release/net8.0`. Core tests run wi
 pwsh -NoProfile -File tools/PanelSmoke.ps1
 pwsh -NoProfile -File tools/GeometrySmoke.ps1
 pwsh -NoProfile -File tools/EditorSmoke.ps1
-foreach ($name in 'Vector','Plane','Shape','Curve','Transform') {
+foreach ($name in 'Vector','Plane','Shape','Curve','Transform','Query','Profile','Surface','Solid','Mesh','Topology') {
     pwsh -NoProfile -File "tools/${name}Smoke.ps1"
 }
 pwsh -NoProfile -File tools/BuildExamples.ps1
 pwsh -NoProfile -File tools/Coverage.ps1
 ```
 
-PanelSmoke includes the host and v0.1 migration checks. EditorSmoke runs SolverSmoke using real components and trees with a test implementation of Grasshopper data access. BuildExamples creates and reads back the seven definitions in `artifacts/Examples` and compares their results with the standalone scripts. None of these starts Rhino or installs SLG.
+PanelSmoke includes the host and v0.1 migration checks. EditorSmoke runs SolverSmoke using real components and trees with a test implementation of Grasshopper data access. BuildExamples creates and reads back the ten definitions in `artifacts/Examples` and compares their results with the standalone scripts. None of these starts Rhino or installs SLG.
+
+To run the optional kernel checks, use `pwsh -NoProfile -File tools/NativeSmoke.ps1` with licensed Rhino 8. This starts an isolated, time-limited RhinoCore worker. A startup timeout leaves those operations unverified.
 
 For a live canvas check, load [stations](examples/stations.slg), wire both outputs and swap their declaration order. Check Undo and Redo, save and reopen, then remove and restore a wired name. Try [rows](examples/rows.slg) for empty branches and [columns](examples/columns.slg) for surface previews. Verify shared Panel edits update multiple blocks.
 

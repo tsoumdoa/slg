@@ -1,6 +1,6 @@
 # What SLG covers in Rhino 8 and Grasshopper 1
 
-SLG works best for placing geometry in local frames, shaping profiles, transforming geometry, querying measurements and filtering lists or trees. A plane is a first-class value. A mesh or Brep is chiefly something to bring in on a wire and inspect. For booleans, lofts, mesh repair and other advanced construction, use Grasshopper components between SLG blocks.
+SLG 0.6 adds [profile, surface, solid and mesh modeling](Modeling.md). The matrix describes the registered API. Managed checks cover analytical geometry and data handling. Native Rhino construction, trimming and Booleans still need kernel verification in this environment.
 
 ## Measuring coverage
 
@@ -10,9 +10,9 @@ The local audit used RhinoCommon and Grasshopper **8.36.26296.17001**. The count
 | --- | --- | --- |
 | RhinoCommon | 275 exported types under Rhino.Geometry, 213 declared public constructors, 1,227 declared public properties, 2,438 declared public methods | Includes subnamespaces, enums, nested types, options and helpers. Overloads count separately. Inherited members and special-name methods such as property accessors and operators are excluded from member totals. |
 | Grasshopper.dll | 93 public concrete, closed implementations of IGH_Goo. Of these, 50 belong to Grasshopper.Kernel.Types and 43 to Rhino integration namespaces. | Goo is the wrapper used on GH wires. This measures data types, excluding installed component libraries, user objects and third-party plug-ins. |
-| SLG | 97 registered function names and 33 distinct dot names. 19 GH wrapper classes have explicit editor type mappings. | A name is counted once across all receiver types and overloads. Constants, operators and special forms such as if are separate. A type hint is no guarantee of construction, conversion or editing support. |
+| SLG | 118 registered function names and 35 distinct dot names. 19 GH wrapper classes have explicit editor type mappings. | A name is counted once across all receiver types and overloads. Constants, operators and special forms such as if are separate. A type hint is no guarantee of construction, conversion or editing support. |
 
-Dividing 97 by 2,438 would give a misleading result. For example, one SLG move operation can translate several value types or duplicate and transform a GeometryBase object. Many data operations have no direct RhinoCommon equivalent. Neither the entire Rhino document API nor every component ever shipped for Grasshopper is part of the inventory.
+Dividing 118 by 2,438 would give a misleading result. For example, one SLG move operation can translate several value types or duplicate and transform a GeometryBase object. Many data operations have no direct RhinoCommon equivalent. Neither the entire Rhino document API nor every component ever shipped for Grasshopper is part of the inventory.
 
 ### Reproduce the audit
 
@@ -39,12 +39,12 @@ In the headless audit, all 17 construction probes produced a value. **13 retaine
 | Line | line, trim of a line | start, end, direction, length, closed, reverse_curve, point_at, divide | Distinct endpoints required |
 | Rectangle | rec with an optional point or plane | corners, center, width, height, area, length, plane | Four corners, no repeated endpoint |
 | Circle, arc, ellipse | circle, arc, ellipse | plane, center, start, end, length, closed, point_at, trim, divide, extrude | Circle and arc expose radius and diameter. Arc exposes angle. Ellipse exposes radius_x and radius_y. |
-| General curve | From wire, polyline, trimmed profile | start, end, length, closed, reverse_curve, point_at, trim, divide, extrude | No general offset, intersection, fillet or NURBS control-point authoring |
+| General curve | From wire, polyline, trim, split_curve, offset, join_curves, fillet | start, end, length, closed, reverse_curve, point_at, trim, divide, divide_length, extrude, closest_point, intersections | Planar offsets, corner fillets, no NURBS control-point authoring |
 | Box | box with dimensions or three increasing intervals, bounds | width, depth, height, area, volume, center, plane, corners | bounds computes a world-aligned box per item |
-| Sphere, cylinder | sphere, cylinder | plane, center, radius, diameter, area, volume. Cylinder adds axis and height. | Cylinder area includes the two caps. These are analytic solids, without Boolean operations. |
-| Surface | From wire or extrude | area, surface_at, normal_at, bounds | Sampling uses normalized parameters. No loft, sweep or surface splitting. |
-| Brep | From wire | area, vertices, solid, bounds. Single-face Breps also support surface_at and normal_at. | No general face topology editing or solid booleans |
-| Mesh | From wire | vertices, faces as index lists, area, closed, solid, bounds | No mesh construction, remeshing or welding |
+| Sphere, cylinder | sphere, cylinder | plane, center, radius, diameter, area, volume. Cylinder adds axis and height. | Cylinder area includes the two caps. Boolean operations return Breps. |
+| Surface | From wire, extrude, subdivide_uv | area, surface_at, normal_at, closest_point, bounds, cap | UV grid requires an untrimmed surface or untrimmed single-face Brep |
+| Brep | From wire, loft, sweep, planar, cap, solid_extrude, union, difference, intersection | area, vertices, solid, bounds, closest_point, volume for closed solids. Single-face sampling | Pairwise Booleans on closed solids, single-rail sweep |
+| Mesh | From wire or mesh | vertices, faces, normals, face_normals, set_vertex, triangulate, flip_mesh, closest_point, area, closed, solid, bounds | Triangles and quads. No remeshing or welding |
 | Transform | translation, scaling, compose or from wire | transform applies the result. compose(a, b) applies a then b. | Scaling constructor uses a positive uniform factor. Not all transforms preserve analytic shapes. |
 
 Use `point_at` and `trim` with fractions of the parameter domain. These do not generally represent arc-length fractions. Rectangle edges each span one quarter. Ellipse sampling uses a fraction of a turn. Native curve conversions, trims and mass properties need Rhino.
@@ -71,5 +71,5 @@ A single GH branch at {0} becomes a scalar for one item or a list otherwise. Oth
 ## Where to extend next
 
 1. Verify native, preview and save/reopen behavior for analytic geometry, trimmed surfaces and heterogeneous trees in live Rhino.
-2. Prioritize routine geometry gaps such as closest-point queries, intersections, offsets, joins and planar regions. Define tolerances and one-to-many result paths before adding overloads.
-3. Add surface and solid construction, then mesh authoring, based on actual workflows. Keep SubD, annotations, model attributes, fields, complex numbers, arbitrary matrices and document mutation outside the basic coverage claim.
+2. Exercise the native modeling suite on several model scales, checking orientation, tolerances, seams and one-to-many paths.
+3. Further gaps include SubD, general topology editing, annotations, model attributes, fields, complex numbers, arbitrary matrices and document mutation.

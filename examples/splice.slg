@@ -1,0 +1,18 @@
+// Six vertical fins
+bases = point(range(6) * 600mm, 0)
+fins = line(bases, bases + :Z * 3m)
+// --- fins
+// Stagger the splice heights
+pieces = fins
+  |> split_curve(series(0.25, 0.1, 6))
+// --- pieces
+// Open a 30 mm joint in every fin
+lower = pieces
+  |> branches(first)
+upper = pieces
+  |> branches(last)
+out {
+  bottom: lower,
+  top: line(upper.start + :Z * 30mm, upper.end),
+  joints: lower.end
+}
