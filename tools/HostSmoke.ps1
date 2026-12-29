@@ -158,6 +158,25 @@ try {
     $editor = $canvas.Controls | Where-Object { $_.GetType().Name -eq 'BlockEditor' }
     Assert-Slg ($editor.Parent -eq $canvas) "Editor missing from canvas"
     $code = $editor.Controls | Where-Object { $_ -is [Windows.Forms.RichTextBox] }
+    $canvas.Viewport.set_Zoom($false, 2)
+    $canvas.Viewport.ComputeProjection()
+    $startPivot = $attr.Pivot
+    $code.Select(1, 4)
+    foreach ($dx in 40, -60, 0) {
+        $attr.Pivot = [Drawing.PointF]::new(($startPivot.X+$dx), ($startPivot.Y+$dx))
+        $attr.ExpireLayout()
+        $attr.PerformLayout()
+        $box = $attr.GetType().GetProperty('CodeBounds',36).GetValue($attr)
+        $corner = [Drawing.Point]::Round($canvas.Viewport.ProjectPoint($box.Location))
+        $end = [Drawing.Point]::Round($canvas.Viewport.ProjectPoint([Drawing.PointF]::new($box.Right,$box.Bottom)))
+        Assert-Slg ($editor.Left -eq $corner.X -and $editor.Bottom -eq $end.Y) "Detached inline editor"
+        Assert-Slg ($code.SelectionLength -eq 4) "Moving lost selection"
+        foreach ($b in $editor.Controls | Where-Object { $_ -is [Windows.Forms.Button] }) {
+            Assert-Slg (($editor.Top + $b.Bottom) -le $corner.Y) "Actions must fit in header"
+        }
+        $bmp = [Drawing.Bitmap]::new($editor.Width,$editor.Height)
+        try { $editor.DrawToBitmap($bmp,$editor.ClientRectangle) } finally { $bmp.Dispose() }
+    }
     # Exercise the same parent preview route that forwards typing to Rhino.
     $parent = [Windows.Forms.Form]::new()
     $parent.KeyPreview = $true

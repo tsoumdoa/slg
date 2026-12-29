@@ -280,6 +280,8 @@ public sealed partial class BlockComponent : GH_Component
             ApplySource(editor.Source);
     }
 
+    private Action? positionEditor;
+
     private void EditInline(GH_Canvas canvas, PointF click)
     {
         if (canvas.Controls.OfType<BlockEditor>().FirstOrDefault() is { } open)
@@ -301,15 +303,17 @@ public sealed partial class BlockComponent : GH_Component
             var corner = Project(box.Location);
             var end = Project(new PointF(box.Right, box.Bottom));
             editor.AnchorToCode(Rectangle.FromLTRB(corner.X, corner.Y, end.X, end.Y),
-                canvas.ClientSize, canvas.Viewport.Zoom);
+                Project(Attributes.Bounds.Location).Y, canvas.Viewport.Zoom);
         }
         void Reposition(object? sender, EventArgs e) => Position();
         void Changed(GH_Canvas sender, GH_CanvasDocumentChangedEventArgs e) => editor.Dispose();
         editor.Disposed += (_, _) =>
         {
+            positionEditor = null;
             canvas.DocumentChanged -= Changed;
             canvas.Resize -= Reposition;
             canvas.ViewportChanged -= Reposition;
+            canvas.Invalidate();
         };
         editor.Finish = apply =>
         {
@@ -319,6 +323,7 @@ public sealed partial class BlockComponent : GH_Component
             editor.Dispose();
             canvas.Focus();
         };
+        positionEditor = Position;
         canvas.Controls.Add(editor);
         canvas.DocumentChanged += Changed;
         canvas.Resize += Reposition;

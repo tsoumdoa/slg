@@ -96,6 +96,7 @@ public sealed partial class BlockComponent
             var body = LayoutBounds(owner, m_innerBounds);
             Bounds = RectangleF.FromLTRB(body.Left, body.Top - Header, body.Right, body.Bottom + footer);
             toggle = new RectangleF(Bounds.Right - 25, Bounds.Top, 25, Header);
+            owner.positionEditor?.Invoke();
         }
 
         private static void ExpandPorts(List<IGH_Param> ports, bool input)
@@ -155,10 +156,11 @@ public sealed partial class BlockComponent
             DrawMark(g, box.Left + 6, box.Top + 3, 17, accent);
             g.DrawString("SLG", bold, state, new RectangleF(box.Left + 26, box.Top, 26, Header), fmt);
             float badge = folded.Length == 0 || scrub != null ? 0 : 60;
-            g.DrawString(scrub == null ? owner.errorCaption ?? title : $"{scrub.Value}   ↔   Esc cancels",
+            if (owner.positionEditor == null)
+                g.DrawString(scrub == null ? owner.errorCaption ?? title : $"{scrub.Value}   ↔   Esc cancels",
                 scrub == null ? ui : bold, scrub == null ? (owner.errorCaption == null ? ivory : state) : amber,
                 new RectangleF(box.Left + 54, box.Top, box.Width - 82 - badge, Header), fmt);
-            if (badge > 0)
+            if (badge > 0 && owner.positionEditor == null)
             {
                 fmt.Alignment = StringAlignment.Far;
                 g.DrawString(folded, ui, muted, new RectangleF(toggle.Left - badge, box.Top, badge - 4, Header), fmt);

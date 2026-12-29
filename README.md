@@ -62,7 +62,7 @@ The local Windows package includes fourteen Grasshopper definitions, including t
 
 In Canopies, edit the middle block and type `pads.` to see rectangle members. Try `pads.center.` to switch to point members. Press Esc to dismiss suggestions and Esc again to cancel.
 
-## Editing blocks in v0.8.1
+## Editing blocks in v0.8.2
 
 **Alt+drag a number** horizontally on an expanded saved panel. Eight screen pixels change the last written digit by one. For example, drag `1.20m` right 16 pixels for `1.22m`. The header shows the pending value. Release to apply once, or press Esc to cancel. Units, precision and exponent spelling survive. Strings and comments are excluded.
 
@@ -72,7 +72,7 @@ Hover a name or move the caret onto it for its inferred type. **F1** opens the s
 
 Start a script with a `//` comment to title the panel. Drag the lower-right corner to resize. Right-click **Fit panel to code** to restore automatic sizing. The header minus and plus collapse and expand while keeping the sockets available. Automatic previews show up to 12 rows and 96 characters per row. Resize to see more.
 
-Double-click a line to edit it in place. The editor follows the canvas zoom and shares the panel’s line numbers and syntax colors. **Format** tidies the draft, **Cancel** discards it and **▶ Run** formats and solves it. Right-click **Edit SLG…** for a separate dialog. The editor shows ports and syntax diagnostics without executing the draft.
+Double-click a line to edit it in place. Drag the SLG logo to move the block while editing. The actions stay in the top bar. Hover over the hint for details. The editor follows the canvas zoom and shares the panel’s line numbers and syntax colors. **Format** tidies the draft, **Cancel** discards it and **▶ Run** formats and solves it. Right-click **Edit SLG…** for a separate dialog. The editor shows ports and syntax diagnostics without executing the draft.
 
 | Key | Action |
 | --- | --- |
