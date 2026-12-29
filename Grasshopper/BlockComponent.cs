@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Grasshopper.GUI;
 using Grasshopper.GUI.Canvas;
 using Grasshopper.Kernel;
@@ -96,9 +97,10 @@ public sealed partial class BlockComponent : GH_Component
                 if (!inputs.TryAdd(name, ReadData(data)))
                     throw new InvalidOperationException($"Duplicate input name '{name}'. Rename one of the inputs.");
             }
-            var missing = required.Except(inputs.Keys).ToArray();
-            if (missing.Length > 0)
-                throw new InvalidOperationException($"Missing input: {string.Join(", ", missing)}. Connect data or reapply the script after changing lib.");
+            // Both branches have sockets. Only report missing data when an
+            // expression actually reads that socket (lazy if/and/or).
+            foreach (string name in required)
+                inputs.TryAdd(name, new MissingInput(name));
 
             var results = compiled.RunOutputs(inputs, library);
             // Convert every result before publishing any of them.
@@ -130,7 +132,11 @@ public sealed partial class BlockComponent : GH_Component
             foreach (var item in items)
             {
                 if (item is Delegate) throw new InvalidOperationException($"Output '{name}': call the function before returning it.");
-                output.Append(GH_Convert.ToGoo(item), path);
+                var goo = GH_Convert.ToGoo(item)
+                    ?? throw new InvalidOperationException($"Output '{name}': Grasshopper cannot convert {item.GetType().Name}.");
+                if (item is Rhino.Geometry.Sphere or Rhino.Geometry.Cylinder or Rhino.Geometry.Ellipse or string)
+                    OriginalValues.GetValue(goo, _ => item);
+                output.Append(goo, path);
             }
         }
         return output;
@@ -148,7 +154,13 @@ public sealed partial class BlockComponent : GH_Component
             KeyValuePair.Create(string.Join(";", path.Indices), data.Branches[i].Select(Unwrap).ToArray())));
     }
 
-    private static object Unwrap(IGH_Goo? goo) => goo?.ScriptVariable() switch
+    // GH converts analytic shapes to previewable curves/Breps and text to GH_String.
+    // Preserve their exact SLG values on direct wires, while leaving ordinary GH
+    // components and their native casts untouched. The keys do not retain old solves.
+    private static readonly ConditionalWeakTable<IGH_Goo, object> OriginalValues = new();
+
+    private static object Unwrap(IGH_Goo? goo) =>
+        goo != null && OriginalValues.TryGetValue(goo, out var original) ? original : goo?.ScriptVariable() switch
     {
         null => throw new InvalidOperationException("Remove null items from the input before running SLG."),
         IConvertible number when number is int or long or float or decimal or short or byte =>

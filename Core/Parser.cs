@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Slg;
@@ -7,7 +8,7 @@ public sealed class Parser
 {
     private readonly record struct Token(string Text, int Line, int Column);
     internal static readonly Regex Lexeme = new(
-        @"\G(?:[ \t]+|\r\n?|\n|//[^\r\n]*|[A-Za-z_][A-Za-z_0-9]*|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[A-Za-z]*|\|>|->|==|!=|<=|>=|[-+*/%(),;.=<>{}:\[\]])",
+        """\G(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|[ \t]+|\r\n?|\n|//[^\r\n]*|[A-Za-z_][A-Za-z_0-9]*|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[A-Za-z]*|\|>|->|==|!=|<=|>=|[-+*/%(),;.=<>{}:\[\]])""",
         RegexOptions.CultureInvariant);
 
     private readonly List<Token> tokens = [];
@@ -24,6 +25,8 @@ public sealed class Parser
         while (pos < source.Length)
         {
             var match = Lexeme.Match(source, pos);
+            if (!match.Success && source[pos] == '"')
+                throw Error(new("\"", line, pos - start + 1), "Unterminated text literal. Close it with a double quote");
             if (!match.Success)
                 throw Error(new(source[pos].ToString(), line, pos - start + 1), $"Unexpected character '{source[pos]}'");
             string text = match.Value;
@@ -162,10 +165,12 @@ public sealed class Parser
     private static int Precedence(string op) => op switch
     {
         "|>" => 1,
-        "==" or "!=" => 2,
-        "<" or "<=" or ">" or ">=" => 3,
-        "+" or "-" => 4,
-        "*" or "/" or "%" => 5,
+        "or" => 2,
+        "and" => 3,
+        "==" or "!=" => 4,
+        "<" or "<=" or ">" or ">=" => 5,
+        "+" or "-" => 6,
+        "*" or "/" or "%" => 7,
         _ => 0
     };
 
@@ -196,8 +201,12 @@ public sealed class Parser
             Expect("->");
             left = new Lambda(parameters, Expression());
         }
-        else if (Take("-")) left = new Call(Located(tokens[index - 1], "neg"), [Expression(6)]);
-        else if (Take("+")) left = Expression(6);
+        // "not a == b" reads as "not (a == b)" and stops before "and" / "or".
+        // A bare "not" in map(items, not) is the same first-class predicate.
+        else if (Current.Text == "not" && tokens[index + 1].Text is not ("" or ")" or "]" or "}" or "," or ";" or "|>"))
+            left = new Call(Located(tokens[index++]), [Expression(4)]);
+        else if (Take("-")) left = new Call(Located(tokens[index - 1], "neg"), [Expression(8)]);
+        else if (Take("+")) left = Expression(8);
         else left = Postfix(Atom());
 
         while (Precedence(Current.Text) >= min)
@@ -208,6 +217,17 @@ public sealed class Parser
                 if (Current.Text is "" or "." or ")" or "]" or "}" or "," or ";" or "|>")
                     throw Error(Current, "Expected a function after '|>', e.g. |> move(z)");
                 var start = Current;
+                // Direction stages need a second pipe and a distance. Keep ordinary
+                // calls such as |> sample().x on the normal postfix path.
+                if (start.Text == ":" || Identifier(start.Text) && tokens[index + 1].Text == "."
+                    && tokens[index + 2].Text is "x" or "y" or "z" && tokens[index + 3].Text == "|>")
+                {
+                    var direction = Postfix(Atom());
+                    if (!Take("|>") || Current.Text is "" or "," or ")" or "]" or "}" or ";")
+                        throw Error(Current, "Expected a distance after the direction, e.g. |> :Z |> 60mm");
+                    left = new Call(Located(start, "move"), [left, direction, Expression(2)]) { IsPipe = true };
+                    continue;
+                }
                 var target = Atom();
                 Expr[] args = Current.Line == tokens[index - 1].Line && Take("(") ? Arguments(")") : [];
                 left = Postfix(new Call(target, [left, .. args])
@@ -253,6 +273,17 @@ public sealed class Parser
         }
         if (Take("[")) return new Items(Arguments("]"));
         var token = Current;
+        if (Take(":"))
+        {
+            if (Current.Text is not ("X" or "Y" or "Z")) throw Error(Current, "Expected a world axis :X, :Y or :Z");
+            return Located(token, ":" + tokens[index++].Text);
+        }
+        if (token.Text.StartsWith('"'))
+        {
+            index++;
+            try { return new Text(JsonSerializer.Deserialize<string>(token.Text)!); }
+            catch (JsonException) { throw Error(token, @"Invalid text escape. Use \n, \t, \"" or \\"); }
+        }
         if (Identifier(token.Text)) return Located(tokens[index++]);
         if (token.Text.Length == 0 || !(char.IsAsciiDigit(token.Text[0]) || token.Text[0] == '.'))
             throw Error(token, "Expected an expression");

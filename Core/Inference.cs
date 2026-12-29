@@ -56,7 +56,7 @@ public static partial class Editing
             {
                 "Point3d" => "Point", "Vector3d" => "Vector", "Rectangle3d" => "Rectangle",
                 "Double" or "Integer" or "Int32" => "Number", "String" => "Text",
-                "Number" or "Boolean" or "Text" or "Surface" => token,
+                "Number" or "Boolean" or "Text" or "Surface" or "Transform" => token,
                 _ => Members.ContainsKey(token) ? token : ""
             };
         }
@@ -71,11 +71,14 @@ public static partial class Editing
                 switch (node)
                 {
                     case Number: return "Number";
+                    case Text: return "Text";
                     case Name name when env.TryGetValue(name.Id, out var local): return local;
                     case Name name:
                         return name.Id switch
                         {
-                            "origin" => "Point", "x" or "y" or "z" => "Vector", "pi" or "meter" => "Number",
+                            "origin" => "Point", "x" or "y" or "z" or ":X" or ":Y" or ":Z" => "Vector",
+                            "world_xy" or "world_yz" or "world_zx" => "Plane",
+                            "pi" or "meter" => "Number",
                             "true" or "false" => "Boolean",
                             _ => new Hint("", args => Invoke(name.Id, args))
                         };
@@ -114,15 +117,26 @@ public static partial class Editing
             {
                 string member = name[1..];
                 if (a != "" && (!Members.TryGetValue(a, out string? valid) || !valid.Split(' ').Contains(member))) return "";
-                return Members.Values.Any(group => group.Split(' ').Contains(member)) ? Leaf(MemberType(member)) : "";
+                return Members.Values.Any(group => group.Split(' ').Contains(member)) ? Leaf(MemberType(member, a)) : "";
             }
-            if (name is "filter" or "sort_by" && args.Length == 2)
+            if (name is "filter" or "sort_by" or "indices" or "partition" && args.Length == 2)
                 args[1].Apply?.Invoke([first]); // Visit a cursor inside a predicate/key.
             return name switch
             {
-                "point" or "point_at" or "divide" => "Point",
+                "if" when args.Length == 3 && b == args[2].Type => args[1],
+                "is_type" or "not" or "and" or "or" or "any" or "all" or "contains" => "Boolean",
+                "type_of" or "text" or "upper" or "lower" or "join" or "split" => "Text",
+                "range" or "series" or "indices" or "number" or "min" or "max" or "round" or "clamp"
+                    or "atan2" or "pow" or "abs" or "sin" or "cos" or "tan" or "asin" or "acos" or "atan"
+                    or "sqrt" or "floor" or "ceil" or "radians" or "degrees" => "Number",
+                "plane" => "Plane", "interval" => "Interval", "arc" => "Arc", "ellipse" => "Ellipse",
+                "sphere" => "Sphere", "box" or "bounds" => "Box", "cylinder" => "Cylinder",
+                "translation" or "scaling" or "compose" => "Transform", "rgb" => "Color",
+                "point" or "point_at" or "divide" or "surface_at" or "local_point" => "Point",
+                "normal_at" or "unit" or "amplitude" or "cross" or "project_vector" => "Vector",
+                "distance" or "angle" or "dot" => "Number",
                 "line" => "Line", "vector" => "Vector", "rec" => "Rectangle", "circle" => "Circle",
-                "extrude" => "Surface", "polyline" => "Curve", "trim" => a == "Line" ? "Line" : "Curve",
+                "extrude" => "Surface", "polyline" => "Curve", "trim" or "reverse_curve" => a == "Line" ? "Line" : "Curve",
                 "len" or "sum" or "average" or "paths" => "Number",
                 "==" or "!=" or ">" or "<" or ">=" or "<=" => "Boolean",
                 "+" when (a,b) is ("Point", "Vector") or ("Vector", "Point") => "Point",
@@ -132,7 +146,8 @@ public static partial class Editing
                 "*" when (a,b) is ("Number", "Vector") or ("Vector", "Number") => "Vector",
                 "/" when a == "Vector" && b == "Number" => "Vector",
                 "+" or "-" or "*" or "/" or "%" when a == "Number" && b == "Number" => "Number",
-                "neg" or "move" or "filter" or "sort_by" or "tree" or "at" or "reverse" or "take" or "chunk"
+                "drop" or "distinct" or "first" or "last" or "mask" or "dispatch" or "partition"
+                    or "neg" or "move" or "rotate" or "lerp" or "transform" or "filter" or "sort_by" or "tree" or "at" or "reverse" or "take" or "chunk"
                     or "graft" or "flatten" or "branch" => first,
                 "map" or "branches" when args.Length == 2 => args[1].Apply?.Invoke([first]) ?? new Hint(""),
                 "shortest" or "longest" or "cycle" or "strict" when args.Length == 3 =>

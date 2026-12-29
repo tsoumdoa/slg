@@ -109,7 +109,7 @@ public static class Shapes
         }
     }
 
-    private static void RequireSamePaths(Tree a, Tree b)
+    internal static void RequireSamePaths(Tree a, Tree b)
     {
         if (a.Branches.Keys.SequenceEqual(b.Branches.Keys)) return;
         var missing = a.Branches.Keys.Except(b.Branches.Keys)

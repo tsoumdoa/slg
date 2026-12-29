@@ -7,7 +7,7 @@ public static partial class Editing
     private static bool Opens(string token) => token is "(" or "[" or "{";
     private static bool Closes(string token) => token is ")" or "]" or "}";
     private static bool Operator(string token) => token is "+" or "-" or "*" or "/" or "%"
-        or "==" or "!=" or "<" or ">" or "<=" or ">=" or "=" or "->" or "|>";
+        or "==" or "!=" or "<" or ">" or "<=" or ">=" or "=" or "->" or "|>" or "or" or "and" or "not";
 
     // In SLG a newline can distinguish a call from the next statement.
     // Keep user newlines, and only add breaks at expression-safe boundaries.
@@ -21,9 +21,18 @@ public static partial class Editing
         // its expressions has a pipeline. Leave short calls on a single line.
         var groups = new Stack<int>();
         var expanded = new HashSet<int>();
+        bool fieldSeparator = false;
         for (int i = 0; i < tokens.Length; i++)
         {
             var token = tokens[i];
+            if (token == "{" || token == "," && groups.TryPeek(out int parent) && tokens[parent] == "{")
+                fieldSeparator = true;
+            if (token == ":")
+            {
+                // A colon outside an output label introduces a world axis.
+                if (!fieldSeparator) tokens[i] = ":axis";
+                fieldSeparator = false;
+            }
             if (Opens(token)) groups.Push(i);
             else if (Closes(token)) groups.Pop();
             else if (token is "\n" or "|>" && groups.TryPeek(out int open)) expanded.Add(open);
@@ -75,8 +84,8 @@ public static partial class Editing
                 output.Append("|> ");
                 pendingPipe = false;
             }
-            output.Append(token);
-            unary = token is "+" or "-" && (previous is "" or "," or ";" or ":" || Opens(previous) || Operator(previous));
+            output.Append(token == ":axis" ? ":" : token);
+            unary = token is "+" or "-" && (pipe || previous is "" or "," or ";" or ":" || Opens(previous) || Operator(previous));
             previous = token;
             breakAfter = token == ";" || token == "," && levels.TryPeek(out var level) && level.Expanded;
             if (Opens(token))
@@ -93,6 +102,7 @@ public static partial class Editing
 
     private static bool SpaceBetween(string before, string after)
     {
+        if (before == ":axis") return false;
         if (after is "," or ";" or ":" or ")" or "]" || before is "(" or "[" or ".") return false;
         // "1 .x" must not become "1.x", which the lexer would read as a length literal.
         if (after == ".") return char.IsAsciiDigit(before[0]);

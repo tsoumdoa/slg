@@ -86,7 +86,7 @@ function Test-ExampleArchive($path, $sources, $expected) {
     Write-Output "$path verified (blocks $($sources.Count), wires $wireCount, outputs $($expected.Count))"
 }
 
-foreach ($name in 'canopies', 'terraces', 'braces', 'frame') {
+foreach ($name in 'canopies', 'terraces', 'braces', 'frame', 'local-axes', 'conditional-grid', 'mixed-filter') {
     $text = [IO.File]::ReadAllText("$PSScriptRoot/../examples/$name.slg")
     $expected = [Slg.Script]::Compile($text).RunOutputs($null, $library)
     $parts = $text -csplit '(?m)^// --- (\w+)\r?$'
@@ -107,8 +107,16 @@ foreach ($name in 'canopies', 'terraces', 'braces', 'frame') {
         $block = [Slg.BlockComponent]::new()
         $block.CreateAttributes()
         $apply.Invoke($block, @([string]$sources[$i]))
+        # Show the full vertically formatted chains on first open.
+        $rows = $sources[$i].TrimEnd() -split "\r?\n"
+        if ($rows.Count -gt 12) {
+            $columns = ($rows | ForEach-Object { $_.Length } | Measure-Object -Maximum).Maximum
+            $block.GetType().GetField('codeWidth',36).SetValue($block, [single](48 + 6.6 * $columns))
+            $block.GetType().GetField('codeHeight',36).SetValue($block, [single](12 + 15 * $rows.Count))
+            $block.Attributes.ExpireLayout()
+        }
         $block.Attributes.PerformLayout()
-        $block.Attributes.Pivot = [Drawing.PointF]::new(($left - $block.Attributes.Bounds.Left), 155)
+        $block.Attributes.Pivot = [Drawing.PointF]::new(($left - $block.Attributes.Bounds.Left), [Math]::Max(155.0, 30 + $block.Attributes.Bounds.Height / 2))
         $block.Attributes.ExpireLayout()
         $block.Attributes.PerformLayout()
         $left = $block.Attributes.Bounds.Right + 75

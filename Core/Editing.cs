@@ -1,89 +1,188 @@
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Slg;
 
 public static partial class Editing
 {
-    private static readonly string[] Signatures =
+    // The first argument is both the overload discriminator and the implicit
+    // pipe receiver. Empty receiver sets admit any element type.
+    private const string Profile = "Line Curve Arc Ellipse Rectangle Circle";
+    private const string Geometry = Profile + " Plane Point Surface Brep Mesh Box Sphere Cylinder";
+    private record Overload(string Signature, string Receivers = "")
+    {
+        public string Name { get; } = Signature.Split('(')[0];
+        public int Arity { get; } = Signature[..Signature.IndexOf(')')].Count(c => c == ',') + 1;
+        public bool Accepts(string type) => type == "" || Receivers == "" || Receivers.Split(' ').Contains(type);
+        public string Describe(bool pipe, string receiver)
+        {
+            string text = Signature;
+            if (receiver != "")
+            {
+                text = text.Replace("→ same type", "→ " + receiver);
+                if (receiver == "Line" && Name is "trim" or "reverse_curve")
+                    text = text.Replace("→ Curve", "→ Line");
+            }
+            if (!pipe) return text;
+            int open = text.IndexOf('('), close = text.IndexOf(')');
+            int comma = text.IndexOf(',', open, close - open);
+            string rest = text[(comma < 0 ? close : comma + 1)..].TrimStart();
+            if (rest.StartsWith(']')) rest = rest[1..].TrimStart();
+            return text[..(open + 1)] + rest;
+        }
+    }
+
+    private static readonly Overload[] Signatures =
     [
-        "point(x, y, [z]) → Point", "vector(x, y, [z]) → Vector", "line(start: Point, end: Point) → Line",
-        "rec([corner: Point], width, height) → Rectangle", "circle([center: Point], radius) → Circle",
-        "move(geometry, offset: Vector) → same type", "trim(curve, from, to) → Curve   0 ≤ from < to ≤ 1",
-        "point_at(profile, t) → Point   0 ≤ t ≤ 1", "polyline(points) → Curve",
-        "divide(curve, count) → Point[]", "extrude(curve, direction: Vector) → Surface",
-        "map(items, function) → List", "filter(items, predicate) → List", "sort_by(items, key) → List",
-        "len(items) → Number", "at(items, index) → Item", "take(items, count) → List", "chunk(items, size) → List",
-        "reverse(items) → List", "sum(items) → Number", "average(items) → Number",
-        "tree(items) → Tree", "graft(items) → Tree", "flatten(items) → List", "paths(tree) → List",
-        "branch(tree, path) → List", "branches(tree, function) → Tree", "shortest(a, b, function)",
-        "longest(a, b, function)", "cycle(a, b, function)", "strict(a, b, function)"
+        new("point(x, y, [z]) → Point", "Number"), new("point(vector: Vector) → Point", "Vector"),
+        new("vector(x, y, [z]) → Vector", "Number"), new("vector(point: Point) → Vector", "Point"),
+        new("vector(from: Point, to: Point) → Vector", "Point"), new("line(start: Point, end: Point) → Line", "Point"),
+        new("plane(origin: Point, [normal: Vector]) → Plane", "Point"),
+        new("plane(origin: Point, xaxis: Vector, yaxis: Vector) → Plane", "Point"),
+        new("decompose_plane(plane) → [Point, Vector, Vector, Vector]", "Plane"),
+        new("local_point(plane, u, v, [w]) → Point", "Plane"),
+        new("move(geometry, offset: Vector) → same type", Geometry),
+        new("move(geometry, axis: Vector, distance) → same type", Geometry),
+        new("move(geometry, dx, dy, dz) → same type", Geometry),
+        new("move(plane: Plane, distance) → Plane", "Plane"),
+        new("rotate(plane, angle, [axis: Vector]) → Plane", "Plane"),
+        new("rec(corner: Point|Plane, width, height) → Rectangle", "Point Plane"),
+        new("rec(width, height) → Rectangle", "Number"),
+        new("circle(center: Point|Plane, radius) → Circle", "Point Plane"), new("circle(radius) → Circle", "Number"),
+        new("arc(base: Point|Plane, radius, sweep) → Arc", "Point Plane"), new("arc(radius, sweep) → Arc", "Number"),
+        new("arc(start: Point, via: Point, end: Point) → Arc", "Point"),
+        new("ellipse(base: Point|Plane, radius_x, radius_y) → Ellipse", "Point Plane"),
+        new("ellipse(radius_x, radius_y) → Ellipse", "Number"),
+        new("sphere(base: Point|Plane, radius) → Sphere", "Point Plane"), new("sphere(radius) → Sphere", "Number"),
+        new("cylinder(base: Point|Plane, radius, height) → Cylinder", "Point Plane"),
+        new("cylinder(radius, height) → Cylinder", "Number"), new("cylinder(circle, height) → Cylinder", "Circle"),
+        new("box(base: Point|Plane, width, depth, height) → Box", "Point Plane"),
+        new("box(width, depth, height) → Box", "Number"),
+        new("box(base: Point|Plane, xInterval, yInterval, zInterval) → Box", "Point Plane"),
+        new("box(xInterval, yInterval, zInterval) → Box", "Interval"), new("interval(a, b) → Interval", "Number"),
+        new("trim(curve, from, to) → Curve   0 ≤ from < to ≤ 1", Profile),
+        new("point_at(profile, t) → Point   0 ≤ t ≤ 1", Profile), new("polyline(points) → Curve", "Point"),
+        new("divide(curve, count) → Point[]", Profile), new("extrude(curve, direction: Vector) → Surface", Profile),
+        new("reverse_curve(curve) → Curve", "Line Curve"), new("bounds(geometry) → Box", Geometry),
+        new("surface_at(surface, u, v) → Point", "Surface"), new("normal_at(surface, u, v) → Vector", "Surface"),
+        new("unit(vector) → Vector", "Vector"), new("amplitude(vector, length) → Vector", "Vector"),
+        new("dot(a, b) → Number", "Vector"), new("cross(a, b) → Vector", "Vector"),
+        new("angle(a, b) → Number", "Vector"), new("distance(a: Point, b: Point) → Number", "Point"),
+        new("project_vector(vector, axis) → Vector", "Vector"), new("lerp(a, b, t) → same type", "Number Point Vector"),
+        new("translation(vector) → Transform", "Vector"), new("scaling(center: Point, factor) → Transform", "Point"),
+        new("transform(geometry, transform: Transform) → same type", Geometry + " Vector"),
+        new("compose(first: Transform, second: Transform) → Transform", "Transform"),
+        new("rgb(red, green, blue, [alpha]) → Color", "Number"),
+        new("if(condition, then, else) → value", "Boolean"),
+        new("type_of(value) → Text"), new("is_type(value, name: Text) → Boolean"),
+        new("map(items, function) → List"), new("filter(items, predicate) → List"), new("sort_by(items, key) → List"),
+        new("len(items) → Number"), new("at(items, index) → Item"), new("take(items, count) → List"), new("chunk(items, size) → List"),
+        new("reverse(items) → List"), new("sum(items) → Number", "Number"), new("average(items) → Number", "Number"),
+        new("tree(items) → Tree"), new("graft(items) → Tree"), new("flatten(items) → List"), new("paths(tree) → List"),
+        new("branch(tree, path) → List"), new("branches(tree, function) → Tree"), new("shortest(a, b, function)"),
+        new("longest(a, b, function)"), new("cycle(a, b, function)"), new("strict(a, b, function)"),
+        new("atan2(y, x) → Number", "Number"), new("pow(base, exponent) → Number", "Number"),
+        new("round(n, [digits]) → Number", "Number"), new("clamp(n, low, high) → Number", "Number"),
+        new("min(items) → Number", "Number"), new("min(a, b) → Number", "Number"),
+        new("max(items) → Number", "Number"), new("max(a, b) → Number", "Number"),
+        new("range(stop) → Number[]", "Number"), new("range(start, stop, [step]) → Number[]", "Number"),
+        new("series(start, step, count) → Number[]", "Number"), new("first(items) → Item"), new("last(items) → Item"),
+        new("drop(items, count) → List"), new("distinct(items) → List"), new("indices(items, predicate) → Number[]"),
+        new("partition(items, predicate) → List"), new("mask(items, flags) → List"), new("dispatch(items, flags) → List"),
+        new("all(flags) → Boolean", "Boolean"), new("any(flags) → Boolean", "Boolean"),
+        new("text(value) → Text"), new("number(text) → Number", "Text"), new("upper(text) → Text", "Text"),
+        new("lower(text) → Text", "Text"), new("contains(text, part) → Boolean", "Text"),
+        new("split(text, separator) → Text[]", "Text"), new("join(items, separator) → Text"),
+        .. "abs sin cos tan asin acos atan sqrt floor ceil radians degrees".Split(' ').Select(n => new Overload(n + "(n) → Number", "Number"))
     ];
 
     private static readonly Dictionary<string, string> Members = new()
     {
-        ["Point"] = "x y z", ["Vector"] = "x y z length", ["Line"] = "start end length direction",
-        ["Curve"] = "start end length closed", ["Circle"] = "center radius diameter length area",
-        ["Rectangle"] = "center width height area length corners"
+        ["Point"] = "x y z", ["Vector"] = "x y z length", ["Plane"] = "origin x y z",
+        ["Line"] = "start end length direction closed", ["Curve"] = "start end length closed",
+        ["Circle"] = "center radius diameter length area plane start end closed",
+        ["Rectangle"] = "center width height area length corners plane start end closed",
+        ["Arc"] = "plane center start end radius diameter angle length closed",
+        ["Ellipse"] = "plane center start end radius_x radius_y area length closed",
+        ["Sphere"] = "plane center radius diameter area volume", ["Cylinder"] = "plane center radius diameter height axis area volume",
+        ["Box"] = "plane center width depth height area volume corners", ["Interval"] = "start end min max mid length",
+        ["Surface"] = "area", ["Brep"] = "area vertices solid", ["Mesh"] = "area vertices faces closed solid",
+        ["Color"] = "red green blue alpha"
     };
 
-    private static string MemberType(string member) => member switch
+    private static string MemberType(string member, string receiver) => member switch
     {
-        "center" or "start" or "end" => "Point",
-        "corners" => "Point[]",
-        "direction" => "Vector",
-        "closed" => "Boolean",
+        "start" or "end" when receiver == "Interval" => "Number",
+        "x" or "y" or "z" when receiver == "Plane" => "Vector",
+        "center" or "start" or "end" or "origin" => "Point",
+        "corners" or "vertices" => "Point[]",
+        "faces" => "Number[][]",
+        "direction" or "axis" => "Vector",
+        "plane" => "Plane",
+        "closed" or "solid" => "Boolean",
         _ => "Number"
     };
 
+    // Skip delimiters in quoted strings and comments, including drafts that
+    // terminate in the middle of one. Keep a text literal in the probe syntax.
+    private static string? CodePrefix(string prefix)
+    {
+        if (!prefix.Contains('"') && !prefix.Contains("//")) return prefix;
+        var code = new StringBuilder();
+        for (int i = 0; i < prefix.Length; i++)
+        {
+            if (prefix[i] == '/' && i + 1 < prefix.Length && prefix[i + 1] == '/')
+            {
+                i = prefix.IndexOf('\n', i);
+                if (i < 0) return null;
+            }
+            if (prefix[i] != '"') { code.Append(prefix[i]); continue; }
+            while (++i < prefix.Length && prefix[i] != '"')
+                if (prefix[i] == '\\') i++;
+            if (i >= prefix.Length) return null;
+            code.Append("\"\"");
+        }
+        return code.ToString();
+    }
+
     public static string? Signature(string prefix, IReadOnlyDictionary<string, string>? types = null)
     {
-        prefix = Regex.Replace(prefix, @"//[^\n]*", "");
-        int depth = 0;
-        for (int i = prefix.Length - 1; i >= 0; i--)
+        if (CodePrefix(prefix) is not string code) return null;
+        int depth = 0, commas = 0, firstComma = -1, secondComma = -1;
+        for (int i = code.Length - 1; i >= 0; i--)
         {
-            if (prefix[i] == ')') depth++;
-            if (prefix[i] != '(') continue;
+            if (code[i] is ')' or ']' or '}') depth++;
+            if (code[i] == ',' && depth == 0) { commas++; secondComma = firstComma; firstComma = i; }
+            if (code[i] is not ('(' or '[' or '{')) continue;
             if (depth > 0) { depth--; continue; }
-            var token = Regex.Match(prefix[..i], @"\w+\s*$");
+            var token = Regex.Match(code[..i], @"\w+\s*$");
             string name = token.Value.Trim();
-            var signature = Signatures.FirstOrDefault(s => s.StartsWith(name + "(", StringComparison.Ordinal));
-            if (signature == null) continue;
-            string before = prefix[..token.Index].TrimEnd();
-            if (!before.EndsWith("|>", StringComparison.Ordinal)) return signature;
-            return PipeSignature(signature, Receiver(before, types));
+            var signatures = Signatures.Where(s => s.Name == name).ToArray();
+            if (code[i] != '(' || signatures.Length == 0) { commas = 0; firstComma = secondComma = -1; continue; }
+            string before = code[..token.Index].TrimEnd();
+            bool pipe = before.EndsWith("|>", StringComparison.Ordinal);
+            string firstArg = code[(i + 1)..(firstComma >= 0 ? firstComma : code.Length)].Trim();
+            string receiver = pipe ? Receiver(before, types) :
+                firstArg.Length > 0 ? Receiver(before + "(" + firstArg + ") |> ", types) : "";
+            int provided = commas + (pipe ? 1 : 0) + (code.Length > i + 1 ? 1 : 0);
+            var matching = signatures.Where(s => s.Accepts(receiver) && s.Arity >= provided).ToArray();
+            if (name == "move" && matching.Length > 1 && firstArg.Length > 0)
+            {
+                // After a pipe, the first explicit argument selects axis vs XYZ
+                // offsets. The one-number local-normal overload is plane-only.
+                string next = pipe ? firstArg : firstComma > 0 ? code[(firstComma + 1)..(secondComma >= 0 ? secondComma : code.Length)].Trim() : "";
+                string type = next.Length == 0 ? "" : Receiver(code[..(i + 1)] + "(" + next + ") |> ", types);
+                if (type is "Vector" or "Number")
+                    matching = matching.Where(s => s.Signature.Contains(": Vector") == (type == "Vector")).ToArray();
+            }
+            return string.Join("  |  ", (matching.Length > 0 ? matching : signatures)
+                .Select(s => s.Describe(pipe, receiver)).Distinct());
         }
         return null;
     }
 
-    private static string PipeSignature(string signature, string receiver)
-    {
-        int open = signature.IndexOf('('), close = signature.IndexOf(')');
-        switch (signature[..open])
-        {
-            case "rec":
-                return receiver switch
-                {
-                    "Point" => "rec(width, height) → Rectangle",
-                    "Number" => "rec(height) → Rectangle",
-                    _ => "rec([width,] height) → Rectangle"
-                };
-            case "circle":
-                return receiver switch
-                {
-                    "Point" => "circle(radius) → Circle",
-                    "Number" => "circle() → Circle",
-                    _ => "circle([radius]) → Circle"
-                };
-            case "trim" when receiver == "Line": return "trim(from, to) → Line   0 ≤ from < to ≤ 1";
-            case "move" when receiver != "": return $"move(offset: Vector) → {receiver}";
-            default:
-                int comma = signature.IndexOf(',', open, close - open);
-                return signature[..(open + 1)] + signature[(comma < 0 ? close : comma + 1)..].TrimStart();
-        }
-    }
-
-    // The parser lowers pipes to calls. A temporary call at the caret lets the same
-    // analysis handle both notations, including intervening lambdas and lists.
+    // Lower a temporary call at the caret to reuse the parser's lexical scope
+    // and type analysis, including incomplete calls around a lambda or output.
     private static string Receiver(string left, IReadOnlyDictionary<string, string>? types)
     {
         var closing = new Stack<char>();
@@ -97,7 +196,6 @@ public static partial class Editing
         try { root = Parser.Parse(candidate); }
         catch (FormatException)
         {
-            // When the draft ends inside a binding, supply its missing final expression.
             try { root = Parser.Parse(candidate + "\n0"); }
             catch (FormatException) { return ""; }
         }
@@ -106,45 +204,37 @@ public static partial class Editing
         return probe.Receiver;
     }
 
-    private static bool Accepts(string signature, string type) => signature.Split('(')[0] switch
-    {
-        "point" or "vector" or "sum" or "average" => type == "Number",
-        "rec" or "circle" => type is "Point" or "Number",
-        "line" or "polyline" => type == "Point",
-        "move" => type is "Point" or "Line" or "Curve" or "Circle" or "Rectangle" or "Surface",
-        "point_at" or "divide" or "extrude" or "trim" => type is "Line" or "Curve" or "Rectangle" or "Circle",
-        _ => true
-    };
-
     public static string[] Complete(string prefix, IEnumerable<string>? extra = null,
         IReadOnlyDictionary<string, string>? types = null)
     {
-        if (prefix[(prefix.LastIndexOf('\n') + 1)..].Contains("//")) return [];
-        prefix = Regex.Replace(prefix, @"//[^\n]*", "");
-        string word = Regex.Match(prefix, @"\w*$").Value;
-        string left = prefix[..(prefix.Length - word.Length)].TrimEnd();
+        if (CodePrefix(prefix) is not string code) return [];
+        string word = Regex.Match(code, @"\w*$").Value;
+        string left = code[..(code.Length - word.Length)].TrimEnd();
         IEnumerable<string> candidates;
-        if (left.EndsWith('.'))
+        // Here the parser would usually treat the name as a callable. Only
+        // axis members can start a directional pipe stage (p |> p.x |> 60).
+        if (Regex.IsMatch(left, @"\|>\s*[A-Za-z_]\w*\s*\.$"))
+            candidates = ["x → Vector", "y → Vector", "z → Vector"];
+        else if (left.EndsWith('.'))
         {
             string type = Receiver(left, types);
-            if (type is "Number" or "Boolean" or "Surface" or "Text") return [];
+            if (type != "" && !Members.ContainsKey(type)) return [];
             candidates = (Members.TryGetValue(type, out var names) ? names : string.Join(" ", Members.Values))
-                .Split(' ').Distinct().Select(m => m + " → " + MemberType(m));
+                .Split(' ').Distinct().Select(m => m + " → " + MemberType(m, type));
         }
+        else if (left.EndsWith(':') && !Regex.IsMatch(left, @"\w\s*:$"))
+            candidates = ["X → Vector", "Y → Vector", "Z → Vector"];
         else
         {
             var locals = Regex.Matches(left, @"\b[A-Za-z_]\w*(?=\s*(?:=(?!=)|->))").Select(m => m.Value);
             bool pipe = left.EndsWith("|>", StringComparison.Ordinal);
             string type = pipe ? Receiver(left, types) : "";
-            var functions = pipe
-                ? Signatures.Where(s => type == "" || Accepts(s, type)).Select(s => PipeSignature(s, type))
-                : Signatures;
+            var functions = Signatures.Where(s => !pipe || s.Accepts(type)).Select(s => s.Describe(pipe, type));
             var values = locals.Concat(extra ?? []).Concat(types?.Keys ?? []).Distinct()
                 .Select(id => types != null && types.TryGetValue(id, out string? hint) && hint.Length > 0 ? id + " → " + hint : id);
-            // A wired value is not callable. Keep local functions and unknown lib
-            // exports discoverable, but do not offer the piped wire as its own target.
             candidates = functions.Concat(pipe ? values.Where(v => !v.Contains(" → ")) : values);
-            if (!pipe) candidates = candidates.Concat(["origin", "x", "y", "z", "pi", "true", "false", "out"]);
+            if (!pipe) candidates = candidates.Concat(["origin", "x", "y", "z", "world_xy", "world_yz", "world_zx", "pi",
+                "true", "false", "and", "or", "not", "out"]);
         }
         return candidates.Where(s => s.StartsWith(word, StringComparison.OrdinalIgnoreCase)).Distinct().ToArray();
     }

@@ -26,17 +26,20 @@ out { points: pts, count: len(pts) }
 
 ## Wired examples
 
-The local Windows package includes three wired Grasshopper definitions and the single-block [Lifted frame](examples/frame.slg). Open one with SLG installed and zoom to the geometry in Rhino. Each linked script also runs as a single block.
+The local Windows package includes seven Grasshopper definitions, including the single-block [Lifted frame](examples/frame.slg). Open one with SLG installed and zoom to the geometry in Rhino. Each linked script also runs as a single block.
 
 | Example | What to check |
 | --- | --- |
+| [Local axes](examples/local-axes.slg) | Compare 60 mm along local X, world Z and the plane normal. |
+| [Conditional grid](examples/conditional-grid.slg) | Five stations become three bays labeled short, tall, short. Total area is 7 m². |
+| [Mixed filter](examples/mixed-filter.slg) | One of four items is a circle with radius greater than 1 m. |
 | [Canopies](examples/canopies.slg) | Four rectangular pads feed three height values. The last height repeats, giving 3, 4, 5 and 5 meters. |
 | [Terraces](examples/terraces.slg) | The middle tree branch stays empty. The schedule reports 3, 0 and 2 beds. |
 | [Braces](examples/braces.slg) | Trimming 10% off both ends leaves four 4-meter braces with 16 meters total length. |
 
 In Canopies, edit the middle block and type `pads.` to see rectangle members. Try `pads.center.` to switch to point members. Press Esc to dismiss suggestions and Esc again to cancel.
 
-## Editing blocks in v0.4
+## Editing blocks in v0.5
 
 Start a script with a `//` comment to title the panel. Drag the lower-right corner to resize. Right-click **Fit panel to code** to restore automatic sizing. The header minus and plus collapse and expand while keeping the sockets available. Automatic previews show up to 12 rows and 96 characters per row. Resize to see more.
 
@@ -82,14 +85,53 @@ out { outline: frame, axis: axis, tip: axis.end, area: frame.area }
 - `point_at(profile, t)` evaluates a normalized parameter from 0 to 1. A rectangle uses one quarter per edge. For a list of sample points, try `frame |> point_at([0, 0.25, 0.5])`.
 - In a meter model the example returns area 24 and tip (2.4, 1.6, 1.6). Area uses squared model units.
 
-| Receiver | Members |
+## Planes, overloads and conditions
+
+[Geometry and data coverage](docs/Coverage.md) lists construction, properties, operations, wire conversions and gaps by type. It includes the Rhino 8 and Grasshopper inventory and instructions to reproduce it.
+
+```slg
+plane = plane(origin, :Y, :Z)
+local = plane
+  |> plane.x
+  |> 60mm
+global = plane
+  |> :Z
+  |> 60mm
+out { a: local.origin, b: global.origin }
+```
+
+Here local X points along world Y. In millimeters the two origins are (0, 60, 0) and (0, 0, 60). Bare 60 means 60 model units. The direction shortcut accepts a named frame's .x, .y or .z, or an absolute axis `:X`, `:Y`, `:Z`, followed by a distance stage. Use `move` for arbitrary vectors. An unbound `plane` in `plane.x` or at the start of a pipe creates an input. In `plane(origin)` it names the constructor.
+
+The editor narrows built-in signatures using the piped value. The runtime chooses by argument count and actual types for each matched item.
+
+| Expression | Result |
 | --- | --- |
-| Point | `.x`, `.y`, `.z` |
-| Vector | `.x`, `.y`, `.z`, `.length` |
-| Line | `.start`, `.end`, `.length`, `.direction` (end minus start) |
-| Curve | `.start`, `.end`, `.length`, `.closed` |
-| Circle | `.center`, `.radius`, `.diameter`, `.area`, `.length` |
-| Rectangle | `.center`, `.width`, `.height`, `.area`, `.length`, `.corners` (four points) |
+| `p |> move(60mm)` | Move a plane along its local Z. Other geometry requires a direction or vector. |
+| `g |> move(v)` | Translate by the full vector, including its magnitude. |
+| `g |> move(v, 60mm)` | Normalize a nonzero vector and travel 60 mm. Negative distance reverses direction. |
+| `g |> move(1m, 0, 2m)` | Supply three world offsets. |
+| `plane(origin, normal)` | Choose a frame from its normal. Supply X and Y axes instead to control roll. |
+| `p |> rotate(30deg)` | Rotate the frame around its normal through the origin of the frame. An optional axis overrides the normal. |
+| `p |> decompose_plane()` | Return [origin, x axis, y axis, z axis]. Use `out { o: p.origin, u: p.x, v: p.y, n: p.z }` for four sockets. |
+| `p |> local_point(1m, 2m, 3m)` | Evaluate local coordinates. The third coordinate defaults to zero. |
+| `p |> rec(1m, 2m)` | Place the rectangle on a plane. A point uses world axes. Omit the receiver for world XY at the origin. |
+
+### Choosing, filtering and splitting
+
+```slg
+parts = [circle(1m), rec(1m, 3m), circle(2m), origin]
+large = parts
+  |> filter(g -> is_type(g, "Circle") and g.radius > 1m)
+labels = large
+  |> map(g -> if(g.radius >= 2m, "large", "small"))
+out { items: large, labels: labels, kinds: type_of(parts) }
+```
+
+Comparisons bind before `not`, then `and`, then `or`. The type check above prevents a radius lookup on a rectangle or point. `if` evaluates only the selected branch. Both branches can introduce sockets, but an unwired input is required only when read. Conditions take a single boolean. Use `map` to choose per item, or `all` and `any` to reduce flags.
+
+- `partition(items, predicate)` returns two lists in order, passing then failing. For a flat list use `at(groups, 0)` and `at(groups, 1)` to split them into outputs.
+- `indices(items, predicate)` returns zero-based matching positions. With an existing boolean list use `mask(items, flags)` to keep matches or `dispatch(items, flags)` for both groups. Shorter nonempty lists repeat their final item.
+- User functions have a single parameter list. To vary behavior by type, define `lift = g -> if(is_type(g, "Plane"), move(g, 60mm), move(g, :Z, 60mm))` and use `map(items, lift)`. Repeated declarations of the same name are errors.
 
 ## Lists and trees
 
@@ -139,10 +181,14 @@ The plugin outputs are under `Grasshopper/bin/Release/net8.0`. Core tests run wi
 pwsh -NoProfile -File tools/PanelSmoke.ps1
 pwsh -NoProfile -File tools/GeometrySmoke.ps1
 pwsh -NoProfile -File tools/EditorSmoke.ps1
+foreach ($name in 'Vector','Plane','Shape','Curve','Transform') {
+    pwsh -NoProfile -File "tools/${name}Smoke.ps1"
+}
 pwsh -NoProfile -File tools/BuildExamples.ps1
+pwsh -NoProfile -File tools/Coverage.ps1
 ```
 
-PanelSmoke includes the host and v0.1 migration checks. EditorSmoke runs SolverSmoke using real components and trees with a test implementation of Grasshopper data access. BuildExamples creates and reads back the four definitions in `artifacts/Examples` and compares their results with the standalone scripts. None of these starts Rhino or installs SLG.
+PanelSmoke includes the host and v0.1 migration checks. EditorSmoke runs SolverSmoke using real components and trees with a test implementation of Grasshopper data access. BuildExamples creates and reads back the seven definitions in `artifacts/Examples` and compares their results with the standalone scripts. None of these starts Rhino or installs SLG.
 
 For a live canvas check, load [stations](examples/stations.slg), wire both outputs and swap their declaration order. Check Undo and Redo, save and reopen, then remove and restore a wired name. Try [rows](examples/rows.slg) for empty branches and [columns](examples/columns.slg) for surface previews. Verify shared Panel edits update multiple blocks.
 

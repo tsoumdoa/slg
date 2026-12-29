@@ -21,7 +21,7 @@ public sealed partial class BlockComponent
     private string[] Discover(Script script)
     {
         // A renamed v0.1 input can intentionally shadow a host constant such as x.
-        var names = script.InputNames(HostNames.Except(DataInputs.Where(p => !legacy || HasData(p)).Select(p => p.NickName)));
+        var names = script.InputNames(HostNames, DataInputs.Where(p => !legacy || HasData(p)).Select(p => p.NickName));
         if (names.Contains("lib")) throw new FormatException("'lib' is reserved for the shared module.");
         return names.ToArray();
     }

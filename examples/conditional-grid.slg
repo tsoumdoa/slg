@@ -1,0 +1,19 @@
+// A row of five frames
+stations = range(5)
+  |> map(
+    i -> world_xy
+      |> move(:X, i * 2m)
+  )
+// --- stations
+// Keep the interior stations
+inside = stations
+  |> filter(p -> p.origin.x > 0 and p.origin.x < 8m)
+// --- inside
+// Alternate tall and short profiles
+bays = inside
+  |> map(p -> rec(p, 1m, if(p.origin.x == 4m, 3m, 2m)))
+out {
+  outlines: bays,
+  labels: map(bays, b -> if(b.height > 2m, "tall", "short")),
+  area: sum(bays.area)
+}

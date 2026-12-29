@@ -20,5 +20,6 @@ jobs:
             Grasshopper/bin/Release/net8.0/Slg.Core.dll
             README.md
             examples/*.slg
+            docs/*.md
             LICENSE
           if-no-files-found: error

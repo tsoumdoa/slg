@@ -46,7 +46,7 @@ internal sealed partial class BlockEditor
         string left = prefix[..(prefix.Length - word.Length)].TrimEnd();
         bool member = left.EndsWith('.');
         bool pipe = left.EndsWith("|>", StringComparison.Ordinal);
-        if (!force && !member && !pipe && word.Length < 2) return;
+        if (!force && !member && !pipe && !left.EndsWith(':') && word.Length < 2) return;
         if (member && left.Length >= 2 && char.IsDigit(left[^2]) && Regex.IsMatch(left, @"(?:^|\W)\d+\.$")) return;
         var matches = Editing.Complete(prefix, names, types);
         if (matches.Length == 0) return;

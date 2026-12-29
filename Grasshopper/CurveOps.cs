@@ -1,0 +1,194 @@
+using Rhino.Geometry;
+
+namespace Slg;
+
+internal static class CurveOps
+{
+    public static void Register(Dictionary<string, object> lib)
+    {
+        Extend(lib, ".start", item => item switch
+        {
+            Arc a => a.StartPoint, Ellipse e => EllipseAt(e, 0),
+            Circle c => c.PointAt(0), Rectangle3d r => r.Corner(0), _ => null
+        });
+        Extend(lib, ".end", item => item switch
+        {
+            Arc a => a.EndPoint, Ellipse e => EllipseAt(e, 0),
+            Circle c => c.PointAt(0), Rectangle3d r => r.Corner(0), _ => null
+        });
+        Extend(lib, ".closed", item => item switch
+        {
+            Arc a => a.IsCircle, Ellipse or Circle or Rectangle3d => true,
+            Line => false, Mesh mesh => mesh.IsClosed, _ => null
+        });
+        Extend(lib, ".solid", item => item switch
+        {
+            Brep brep => brep.IsSolid, Mesh mesh => mesh.IsSolid, _ => null
+        });
+        Extend(lib, ".area", item => item switch
+        {
+            Brep b => Area(AreaMassProperties.Compute(b)),
+            BrepFace face => FaceArea(face),
+            Surface s => Area(AreaMassProperties.Compute(s)),
+            Mesh m => Area(AreaMassProperties.Compute(m)), _ => null
+        });
+        Extend(lib, ".vertices", item => item switch
+        {
+            Mesh m => m.Vertices.ToPoint3dArray().Cast<object>().ToArray(),
+            Brep b => b.Vertices.Select(v => (object)v.Location).ToArray(), _ => null
+        });
+        Extend(lib, ".faces", item => item is Mesh mesh
+            ? mesh.Faces.Select(f => (object)(f.IsTriangle
+                ? new object[] { (double)f.A, (double)f.B, (double)f.C }
+                : new object[] { (double)f.A, (double)f.B, (double)f.C, (double)f.D })).ToArray()
+            : null);
+
+        var sample = (Native)lib["point_at"];
+        lib["point_at"] = (Native)(args => args switch
+        {
+            [Arc a, double t] when t is >= 0 and <= 1 => a.PointAt(a.AngleDomain.ParameterAt(t)),
+            [Ellipse e, double t] when t is >= 0 and <= 1 => EllipseAt(e, t),
+            _ => sample(args)
+        });
+        foreach (string name in new[] { "trim", "divide", "extrude" })
+        {
+            var original = (Native)lib[name];
+            lib[name] = (Native)(args =>
+            {
+                if (args.Length == 0 || args[0] is not (Arc or Ellipse)) return original(args);
+                using Curve curve = args[0] is Arc arc ? new ArcCurve(arc) :
+                    ((Ellipse)args[0]).ToNurbsCurve() ?? throw new ArgumentException("Invalid ellipse.");
+                var converted = (object[])args.Clone();
+                converted[0] = curve;
+                if (name == "trim" && args is [Ellipse e, double a, double b] && a >= 0 && a < b && b <= 1)
+                {
+                    converted[1] = EllipseParameter(curve, e, a);
+                    converted[2] = EllipseParameter(curve, e, b);
+                }
+                return original(converted);
+            });
+        }
+
+        lib["reverse_curve"] = (Native)(args => args switch
+        {
+            [Line line] => new Line(line.To, line.From),
+            [Curve curve] => Reverse(curve),
+            _ => throw new ArgumentException("Expected reverse_curve(line or curve).")
+        });
+        lib["bounds"] = (Native)(args => args is [var shape] ? Bounds(shape)
+            : throw new ArgumentException("Expected bounds(geometry)."));
+        lib["surface_at"] = (Native)(args => Evaluate(args, false));
+        lib["normal_at"] = (Native)(args => Evaluate(args, true));
+    }
+
+    private static void Extend(Dictionary<string, object> lib, string name, Func<object, object?> read)
+    {
+        var prior = lib.GetValueOrDefault(name) as Native;
+        lib[name] = (Native)(args => (args is [var item] ? read(item) : null) ?? prior?.Invoke(args)
+            ?? throw new ArgumentException($"Unsupported geometry for {name}."));
+    }
+
+    private static double FaceArea(BrepFace face)
+    {
+        // The underlying surface includes material removed by trimming.
+        using var part = face.DuplicateFace(false) ?? throw new ArgumentException("Invalid face.");
+        return Area(AreaMassProperties.Compute(part));
+    }
+
+    private static double Area(AreaMassProperties? properties)
+    {
+        using (properties)
+            return properties?.Area ?? throw new ArgumentException("Could not compute surface area.");
+    }
+
+    private static Curve Reverse(Curve curve)
+    {
+        var copy = curve.DuplicateCurve();
+        if (copy != null && copy.Reverse()) return copy;
+        copy?.Dispose();
+        throw new ArgumentException("Could not reverse curve.");
+    }
+
+    private static Point3d EllipseAt(Ellipse e, double t) =>
+        e.Plane.PointAt(e.Radius1 * Math.Cos(t * Math.Tau), e.Radius2 * Math.Sin(t * Math.Tau));
+
+    // NURBS knots do not generally advance at constant angle. Recover the
+    // parameter of the sampled point and disambiguate the two seam ends.
+    private static double EllipseParameter(Curve curve, Ellipse ellipse, double t)
+    {
+        if (t is 0 or 1) return t;
+        if (curve.ClosestPoint(EllipseAt(ellipse, t), out double u))
+            return curve.Domain.NormalizedParameterAt(u);
+        throw new ArgumentException("Could not locate the requested trim on the ellipse.");
+    }
+
+    private static object Evaluate(object[] args, bool normal)
+    {
+        if (args is not [var shape, double u, double v] || !(u >= 0 && u <= 1 && v >= 0 && v <= 1))
+            throw new ArgumentException("Expected (surface, u, v) with u and v between 0 and 1.");
+        var surface = shape switch
+        {
+            Surface s => s,
+            Brep b when b.Faces.Count == 1 => b.Faces[0],
+            _ => throw new ArgumentException("Expected a surface or a single-face Brep.")
+        };
+        u = surface.Domain(0).ParameterAt(u);
+        v = surface.Domain(1).ParameterAt(v);
+        if (surface is BrepFace face && face.IsPointOnFace(u, v) == PointFaceRelation.Exterior)
+            throw new ArgumentException("UV location falls outside the trimmed face.");
+        if (!normal)
+        {
+            var p = surface.PointAt(u, v);
+            return p.IsValid ? p : throw new ArgumentException("Invalid surface point.");
+        }
+        var n = surface.NormalAt(u, v);
+        if (!n.IsValid || n.IsZero) throw new ArgumentException("Undefined surface normal.");
+        return surface is BrepFace { OrientationIsReversed: true } ? -n : n;
+    }
+
+    private static Box Bounds(object item)
+    {
+        BoundingBox box;
+        switch (item)
+        {
+            case GeometryBase geometry: box = geometry.GetBoundingBox(true); break;
+            case Point3d p: box = new BoundingBox(p, p); break;
+            case Line line: box = line.BoundingBox; break;
+            case Arc arc:
+                box = new BoundingBox(new[] { arc.StartPoint, arc.EndPoint });
+                // For each world axis, include cosine extrema that lie inside the sweep.
+                for (int i = 0; i < 3; i++)
+                {
+                    double phase = Math.Atan2(arc.Plane.YAxis[i], arc.Plane.XAxis[i]);
+                    double first = phase + Math.PI * Math.Ceiling((arc.StartAngle - phase) / Math.PI);
+                    for (int j = 0; j < 2 && first + j * Math.PI < arc.EndAngle; j++)
+                        box.Union(arc.PointAt(first + j * Math.PI));
+                }
+                break;
+            case Circle circle: box = circle.BoundingBox; break;
+            case Ellipse e:
+                // Extremum of a*cos(t)+b*sin(t) along each world axis.
+                var x = e.Radius1 * e.Plane.XAxis;
+                var y = e.Radius2 * e.Plane.YAxis;
+                double Extent(int i) => double.Hypot(x[i], y[i]);
+                var d = new Vector3d(Extent(0), Extent(1), Extent(2));
+                box = new BoundingBox(e.Center - d, e.Center + d);
+                break;
+            case Box b:
+                box = new BoundingBox(Enumerable.Range(0, 8).Select(i =>
+                    b.PointAt(i & 1, (i >> 1) & 1, (i >> 2) & 1)));
+                break;
+            case Rectangle3d r: box = r.BoundingBox; break;
+            case Sphere sphere:
+                var r3 = new Vector3d(sphere.Radius, sphere.Radius, sphere.Radius);
+                box = new BoundingBox(sphere.Center - r3, sphere.Center + r3);
+                break;
+            case Cylinder c when c.IsFinite:
+                box = c.CircleAt(c.Height1).BoundingBox;
+                box.Union(c.CircleAt(c.Height2).BoundingBox);
+                break;
+            default: throw new ArgumentException("Expected a finite geometric object for bounds.");
+        }
+        return box.IsValid ? new Box(box) : throw new ArgumentException("Invalid bounding box.");
+    }
+}

@@ -15,7 +15,7 @@ public sealed partial class BlockComponent
     {
         private const float Header = 23, Row = 15, Cell = 6.6f, Grip = 12;
         private static readonly Regex Tokens = new(
-            @"//.*|[a-zA-Z_]\w*|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[a-zA-Z]*|\|>|->|\S",
+            @"""(?:\\.|[^""\\])*""|//.*|:[XYZ]\b|[a-zA-Z_]\w*|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[a-zA-Z]*|\|>|->|\S",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
         private readonly record struct Run(int Start, string Text, int ColorIndex);
         private readonly record struct Line(string Number, Run[] Runs);
@@ -47,7 +47,8 @@ public sealed partial class BlockComponent
                 string word = token.Value;
                 int next = word switch
                 {
-                    "out" or "|>" or "->" => 2,
+                    "out" or "|>" or "->" or "if" or "and" or "or" or "not" or "true" or "false" => 2,
+                    _ when word[0] is '"' or ':' && word.Length > 1 => 1,
                     _ when word.StartsWith("//") => 3,
                     _ when char.IsDigit(word[0]) || word.Length > 1 && word[0] == '.' => 1,
                     _ when char.IsLetter(word[0]) && text.AsSpan(token.Index + word.Length).StartsWith("(") => 2,

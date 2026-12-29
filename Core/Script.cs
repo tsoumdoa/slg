@@ -29,20 +29,23 @@ public sealed class Script
     public static Script Compile(string source, string? moduleSource = null) => new(source, moduleSource);
 
     // Only values can arrive on GH wires. Direct function calls resolve in SLG or lib.
-    public IReadOnlyList<string> InputNames(IEnumerable<string>? hostNames = null)
+    public IReadOnlyList<string> InputNames(IEnumerable<string>? hostNames = null,
+        IEnumerable<string>? existingInputs = null)
     {
-        var known = Builtins.Union(hostNames ?? []).Union(ModuleExports);
+        // A new built-in must not steal a wire from a saved definition.
+        var known = Builtins.Union(hostNames ?? []).Except(existingInputs ?? []);
 
         var found = new List<string>();
         var seen = new Dictionary<string, Name>(StringComparer.Ordinal);
-        Visit(program, known);
+        Visit(program, ModuleExports.ToImmutableHashSet());
         return found;
 
-        void Visit(Expr expr, ImmutableHashSet<string> scope)
+        void Visit(Expr expr, ImmutableHashSet<string> scope, bool receiver = false)
         {
             switch (expr)
             {
-                case Name n when !n.Id.StartsWith('.') && !scope.Contains(n.Id) && seen.TryAdd(n.Id, n):
+                case Name n when !n.Id.StartsWith(':') && !n.Id.StartsWith('.') && !scope.Contains(n.Id)
+                    && (!known.Contains(n.Id) || receiver && n.Id == "plane") && seen.TryAdd(n.Id, n):
                     found.Add(n.Id);
                     break;
                 case Let let:
@@ -56,7 +59,10 @@ public sealed class Script
                     break;
                 case Call call:
                     if (call.Target is not Name) Visit(call.Target, scope);
-                    foreach (var arg in call.Args) Visit(arg, scope);
+                    // "plane" can be an input receiver in plane.x and plane |> ...
+                    // while plane(...) and map(points, plane) use the constructor.
+                    bool receives = call.IsPipe || call.Target is Name member && member.Id.StartsWith('.');
+                    for (int i = 0; i < call.Args.Length; i++) Visit(call.Args[i], scope, receives && i == 0);
                     break;
                 case Items items:
                     foreach (var value in items.Values) Visit(value, scope);
@@ -113,12 +119,29 @@ internal sealed class Runtime
         globals["true"] = true;
         globals["false"] = false;
         globals["pi"] = Math.PI;
+        globals["not"] = (Native)(args =>
+        {
+            Arity("not", args, 1);
+            return !Boolean(args[0], "not");
+        });
         foreach (var op in new[] { "+", "-", "*", "/", "%", "==", "!=", "<", ">", "<=", ">=", "neg" })
         {
-            var fallback = globals.GetValueOrDefault(op == "neg" ? "-" : op) as Native;
+            var fallback = library?.GetValueOrDefault(op == "neg" ? "-" : op) as Native;
             globals[op] = (Native)(args =>
             {
                 Arity(op, args, op == "neg" ? 1 : 2);
+                if (args.Length == 2 && args[0] is string left && args[1] is string right)
+                {
+                    int order = string.CompareOrdinal(left, right);
+                    return op switch
+                    {
+                        "+" => left + right, "==" => order == 0, "!=" => order != 0,
+                        "<" => order < 0, "<=" => order <= 0, ">" => order > 0, ">=" => order >= 0,
+                        _ => throw new InvalidOperationException($"'{op}' is not defined for text.")
+                    };
+                }
+                if (args is [bool first, bool second] && op is "==" or "!=")
+                    return op == "==" ? first == second : first != second;
                 if (fallback != null && args.Any(v => !Numeric(v))) return fallback(args);
                 double x = Num(args[0]);
                 if (op == "neg") return -x;
@@ -166,6 +189,7 @@ internal sealed class Runtime
         Collection("len", 1, (b, _) => (double)b.Length);
         Collection("take", 2, (b, a) => b.Take(Count(a[1])).ToArray());
         Collection("chunk", 2, (b, a) => b.Chunk(Count(a[1])).Cast<object>().ToArray());
+        DataOps.Register(globals, Invoke);
     }
 
     static void Arity(string name, object[] args, int n)
@@ -212,11 +236,28 @@ internal sealed class Runtime
         if (--remaining < 0) throw new InvalidOperationException("Evaluation budget exceeded.");
     }
 
+    private static bool Boolean(object value, string op) => value is bool flag ? flag :
+        throw new InvalidOperationException($"{op} requires a boolean, got {value.GetType().Name}. Use map or filter for collections.");
+
     private object EvaluateCall(Call call, ImmutableDictionary<string, object> env)
     {
-        var fn = Eval(call.Target, env);
-        var args = Array.ConvertAll(call.Args, e => Eval(e, env));
-        try { return Invoke(fn, args); }
+        try
+        {
+            // Special forms must select a branch before evaluating arguments.
+            // Keep user-defined functions with these names valid in old scripts.
+            if (call.Target is Name { Id: "if" or "and" or "or" } special && !env.ContainsKey(special.Id))
+            {
+                string op = special.Id;
+                Arity(op, call.Args, op == "if" ? 3 : 2);
+                bool first = Boolean(Eval(call.Args[0], env), op);
+                if (op == "if") return Eval(call.Args[first ? 1 : 2], env);
+                if (op == "and" ? !first : first) return first;
+                return Boolean(Eval(call.Args[1], env), op);
+            }
+            var fn = Eval(call.Target, env);
+            var args = Array.ConvertAll(call.Args, e => Eval(e, env));
+            return Invoke(fn, args);
+        }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ArithmeticException
             && call.Site is { Line: > 0 } name && !ex.Data.Contains(typeof(Runtime)))
         {
@@ -306,12 +347,16 @@ internal sealed class Runtime
             }
             return expr switch
             {
+                Text t => t.Value,
                 Number n => n.Value * (n.Unit switch
                 {
                     "mm" => meter / 1000, "cm" => meter / 100, "m" => meter,
                     "deg" => Math.PI / 180, _ => 1
                 }),
-                Name n => env.TryGetValue(n.Id, out var local) ? local :
+                Name n => env.TryGetValue(n.Id, out var local) ?
+                    local is MissingInput missing
+                        ? throw Located($"{n.Location}: Missing input: {missing.Id}. Connect data or reapply after changing lib.")
+                        : local :
                     globals.TryGetValue(n.Id, out var global) ? global :
                     throw Unknown(n, env),
                 Outputs outputs => EvaluateOutputs(outputs, env),

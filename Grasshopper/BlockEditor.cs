@@ -97,7 +97,7 @@ internal sealed partial class BlockEditor : Form
         {
             if (e.Control || e.Alt || e.KeyCode is Keys.Escape or Keys.Tab) return;
             if (e.KeyCode is >= Keys.A and <= Keys.Z or Keys.OemPeriod or Keys.Decimal or Keys.Back or Keys.OemMinus
-                or Keys.Space or Keys.OemBackslash or Keys.OemPipe)
+                or Keys.Space or Keys.OemSemicolon or Keys.OemBackslash or Keys.OemPipe)
                 Suggest(false);
         };
         code.VScroll += (_, _) => HideChoices();

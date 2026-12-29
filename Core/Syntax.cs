@@ -1,6 +1,11 @@
 namespace Slg;
 
+// A disconnected socket may be in a branch that is never taken. Defer the
+// error until the expression actually reads the input.
+public sealed record MissingInput(string Id);
+
 public abstract record Expr;
+public sealed record Text(string Value) : Expr;
 public sealed record Number(double Value, string Unit = "") : Expr;
 public sealed record Name(string Id) : Expr
 {

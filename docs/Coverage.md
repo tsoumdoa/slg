@@ -1,0 +1,75 @@
+# What SLG covers in Rhino 8 and Grasshopper 1
+
+SLG works best for placing geometry in local frames, shaping profiles, transforming geometry, querying measurements and filtering lists or trees. A plane is a first-class value. A mesh or Brep is chiefly something to bring in on a wire and inspect. For booleans, lofts, mesh repair and other advanced construction, use Grasshopper components between SLG blocks.
+
+## Measuring coverage
+
+The local audit used RhinoCommon and Grasshopper **8.36.26296.17001**. The counts describe three different interfaces.
+
+| Scope | Measured inventory | Interpretation |
+| --- | --- | --- |
+| RhinoCommon | 275 exported types under Rhino.Geometry, 213 declared public constructors, 1,227 declared public properties, 2,438 declared public methods | Includes subnamespaces, enums, nested types, options and helpers. Overloads count separately. Inherited members and special-name methods such as property accessors and operators are excluded from member totals. |
+| Grasshopper.dll | 93 public concrete, closed implementations of IGH_Goo. Of these, 50 belong to Grasshopper.Kernel.Types and 43 to Rhino integration namespaces. | Goo is the wrapper used on GH wires. This measures data types, excluding installed component libraries, user objects and third-party plug-ins. |
+| SLG | 97 registered function names and 33 distinct dot names. 19 GH wrapper classes have explicit editor type mappings. | A name is counted once across all receiver types and overloads. Constants, operators and special forms such as if are separate. A type hint is no guarantee of construction, conversion or editing support. |
+
+Dividing 97 by 2,438 would give a misleading result. For example, one SLG move operation can translate several value types or duplicate and transform a GeometryBase object. Many data operations have no direct RhinoCommon equivalent. Neither the entire Rhino document API nor every component ever shipped for Grasshopper is part of the inventory.
+
+### Reproduce the audit
+
+Run from the repository root in a fresh PowerShell 7 process with Rhino 8 installed.
+
+```powershell
+dotnet build Slg.sln -c Release
+pwsh -NoProfile -File tools/Coverage.ps1
+```
+
+The default output is `artifacts/Coverage.json`. Use `-Rhino` for a different Rhino 8 installation or `-OutputPath` for a different report path. The report contains assembly versions, full type names, reflected signatures, GH wrapper mappings, the running SLG symbol table and per-value probe results. The script opens no Rhino window and does not install the plug-in.
+
+In the headless audit, all 17 construction probes produced a value. **13 retained their CLR type** through the component's actual output conversion and input unwrapping. These were number, boolean, text, color, interval, point, vector, plane, transform, line, rectangle, circle and arc. The four remaining output conversions (ellipse, box, sphere and cylinder) needed the native Rhino runtime. They remain unverified here. This measures type identity for one sample of each kind in memory. It does not test geometry equality, a live solution, file persistence or arbitrary casts.
+
+## Geometry capability matrix
+
+“From wire” means SLG can consume an appropriate Rhino value. A constructor or property in this table describes a runtime operation. It does not imply a successful headless preview for that value.
+
+| Value | How to get it | Useful properties and operations | Limits to plan around |
+| --- | --- | --- | --- |
+| Point | point, origin, local_point, point_at, surface_at | x, y, z, distance, lerp, move, transform | No point-cloud editing |
+| Vector | vector, :X, :Y, :Z, plane axes, line.direction | length, unit, amplitude, angle, dot, cross, project_vector | Angles in radians, unsigned angle between vectors |
+| Plane | plane, world_xy, world_yz, world_zx, shape.plane | origin, x, y, z, decompose_plane, local_point, move, rotate | Roll from a normal is implicit. Supply two axes to control it. |
+| Line | line, trim of a line | start, end, direction, length, closed, reverse_curve, point_at, divide | Distinct endpoints required |
+| Rectangle | rec with an optional point or plane | corners, center, width, height, area, length, plane | Four corners, no repeated endpoint |
+| Circle, arc, ellipse | circle, arc, ellipse | plane, center, start, end, length, closed, point_at, trim, divide, extrude | Circle and arc expose radius and diameter. Arc exposes angle. Ellipse exposes radius_x and radius_y. |
+| General curve | From wire, polyline, trimmed profile | start, end, length, closed, reverse_curve, point_at, trim, divide, extrude | No general offset, intersection, fillet or NURBS control-point authoring |
+| Box | box with dimensions or three increasing intervals, bounds | width, depth, height, area, volume, center, plane, corners | bounds computes a world-aligned box per item |
+| Sphere, cylinder | sphere, cylinder | plane, center, radius, diameter, area, volume. Cylinder adds axis and height. | Cylinder area includes the two caps. These are analytic solids, without Boolean operations. |
+| Surface | From wire or extrude | area, surface_at, normal_at, bounds | Sampling uses normalized parameters. No loft, sweep or surface splitting. |
+| Brep | From wire | area, vertices, solid, bounds. Single-face Breps also support surface_at and normal_at. | No general face topology editing or solid booleans |
+| Mesh | From wire | vertices, faces as index lists, area, closed, solid, bounds | No mesh construction, remeshing or welding |
+| Transform | translation, scaling, compose or from wire | transform applies the result. compose(a, b) applies a then b. | Scaling constructor uses a positive uniform factor. Not all transforms preserve analytic shapes. |
+
+Use `point_at` and `trim` with fractions of the parameter domain. These do not generally represent arc-length fractions. Rectangle edges each span one quarter. Ellipse sampling uses a fraction of a turn. Native curve conversions, trims and mass properties need Rhino.
+
+### Values on wires
+
+A typed GH wrapper, the Rhino object returned by its ScriptVariable and the original analytic SLG value can differ. SLG associates the original ellipse, sphere, cylinder or text with its outgoing wrapper while that wrapper survives. A direct connection can therefore retain the analytic value. Another component may duplicate or recast the wrapper. A new curve or Brep then exposes the properties of the converted type. For a radius or axis that must survive a cast, send it on a separate named output before conversion.
+
+## Data capability matrix
+
+| Data | Available now | Boundary |
+| --- | --- | --- |
+| Numbers and units | Arithmetic, comparisons, abs, floor, ceil, round, sqrt, pow, min, max, clamp, trigonometry, radians and degrees | Numeric values are doubles. Length literals convert to model units. No dimensional type checking. |
+| Booleans and conditions | Comparisons, and, or, not, if, all, any, type_of, is_type | if evaluates one branch. Use map for per-item choices and filter for selection. |
+| Text | Quoted strings, concatenation, contains, upper, lower, split, join, text, number | Numeric-looking external GH text may be coerced to a number. |
+| Color | rgb with optional alpha, red, green, blue, alpha | Integer channels from 0 to 255 |
+| Interval | interval, start, end, length, min, max, mid | A directed one-dimensional interval. No Interval2D toolkit. |
+| Lists | range, series, map, filter, sort_by, partition, mask, dispatch, indices, distinct, first, last, at, take, drop, chunk, sum, average | range excludes its stop. An empty list produces no scalar pairs. |
+| Trees | tree, paths, branch, branches, flatten, graft | Exact full paths across trees. Lists broadcast across branches. Nested output lists extend the path. |
+| Matching | Recursive repeat-last by default, longest, shortest, cycle, strict | Matching overrides affect one operation. They do not relax full-path equality. |
+
+A single GH branch at {0} becomes a scalar for one item or a list otherwise. Other paths remain trees. Empty branches matter. A generic input can carry values for which there are no dedicated SLG members. Pass-through, a successful wrapper conversion and full language support are distinct capabilities.
+
+## Where to extend next
+
+1. Verify native, preview and save/reopen behavior for analytic geometry, trimmed surfaces and heterogeneous trees in live Rhino.
+2. Prioritize routine geometry gaps such as closest-point queries, intersections, offsets, joins and planar regions. Define tolerances and one-to-many result paths before adding overloads.
+3. Add surface and solid construction, then mesh authoring, based on actual workflows. Keep SubD, annotations, model attributes, fields, complex numbers, arbitrary matrices and document mutation outside the basic coverage claim.

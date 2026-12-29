@@ -94,3 +94,17 @@ $stored = New-SolverBlock 'scale'
 $stored.Params.Input[0].SetPersistentData([Grasshopper.Kernel.Types.GH_Number]::new(3))
 if ((Read-SlgTypes $stored)['scale'] -ne 'Number') { throw 'Missing stored type' }
 Write-Output 'Wire inference passed unsolved chains, rewiring, mixed types, sparse trees and stored values'
+
+$frameSource = New-SolverBlock 'out { f: plane(origin, :Y, :Z), label: "001" }'
+$frameSink = New-SolverBlock 'out { moved: plane |> plane.x |> 60mm, label: code + "A" }'
+$frameSink.Params.Input[0].AddSource($frameSource.Params.Output[0])
+$frameSink.Params.Input[1].AddSource($frameSource.Params.Output[1])
+Invoke-Solver $frameSource | Out-Null
+$results = Invoke-Solver $frameSink
+if ($results[0].Branches[0][0].Value.OriginY -ne 60 -or $results[1].Branches[0][0].Value -cne '001A') {
+    throw 'Lost rotated plane or numeric-looking text on direct wires'
+}
+$results = Invoke-Solver (New-SolverBlock 'if(true, 3, unwired)')
+if ($results[0].Branches[0][0].Value -ne 3) { throw 'Inactive input was required' }
+Invoke-Solver (New-SolverBlock 'if(false, 3, unwired)') -expectedError 'Missing input: unwired' | Out-Null
+Write-Output 'Solver passed local-axis pipes, exact text and conditional sockets'

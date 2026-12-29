@@ -1,0 +1,19 @@
+// Tilt the frame so local X is world Y and local Z is world X
+plane = plane(origin, :Y, :Z)
+local = plane
+  |> plane.x
+  |> 60mm
+global = plane
+  |> :Z
+  |> 60mm
+normal = plane
+  |> move(60mm)
+out {
+  along_x: local.origin,
+  world_z: global.origin,
+  along_normal: normal.origin,
+  local_frame: local
+    |> rec(30mm, 20mm),
+  global_frame: global
+    |> rec(30mm, 20mm)
+}

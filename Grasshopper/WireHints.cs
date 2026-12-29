@@ -2,7 +2,6 @@ using Grasshopper.Kernel;
 using Grasshopper.Kernel.Data;
 using Grasshopper.Kernel.Parameters;
 using Grasshopper.Kernel.Types;
-using Rhino.Geometry;
 
 namespace Slg;
 
@@ -75,7 +74,9 @@ public sealed partial class BlockComponent
             string? type = null;
             foreach (var goo in data.AllData(true))
             {
-                var next = ItemType(goo is GH_ObjectWrapper wrapper ? wrapper.Value?.GetType() : goo.GetType());
+                var next = OriginalValues.TryGetValue(goo, out var original) ? ItemType(original.GetType())
+                    : goo is GH_String text ? ItemType(Unwrap(text).GetType())
+                    : ItemType(goo is GH_ObjectWrapper wrapper ? wrapper.Value?.GetType() : goo.GetType());
                 if (next == null || type != null && type != next) return null;
                 type = next;
             }
@@ -86,17 +87,25 @@ public sealed partial class BlockComponent
 
         private static string? ItemType(Type? type)
         {
-            if (type == typeof(GH_Point) || type == typeof(Point3d)) return "Point";
-            if (type == typeof(GH_Vector) || type == typeof(Vector3d)) return "Vector";
-            if (type == typeof(GH_Line) || type == typeof(Line)) return "Line";
-            if (type == typeof(GH_Circle) || type == typeof(Circle)) return "Circle";
-            if (type == typeof(GH_Rectangle) || type == typeof(Rectangle3d)) return "Rectangle";
-            if (type == typeof(GH_Curve) || typeof(Curve).IsAssignableFrom(type)) return "Curve";
-            if (type == typeof(GH_Surface) || typeof(Surface).IsAssignableFrom(type)) return "Surface";
-            if (type == typeof(GH_Boolean) || type == typeof(bool)) return "Boolean";
-            if (type == typeof(GH_Number) || type == typeof(GH_Integer) || type == typeof(double)
-                || type == typeof(int) || type == typeof(float)) return "Number";
-            return null;
+            if (type == typeof(GH_Plane)) return "Plane";
+            if (type == typeof(GH_Box)) return "Box";
+            if (type == typeof(GH_Arc)) return "Arc";
+            if (type == typeof(GH_Interval)) return "Interval";
+            if (type == typeof(GH_Transform)) return "Transform";
+            if (type == typeof(GH_Colour)) return "Color";
+            if (type == typeof(GH_String)) return "Text";
+            if (type == typeof(GH_Mesh)) return "Mesh";
+            if (type == typeof(GH_Brep)) return "Brep";
+            if (type == typeof(GH_Point)) return "Point";
+            if (type == typeof(GH_Vector)) return "Vector";
+            if (type == typeof(GH_Line)) return "Line";
+            if (type == typeof(GH_Circle)) return "Circle";
+            if (type == typeof(GH_Rectangle)) return "Rectangle";
+            if (type == typeof(GH_Curve)) return "Curve";
+            if (type == typeof(GH_Surface)) return "Surface";
+            if (type == typeof(GH_Boolean)) return "Boolean";
+            if (type == typeof(GH_Number) || type == typeof(GH_Integer)) return "Number";
+            return Geometry.TypeName(type);
         }
     }
 }

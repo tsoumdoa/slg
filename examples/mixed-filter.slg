@@ -1,0 +1,5 @@
+// Keep only circles large enough for the opening
+parts = [circle(1m), rec(1m, 3m), circle(2m), origin]
+openings = parts
+  |> filter(g -> is_type(g, "Circle") and g.radius > 1m)
+out { types: type_of(parts), kept: openings, count: len(openings) }

@@ -10,7 +10,7 @@ public static class Geometry
         if (!double.IsFinite(modelUnitsPerMeter) || modelUnitsPerMeter <= 0)
             throw new ArgumentOutOfRangeException(nameof(modelUnitsPerMeter));
 
-        return new Dictionary<string, object>
+        var lib = new Dictionary<string, object>
         {
             ["meter"] = modelUnitsPerMeter,
             ["x"] = Vector3d.XAxis,
@@ -124,6 +124,44 @@ public static class Geometry
                 _ => throw Expected("extrude(curve, nonzero vector)")
             })
         };
+
+        lib["type_of"] = (Native)(args => args is [var value]
+            ? TypeName(value.GetType()) ?? "Unknown" : throw Expected("type_of(value)"));
+        lib["is_type"] = (Native)(args => args is [var value, string name]
+            ? string.Equals(TypeName(value.GetType()), name, StringComparison.OrdinalIgnoreCase)
+            : throw Expected("is_type(value, typeName)"));
+        VectorOps.Register(lib);
+        PlaneOps.Register(lib);
+        ShapeOps.Register(lib);
+        CurveOps.Register(lib);
+        TransformOps.Register(lib);
+        return lib;
+    }
+
+    internal static string? TypeName(Type? type)
+    {
+        if (type == typeof(Plane)) return "Plane";
+        if (type == typeof(Box)) return "Box";
+        if (type == typeof(Arc)) return "Arc";
+        if (type == typeof(Interval)) return "Interval";
+        if (type == typeof(Transform)) return "Transform";
+        if (type == typeof(Color)) return "Color";
+        if (type == typeof(string)) return "Text";
+        if (typeof(Mesh).IsAssignableFrom(type)) return "Mesh";
+        if (typeof(Brep).IsAssignableFrom(type)) return "Brep";
+        if (type == typeof(Sphere)) return "Sphere";
+        if (type == typeof(Cylinder)) return "Cylinder";
+        if (type == typeof(Ellipse)) return "Ellipse";
+        if (type == typeof(Point3d)) return "Point";
+        if (type == typeof(Vector3d)) return "Vector";
+        if (type == typeof(Line)) return "Line";
+        if (type == typeof(Circle)) return "Circle";
+        if (type == typeof(Rectangle3d)) return "Rectangle";
+        if (typeof(Curve).IsAssignableFrom(type)) return "Curve";
+        if (typeof(Surface).IsAssignableFrom(type)) return "Surface";
+        if (type == typeof(bool)) return "Boolean";
+        if (type == typeof(double) || type == typeof(int) || type == typeof(float) || type == typeof(long)) return "Number";
+        return null;
     }
 
     private static bool Finite(double x, double y, double z = 0) =>
