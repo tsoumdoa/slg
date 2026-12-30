@@ -410,8 +410,8 @@ public sealed partial class BlockComponent
             if (SocketHit(point) is { } hit)
             {
                 string side = hit.Input ? "input" : "output";
-                e.Title = hit.Remove ? $"Remove {side}" : $"Insert {side}";
-                e.Text = hit.Remove ? "Confirm removal of a disconnected socket."
+                e.Title = hit.Existing ? $"Edit {side}" : $"Insert {side}";
+                e.Text = hit.Existing ? "Edit the name and socket settings or remove this socket."
                     : hit.Input ? "Choose a name and an optional type guard." : "Enter an output name and expression.";
                 return;
             }
@@ -430,7 +430,10 @@ public sealed partial class BlockComponent
             if (scrub != null) return EndScrub(sender, false);
             if (e.Button == MouseButtons.Left && SocketHit(e.CanvasLocation, sender.Viewport.Zoom) is { } hit)
             {
-                owner.SocketAction(sender, hit);
+                hoveredSocket = null;
+                if (hit.Existing)
+                    owner.EditPort(sender, hit.Input, (hit.Input ? owner.Params.Input : owner.Params.Output)[hit.Index]);
+                else owner.EditPort(sender, hit.Input, null, hit.Index);
                 return GH_ObjectResponse.Handled;
             }
             if (e.Button == MouseButtons.Left && Control.ModifierKeys.HasFlag(Keys.Alt) && BeginScrub(sender, e))
@@ -479,6 +482,8 @@ public sealed partial class BlockComponent
             }
             if (dragStart is not PointF start)
             {
+                // Handled mouse moves skip GH's generic invalidation pass.
+                if (InvalidateCanvas(sender, e)) sender.Invalidate();
                 if (owner.inline == null && e.Button == MouseButtons.None &&
                     (toggle.Contains(e.CanvasLocation) || OnGrip(e.CanvasLocation) ||
                         SocketHit(e.CanvasLocation, sender.Viewport.Zoom) != null))

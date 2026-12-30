@@ -392,6 +392,12 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
 
     private void OpenInline(GH_Canvas canvas, PointF? click)
     {
+        if (canvas.Controls.OfType<SocketInspector>().FirstOrDefault(i => !i.IsClosed) is { } socket &&
+            !socket.DismissFromOutside())
+        {
+            socket.FocusFirst();
+            return;
+        }
         if (canvas.Controls.OfType<BlockEditor>().FirstOrDefault() is { } open)
         {
             open.FocusCode();

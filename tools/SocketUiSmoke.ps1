@@ -1,89 +1,86 @@
-# Exercise the real socket prompt controls without opening a desktop window.
+# Offscreen real GH canvas and real child controls, no system mouse or keyboard.
 . "$PSScriptRoot/HostSmoke.ps1"
 $block=New-SlgBlock
 Set-SlgCode '1'
 $attr=$block.Attributes
-$attr.PerformLayout()
+$attr.Pivot=[Drawing.PointF]::new(340,230)
 $type=[Slg.BlockComponent]
-$prompt=$type.GetNestedType('SocketPrompt',32).GetConstructors(36)[0]
 $source=$type.GetField('source',36)
-$command=$type.GetMethod('ChangePort',36)
-$click=[Windows.Forms.Button].GetMethod('OnClick',36)
-function Test-Prompt([bool]$isInput,$old,$new,$value) {
-    $callback=[Action[string,string]]{
-        param($n,$v)
-        [void]$command.Invoke($block,@($isInput,$old,$n,$v))
-    }
-    $form=$prompt.Invoke(@($isInput,$old,$callback))
-    try {
-        $fields=@($form.Controls | Where-Object {$_ -is [Windows.Forms.TextBox]})
-        $fields[0].Text=$new
-        if ($null -eq $old) {
-            if ($isInput) { ($form.Controls | Where-Object {$_ -is [Windows.Forms.ComboBox]}).SelectedItem=$value }
-            else { $fields[1].Text=$value }
-        }
-        if ($null -eq $new) {
-            $remove=$form.Controls | Where-Object Text -eq Remove
-            $before=$source.GetValue($block)
-            $click.Invoke($remove,@([EventArgs]::Empty))
-            Assert-Slg ($remove.Text -eq 'Confirm' -and $before -ceq $source.GetValue($block)) 'Removal did not require confirmation'
-            $click.Invoke($remove,@([EventArgs]::Empty))
-        } else {
-            $click.Invoke($form.AcceptButton,@([EventArgs]::Empty))
-        }
-        if ($form.DialogResult -ne 'OK') {throw ($form.Controls.Text -join ' ')}
-    } finally {$form.Dispose()}
-}
-$hit=$attr.GetType().GetMethod('SocketHit',36)
 $center=$attr.GetType().GetMethod('SocketCenter',36)
-function Test-Hit([bool]$side,[int]$index,[bool]$remove) {
-    $point=$center.Invoke($attr,@($side,$index,$remove))
-    $button=$hit.Invoke($attr,@($point,[single]1.5))
-    Assert-Slg ($null -ne $button -and $button.Input -eq $side -and $button.Index -eq $index -and $button.Remove -eq $remove) "Wrong button $side $index $remove"
-    Assert-Slg ($null -eq $hit.Invoke($attr,@($point,[single]1))) 'Invisible button active'
-    foreach ($port in ($block.Params.Input + $block.Params.Output)) {
-        Assert-Slg (!$port.Attributes.Bounds.Contains($point)) 'Action would hit a socket instead'
-    }
-}
-Test-Hit $true 0 $false
-Test-Hit $false 0 $false
-Test-Hit $false 1 $false
-Test-Prompt $true $null 'width' 'Number'
-Assert-Slg ($source.GetValue($block) -match 'width: Number') 'Missing type'
-Test-Prompt $false $null 'twice' 'width * 2'
-$attr.PerformLayout()
-foreach ($p in $block.Params.Input[0],$block.Params.Output[1]) {
-    Assert-Slg ($p.Attributes.GetType().Name -eq 'SocketLabel') 'Label cannot receive a double-click'
-}
-Test-Hit $true 1 $false
-Test-Hit $true 0 $true
-Test-Hit $false 1 $true
 $c=[Grasshopper.GUI.Canvas.GH_Canvas]::new()
-$c.Size=[Drawing.Size]::new(900,600)
-$menu=[Windows.Forms.ContextMenuStrip]::new()
+$c.Size=[Drawing.Size]::new(1100,760)
+$c.Viewport.set_Zoom($false,1.5)
+$c.Viewport.ComputeProjection()
+[void]$c.Handle
+function Field($obj,$key) { $obj.GetType().GetField($key,36).GetValue($obj) }
+function Invoke-Ui($obj,$key,[object[]]$params=@()) { $obj.GetType().GetMethod($key,36).Invoke($obj,$params) }
+function Pump { [Windows.Forms.Application]::DoEvents() }
+function Open-Socket([bool]$side,[int]$slot,[bool]$existing) {
+    $attr.PerformLayout()
+    $p=$center.Invoke($attr,@($side,$slot,$existing))
+    $box=$attr.Bounds
+    $response=$attr.RespondToMouseDown($c,(New-SlgMouse $p.X $p.Y))
+    Pump
+    $ui=@($c.Controls | Where-Object { $_.GetType().Name -eq 'SocketInspector' })
+    Assert-Slg ($response -eq 'Handled' -and $ui.Count -eq 1 -and $attr.Bounds -eq $box) "Open failed for $side $slot $existing"
+    Assert-Slg ($c.ClientRectangle.Contains($ui[0].Bounds)) 'Inspector outside canvas'
+    return $ui[0]
+}
+function Submit-Socket($ui) {
+    Invoke-Ui $ui 'Submit'
+    Pump
+    if (!$ui.IsDisposed) {throw "Did not close: $($ui.GetType().GetProperty('Note',36).GetValue($ui))"}
+}
 try {
+    $ui=Open-Socket $true 0 $false
+    $name=Field $ui NameField
+    $name.Text='lib'
+    Invoke-Ui $ui Submit
+    Assert-Slg (!$ui.IsDisposed -and $source.GetValue($block) -eq '1') 'Reserved name accepted'
+    $name.Text='width'
+    $guards=Field $ui Guards
+    $c.Height=380
+    Invoke-Ui $guards Toggle
+    Assert-Slg ($c.ClientRectangle.Contains($ui.Bounds)) 'Guard choices off screen'
+    [void](Invoke-Ui $guards HandleKey @([Windows.Forms.Keys]::End))
+    Assert-Slg ((Field $guards scroll) -gt 0) 'Last type not revealed'
+    $c.Height=760
+    Invoke-Ui $guards Pick @('Number')
+    Assert-Slg (!(Invoke-Ui $ui DismissFromOutside)) 'Lost draft'
+    [void]$type.GetMethod('EditFromKeyboard',36).Invoke($block,@($c))
+    Assert-Slg ($null -eq (Field $block inline) -and !$ui.IsDisposed) 'Inline editor stole socket draft'
+    Submit-Socket $ui
     $port=$block.Params.Input[0]
-    [void]$type.GetMethod('AppendSocketItems',36).Invoke($block,@($menu,$c,$true,$port))
-    $guards=$menu.Items[1].DropDownItems
-    Assert-Slg (($guards | Where-Object Text -eq Number).Checked) 'Current guard not marked'
-    ($guards | Where-Object Text -eq 'Any type').PerformClick()
-    Assert-Slg (!$source.GetValue($block).Contains(': Number')) 'Guard not cleared'
-    ($guards | Where-Object Text -eq Number).PerformClick()
-    Assert-Slg ($source.GetValue($block).Contains(': Number')) 'Guard not restored'
-    $menu.Items[2].PerformClick()
-    Assert-Slg ($type.GetField('treeInputs',36).GetValue($block).Contains('width')) 'Tree toggle failed'
-    foreach ($key in 'Escape','Enter') {
-        $port.Attributes.RespondToMouseDoubleClick($c,(New-SlgMouse 0 0)) | Out-Null
-        $field=$c.Controls | Where-Object { $_.GetType().Name -eq 'LabelField' }
-        Assert-Slg ($field.SelectedText -ceq 'width') 'Label not selected'
-        $field.Text='span'
-        $field.GetType().GetMethod('ProcessCmdKey',36).Invoke($field,@([Windows.Forms.Message]::new(),[Windows.Forms.Keys]$key)) | Out-Null
-        Assert-Slg ($field.IsDisposed -and (($port.NickName -ceq 'span') -eq ($key -eq 'Enter'))) "Rename $key failed"
+    Assert-Slg ($source.GetValue($block) -match 'width: Number') 'Missing type'
+    $ui=Open-Socket $false 1 $false
+    (Field $ui NameField).Text='twice'
+    (Field $ui ExpressionField).Text='width * 2'
+    Submit-Socket $ui
+    $ui=Open-Socket $true 0 $true
+    (Field $ui NameField).Text='span'
+    (Field $ui Tree).Checked=$true
+    Invoke-Ui (Field $ui Guards) Pick @('Any')
+    Submit-Socket $ui
+    Assert-Slg ($source.GetValue($block) -match 'twice: span \* 2' -and !$source.GetValue($block).Contains('Number') -and
+        (Field $block treeInputs).Contains('span') -and $block.Params.Input[0] -eq $port) 'Combined edit failed'
+    foreach ($side in $false,$true) {
+        $ui=Open-Socket $side ([int](!$side)) $true
+        $before=$source.GetValue($block)
+        $remove=Field $ui Remove
+        $remove.PerformClick()
+        Assert-Slg ($before -ceq $source.GetValue($block) -and $ui.GetType().GetProperty('Confirming',36).GetValue($ui)) 'Missing confirmation'
+        $remove.PerformClick()
+        Pump
+        Assert-Slg $ui.IsDisposed 'Remove did not close'
     }
-} finally { $menu.Dispose(); $c.Dispose() }
-Test-Prompt $false 'twice' 'doubled'
-Assert-Slg ($source.GetValue($block) -match 'doubled: span \* 2') 'Rename failed'
-Test-Prompt $false 'doubled' $null
-Test-Prompt $true 'span' $null
-Assert-Slg ($block.Params.Input.Count -eq 1 -and $block.Params.Output.NickName -eq 'R') 'Remove failed'
-Write-Output 'Socket edges, labels, typed input, expression, rename, confirmed removal passed.'
+    Assert-Slg ($block.Params.Input.Count -eq 1 -and $block.Params.Output.NickName -eq 'R') 'Remove failed'
+    $outside=$c.GetType().GetMethod('OnMouseDown',36)
+    foreach ($i in 1..50) {
+        $ui=Open-Socket $false 0 $true
+        $event=[Windows.Forms.MouseEventArgs]::new('Left',1,8,8,0)
+        $outside.Invoke($c,@($event))
+        Pump
+        Assert-Slg $ui.IsDisposed 'Outside dismissal retained inspector'
+    }
+    Write-Output 'Canvas inspector passed validation, guard edit, rename, Tree access, removal and 50 outside clicks.'
+} finally { $c.Dispose() }

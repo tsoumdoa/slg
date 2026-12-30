@@ -20,6 +20,7 @@ try {
     & "$PSScriptRoot/NativeGuide.ps1"
     & "$PSScriptRoot/NativeDraft.ps1"
     & "$PSScriptRoot/NativePorts.ps1"
+    & "$PSScriptRoot/NativeInspector.ps1"
     if ($Definitions) { & "$PSScriptRoot/NativeExamples.ps1" -Definitions $Definitions }
 } finally {
     $core.Dispose()

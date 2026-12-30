@@ -42,7 +42,7 @@ public sealed partial class BlockComponent
             throw new InvalidOperationException("The source and sockets differ. Run the block and reopen the socket menu.");
     }
 
-    private void ChangeSocket(bool input, string? oldName, string? newName, string expression, int? insertAt)
+    private void ChangeSocket(bool input, string? oldName, string? newName, string expression, int? insertAt, bool asTree = false)
     {
         RequireSocketEdit();
         if (oldName == null && newName == null)
@@ -109,6 +109,6 @@ public sealed partial class BlockComponent
             if (!active.SequenceEqual(expected))
                 throw new InvalidOperationException($"The {side} order would change. Review the socket declarations in code.");
         }
-        ApplySource(edited);
+        ApplySocketSource(edited, input && oldName == null ? newName : null, asTree);
     }
 }

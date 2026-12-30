@@ -25,7 +25,7 @@ public sealed partial class BlockComponent
             internal readonly SolidBrush Paper, HeaderBar, ActiveBar, Selection;
             internal readonly SolidBrush[] Syntax;
             internal readonly StringFormat Left, Center, Right;
-            internal readonly Pen Rule, Glyph, SelectedOutline, Plus, Minus;
+            internal readonly Pen Rule, Glyph, SelectedOutline, Plus, Cross;
             internal readonly record struct Theme(SolidBrush Accent, Pen Outline, Pen Logo);
             internal readonly Theme Normal, Locked, Warning, Error;
 
@@ -43,7 +43,7 @@ public sealed partial class BlockComponent
                     i == 3 ? Color.FromArgb(194, 189, 176) : c))).ToArray();
                 Rule = Own(new Pen(Color.FromArgb(74, 72, 65), .65f));
                 Plus = Own(new Pen(Syntax[2], 1.1f));
-                Minus = Own(new Pen(Syntax[3], 1.1f));
+                Cross = Own(new Pen(Paper, 1.2f));
                 Glyph = Own(new Pen(Syntax[0], 1.2f));
                 SelectedOutline = Own(new Pen(Color.FromArgb(203, 236, 128), 1.5f));
                 Normal = State(PanelSyntax.Colors[2], false);

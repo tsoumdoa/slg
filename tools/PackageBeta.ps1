@@ -49,7 +49,7 @@ foreach($name in 'Slg.Core.dll','Slg.Grasshopper.gha','LICENSE'){
 Copy-Item "$root/tools","$root/examples","$root/docs" "$stage/verify" -Recurse
 New-Item -ItemType Directory "$stage/verify/Tests" | Out-Null
 Copy-Item "$root/Tests/Fixtures" "$stage/verify/Tests" -Recurse
-foreach ($check in 'SnippetSmoke','WireDataSmoke','NativeSmoke') {
+foreach ($check in 'SnippetSmoke','WireDataSmoke','SocketHoverSmoke','SocketUiSmoke','NativeSmoke') {
     $options = @()
     if ($check -eq 'NativeSmoke') { $options = @('-Definitions', "$root/artifacts/Examples") }
     pwsh -NoProfile -File "$stage/verify/tools/$check.ps1" @options *> "$stage/$check.log"

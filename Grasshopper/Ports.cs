@@ -80,7 +80,9 @@ public sealed partial class BlockComponent
             { Script = script, InputMoves = inputMoves, OutputMoves = outputMoves };
     }
 
-    private void ApplySource(string text)
+    private void ApplySource(string text) => ApplySocketSource(text, null, false);
+
+    private void ApplySocketSource(string text, string? accessName, bool asTree)
     {
         var plan = Plan(Script.Compile(text, module));
         if (!legacy && text == source && DataInputs.Select(p => p.NickName).SequenceEqual(plan.AllInputs)
@@ -104,6 +106,13 @@ public sealed partial class BlockComponent
         source = plan.Script.SavedSource;
         compiled = null;
         SetPorts(plan.AllInputs, plan.AllOutputs, false);
+        // Finalize access before expiring the solution so the graph never
+        // sees an intermediate value with the wrong shape.
+        if (accessName != null)
+        {
+            if (asTree) treeInputs.Add(accessName);
+            else treeInputs.Remove(accessName);
+        }
         foreach (var port in plan.Script.DeclaredInputs)
             if (port.Type != null)
                 DataInputs.First(p => p.NickName == port.Id).Description = $"SLG input • {port.Type}";
