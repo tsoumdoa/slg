@@ -43,8 +43,16 @@ $wrappers = foreach ($type in $goo) {
 # Use actual runtime registrations. A single name can represent many overloads.
 $library = [Slg.Geometry]::Library(1)
 $runtime = [Slg.Script].Assembly.GetType('Slg.Runtime')
-$instance = [Activator]::CreateInstance($runtime,@($library))
-$globals = $runtime.GetField('globals','NonPublic,Instance').GetValue($instance)
+$instance = [Activator]::CreateInstance($runtime,@($library,$null,$null))
+$globals = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+$lookup = $runtime.GetMethod('TryGlobal',[Reflection.BindingFlags]'NonPublic,Instance')
+try {
+    foreach ($name in $runtime.GetProperty('Names',[Reflection.BindingFlags]'NonPublic,Instance').GetValue($instance)) {
+        $arguments = [object[]]@($name,$null)
+        if (!$lookup.Invoke($instance,$arguments)) { throw "Unresolved registration $name" }
+        $globals[$name] = $arguments[1]
+    }
+} finally { $instance.Dispose() }
 $symbols = foreach ($name in ($globals.Keys | Sort-Object -CaseSensitive)) {
     $kind = if ($name.StartsWith('.')) { 'member' }
         elseif ($name -in 'neg','and','or','not' -or $name -match '^[+*/%=!<>-]') { 'operator' }

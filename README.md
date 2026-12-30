@@ -13,7 +13,7 @@ This produces four uncapped surfaces. The last three radii are all 200 mm. The p
 
 ## Try it
 
-For the beta, open Rhino’s **PackageManager**, enable pre-releases and install **slg**. Restart Rhino. Download the [release ZIP](https://github.com/tsoumdoa/slg/releases/tag/v0.0.1-beta.3) for the 15 example definitions. If you used PackageManager, skip steps 1 and 2 to avoid duplicate plug-ins.
+For 0.0.1-beta.4, open Rhino’s **PackageManager**, enable pre-releases and install **slg**. Restart Rhino. Download the [previous example ZIP](https://github.com/tsoumdoa/slg/releases/tag/v0.0.1-beta.3) for the first 15 definitions and [Helix](examples/helix.gh) for the new slider example. If you used PackageManager, skip steps 1 and 2 to avoid duplicate plug-ins.
 
 1. Build below or download the Windows artifact from a successful Actions run. Unblock a downloaded ZIP in Windows Properties before extracting it.
 2. Open Grasshopper's **File → Special Folders → Components Folder**. Close Rhino. Put **Slg.Grasshopper.gha** and **Slg.Core.dll** together in an SLG subfolder there, then reopen Rhino.
@@ -50,7 +50,7 @@ The local Windows package includes fifteen Grasshopper definitions, including th
 | --- | --- |
 | [Workshop](docs/Workshop.md) | Change the shared end gap from 5 to 10 mm. Five rails totaling 3690 mm become four totaling 3350 mm. |
 | [Slider profile](examples/slider-profile.slg) | Open slider-faces.gh for a filleted extrusion and a downstream area and normal filter. |
-| [Helix lamp](examples/helix.gh) · [source](examples/helix.slg) | Use the current development build for bare outputs. Drag twist from 155° to 43° to relax the spiral. Layers controls height and waist narrows the middle. The fins intersect the diffuser in this concept model. |
+| [Helix lamp](examples/helix.gh) · [source](examples/helix.slg) | Drag twist from 155° to 43° to relax the spiral. Layers controls height and waist narrows the middle. The fins intersect the diffuser in this concept model. |
 | [Mesh selector](examples/slider-mesh.slg) | Open mesh-faces.gh and lower minZ to 0.8 to include the sloping face. |
 | [Nearest parent](examples/parent-match.slg) | Sparse branches inherit factors by address, with one exact override. |
 | [Attractor](examples/attractor.slg) | Project seven anchors onto a sloping rail. The ties total about 13.333 m. |
@@ -69,11 +69,11 @@ In Canopies, edit the middle block and type `pads.` to see rectangle members. Tr
 
 Try [landings.slg](examples/landings.slg) for a four-block example that turns floor heights into geometry. The [functional guide](docs/Functional.md) walks through local bindings, accumulators, list pairing and grouping.
 
-## Editing blocks in v0.0.1-beta.3
+## Editing blocks in v0.0.1-beta.4
 
 SLG blocks never draw in Rhino viewports, even with Preview enabled. Right-click **SLG tools → Show output in Rhino** and choose an output to add a separate wired Geometry parameter. You can undo this in Grasshopper. For styling, wire Custom Preview yourself. The optional wireframe inside the canvas panel is independent.
 
-In the development build, zoom to 115% or higher and hover between two socket labels. Click the **+** on the insertion line to add an input on the left or an output on the right. Hover beside a name and click **…** to edit that socket. Right-click a label for the same inspector. See [socket editing](docs/Inputs.md#edit-sockets-on-the-panel). Beta 3 uses **+ In** and **+ Out** in the header. The component menu calls this **Sockets** in development and **Inputs and outputs** in beta 3. Changes update the source and can be undone. Finish editing the script first.
+Zoom to 115% or higher and hover between two socket labels. Click the **+** on the insertion line to add an input on the left or an output on the right. Hover beside a name and click **…** to edit that socket. Right-click a label for the same inspector. See [socket editing](docs/Inputs.md#edit-sockets-on-the-panel). The component menu also offers **Sockets**. Changes update the source and can be undone. Finish editing the script first.
 
 Use `in { profile: Curve, height: Number }` on the first code line to declare sockets. Run with Ctrl+Enter and connect the wires. To rename a connected input, change its declaration to `rise: Number from height` and update its uses to `rise`. Run once to transfer the socket and remove the rename clause. See [input guards and renames](docs/Inputs.md#declare-and-rename-inputs).
 
