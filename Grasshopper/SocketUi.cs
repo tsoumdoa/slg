@@ -151,7 +151,7 @@ public sealed partial class BlockComponent
     // Reachable from the block's native menu at any zoom, without the edge buttons.
     private void AppendPortMenu(ToolStripDropDown menu)
     {
-        var sockets = new ToolStripMenuItem("Inputs and outputs") { Enabled = PortsAvailable };
+        var sockets = new ToolStripMenuItem("Sockets") { Enabled = PortsAvailable };
         foreach (bool input in new[] { true, false })
         {
             string side = input ? "input" : "output";
@@ -161,6 +161,17 @@ public sealed partial class BlockComponent
             Add($"Add {side}…", null);
             foreach (var port in input ? DataInputs : Params.Output)
                 Add($"Edit {side} · {port.NickName.Replace("&", "&&")}…", port);
+        }
+        if (!legacy && DataInputs.Any())
+        {
+            var access = new ToolStripMenuItem("Tree access") { ToolTipText = "Keep even a single item at {0} as a tree." };
+            foreach (var input in DataInputs)
+            {
+                string name = input.NickName;
+                access.DropDownItems.Add(new ToolStripMenuItem(name, null, (_, _) => ToggleTreeInput(name))
+                    { Checked = treeInputs.Contains(name) });
+            }
+            sockets.DropDownItems.Add(access);
         }
         menu.Items.Add(sockets);
     }

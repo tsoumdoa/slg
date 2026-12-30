@@ -26,6 +26,16 @@ function New-MenuBlock {
     $b.CreateAttributes()
     return $b
 }
+$sample=New-MenuBlock
+[void]$apply.Invoke($sample,@('width * 2'))
+$rootMenu=[Windows.Forms.ToolStripDropDownMenu]::new()
+try {
+    [void]$type.GetMethod('AppendAdditionalComponentMenuItems',36).Invoke($sample,@($rootMenu))
+    if (($rootMenu.Items.Text -join '|') -cne 'Edit SLG…|Sockets|SLG tools') { throw "Unexpected root menu $($rootMenu.Items.Text)" }
+    $tree=$rootMenu.Items[1].DropDownItems | Where-Object Text -eq 'Tree access'
+    if ($tree.DropDownItems[0].Text -ne 'width') { throw 'Missing input in Sockets' }
+    if ($rootMenu.Items[2].DropDownItems.Count -ne 4) { throw 'Missing panel tools' }
+} finally { $rootMenu.Dispose() }
 foreach ($i in 0..3) {
     $b=New-MenuBlock
     $m=Open-TestMenu $b

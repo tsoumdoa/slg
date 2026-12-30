@@ -33,6 +33,8 @@ function Submit-Socket($ui) {
 }
 try {
     $ui=Open-Socket $true 0 $false
+    $scale=$c.DeviceDpi/96
+    Assert-Slg ($ui.Width -le 233*$scale -and $ui.Height -le 170*$scale) "Oversize inspector $($ui.Size)"
     $name=Field $ui NameField
     $name.Text='lib'
     Invoke-Ui $ui Submit
@@ -40,7 +42,9 @@ try {
     $name.Text='width'
     $guards=Field $ui Guards
     $c.Height=380
+    $left=$ui.Left
     Invoke-Ui $guards Toggle
+    Assert-Slg ($ui.Left -eq $left) 'Type picker jumped sideways'
     Assert-Slg ($c.ClientRectangle.Contains($ui.Bounds)) 'Guard choices off screen'
     [void](Invoke-Ui $guards HandleKey @([Windows.Forms.Keys]::End))
     Assert-Slg ((Field $guards scroll) -gt 0) 'Last type not revealed'

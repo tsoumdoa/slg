@@ -324,19 +324,15 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
     {
         base.AppendAdditionalComponentMenuItems(menu);
         Menu_AppendItem(menu, "Edit SLG…", (_, _) => Edit());
-        if (!legacy && DataInputs.Any())
-        {
-            var access = new ToolStripMenuItem("Tree access") { ToolTipText = "Keep even a single item at {0} as a tree." };
-            foreach (var input in DataInputs)
-            {
-                string name = input.NickName;
-                access.DropDownItems.Add(new ToolStripMenuItem(name, null, (_, _) => ToggleTreeInput(name))
-                    { Checked = treeInputs.Contains(name) });
-            }
-            menu.Items.Add(access);
-        }
-        AppendUtilities(menu);
         AppendPortMenu(menu);
+        var tools = new ToolStripMenuItem("SLG tools");
+        menu.Items.Add(tools);
+        AppendTools(tools.DropDown);
+    }
+
+    private void AppendTools(ToolStripDropDown menu)
+    {
+        AppendUtilities(menu);
         Menu_AppendItem(menu, "Wireframe in panel", (_, _) => ToggleGeometry(), true, showGeometry);
         Menu_AppendItem(menu, "SLG reference…", (_, _) => LanguageReference.ShowFor(Grasshopper.Instances.ActiveCanvas));
         Menu_AppendItem(menu, "Fit panel to code", (_, _) =>

@@ -66,6 +66,13 @@ public sealed partial class BlockComponent
             if (inspector.IsClosed || !Current()) return;
             inspector.FitHeight(canvas.ClientSize.Height - 12 * canvas.DeviceDpi / 96);
             placed = Project(canvas, InspectorAnchor(input, port, index));
+            // Keep the picker under the pointer when it expands near a canvas edge.
+            if (sender == inspector && inspector.Parent == canvas)
+            {
+                int edge = 6 * canvas.DeviceDpi / 96;
+                inspector.Top = Math.Clamp(inspector.Top, edge, Math.Max(edge, canvas.ClientSize.Height - inspector.Height - edge));
+                return;
+            }
             PlaceInspector(canvas, inspector, input, placed, Project(canvas, Attributes.Bounds));
         }
         void Changed(GH_Canvas sender, GH_CanvasDocumentChangedEventArgs e) => inspector.Close();
@@ -186,12 +193,12 @@ public sealed partial class BlockComponent
     private static void PlaceInspector(GH_Canvas canvas, SocketInspector inspector, bool input, Rectangle row, Rectangle block)
     {
         int S(int n) => n * canvas.DeviceDpi / 96;
-        int w = inspector.Width, h = inspector.Height, gap = S(22), edge = S(6);
+        int w = inspector.Width, h = inspector.Height, gap = S(10), edge = S(6);
         int right = Math.Max(edge, canvas.ClientSize.Width - w - edge), bottom = Math.Max(edge, canvas.ClientSize.Height - h - edge);
         int X(int x) => Math.Clamp(x, edge, right);
         int Y(int y) => Math.Clamp(y, edge, bottom);
         int before = Math.Min(row.Left, block.Left) - gap - w, after = Math.Max(row.Right, block.Right) + gap;
-        int level = Y(row.Top + row.Height / 2 - S(23)), along = X(input ? row.Left : row.Right - w);
+        int level = Y(row.Top + row.Height / 2 - S(14)), along = X(input ? row.Left : row.Right - w);
         Point[] spots = [new(input ? before : after, level), new(along, block.Bottom + S(10)),
             new(along, block.Top - S(10) - h), new(input ? after : before, level)];
         int fit = Array.FindIndex(spots, p => p.X == X(p.X) && p.Y == Y(p.Y));

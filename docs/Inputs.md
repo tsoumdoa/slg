@@ -11,7 +11,7 @@ Right-click an existing input label for **Type** and **Tree access**. Choose **A
 
 Autocomplete reads a snapshot when you open the editor. For example, a Rectangle wired to a Geometry input suggests `.corners`, while a Circle suggests `.radius`. Reopen after changing a wire. Mixed types or more than 4096 values on a wire can leave only the declared guard available for hints. Guards still validate actual data when used.
 
-The component menu **Inputs and outputs** also works on folded panels. Run or cancel a draft first. For an older manual block, run the script once to enable automatic sockets. The shared **lib** socket is permanent. Use Grasshopper Undo to reverse a socket edit.
+The component menu **Sockets** (beta 3 **Inputs and outputs**) also works on folded panels. Run or cancel a draft first. For an older manual block, run the script once to enable automatic sockets. The shared **lib** socket is permanent. Use Grasshopper Undo to reverse a socket edit.
 
 ## Declare and rename inputs
 
@@ -39,7 +39,7 @@ Run once. SLG removes `from height` and keeps the socket identity, wires, stored
 - Use `items |> filter(g -> is_type(g, "Curve"))` to keep compatible profiles from mixed data. Use `type_of(g) == "Line"` for just SLG lines. An upstream Rhino curve may already be a generic Curve.
 - A typed input checks every leaf on first use. A bad value reports its branch and item index. Unread inputs can stay disconnected. `List` and `Tree` check the outer container. A declared `List` keeps a single item on `{0}` in a list. A declared `Tree` or **Tree access** preserves even a single `{0}` branch. Other addresses such as `{0;0}` remain trees. Use `branch(v, [0, 0])` to select one or `flatten(v)` to deliberately drop addresses. Use an unguarded or Tree input for those operations.
 - Declare `in { code: Text }` for identifiers such as `"007"`. Ordinary Panel strings that parse as finite numbers otherwise become numbers. Direct SLG wires preserve explicit text, so use `number(code)` for an intentional conversion. Null items report the socket, path and index on first use.
-- The block never draws in Rhino. Choose **Show output in Rhino** to add a separate Geometry parameter, or connect **Custom Preview** yourself. **Wireframe in panel** only affects the canvas.
+- The block never draws in Rhino. Choose **SLG tools → Show output in Rhino** to add a separate Geometry parameter, or connect **Custom Preview** yourself. **SLG tools → Wireframe in panel** only affects the canvas.
 
 ## Rename an output
 

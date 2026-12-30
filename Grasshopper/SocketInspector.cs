@@ -83,10 +83,10 @@ internal sealed class SocketInspector : Control
             ControlStyles.ResizeRedraw | ControlStyles.ContainerControl, true);
         Font Pixels(string family, float size, FontStyle style = FontStyle.Regular) =>
             new(family, Math.Max(1, size * scale), style, GraphicsUnit.Pixel);
-        body = Pixels("Segoe UI", 13);
-        small = Pixels("Segoe UI", 11.5f);
-        title = Pixels("Segoe UI Semibold", 14);
-        mono = Pixels("Consolas", 13);
+        body = Pixels("Segoe UI", 12);
+        small = Pixels("Segoe UI", 11f);
+        title = Pixels("Segoe UI Semibold", 12.5f);
+        mono = Pixels("Consolas", 12);
         Font = body;
         BackColor = InspectorInk.Back;
         ForeColor = InspectorInk.Text;
@@ -281,14 +281,14 @@ internal sealed class SocketInspector : Control
     {
         if (IsClosed || IsDisposed || note == null) return;
         SuspendLayout();
-        int pad = Px(14), width = Px(300), inner = width - 2 * pad, row = Px(30);
-        int y = Px(42);
+        int pad = Px(9), width = Px(232), inner = width - 2 * pad, row = Px(23);
+        int y = Px(27);
         captions.Clear();
-        void Caption(string text) { captions.Add((text, new Point(pad, y))); y += Px(18); }
+        void Caption(string text) { captions.Add((text, new Point(pad, y))); y += Px(15); }
         void Place(TextBox field)
         {
             field.SetBounds(pad + Px(9), y + (row - field.PreferredHeight) / 2, inner - Px(18), field.PreferredHeight);
-            y += row + Px(10);
+            y += row + Px(5);
         }
         if (!Confirming)
         {
@@ -298,11 +298,11 @@ internal sealed class SocketInspector : Control
             if (Guards != null)
             {
                 Caption("Type");
-                int max = Math.Max(Px(75), heightBudget - Px(note.Text.Length == 0 ? 212 : 254));
+                int max = Math.Max(Px(75), heightBudget - Px(note.Text.Length == 0 ? 150 : 192));
                 Guards.SetBounds(pad, y, inner, Math.Min(max, Guards.HeightFor(inner)));
-                y += Guards.Height + Px(8);
+                y += Guards.Height + Px(3);
             }
-            if (Tree != null) { Tree.SetBounds(pad, y, inner, Px(26)); y += Px(32); }
+            if (Tree != null) { Tree.SetBounds(pad, y, inner, Px(21)); y += Px(23); }
         }
         note.Visible = note.Text.Length > 0;
         if (note.Visible)
@@ -310,19 +310,19 @@ internal sealed class SocketInspector : Control
             int height = TextRenderer.MeasureText(note.Text, small, new Size(inner, 0),
                 TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Px(2);
             note.SetBounds(pad - Px(3), y, inner + Px(6), Math.Min(height, Px(110)));
-            y += note.Height + Px(8);
+            y += note.Height + Px(4);
         }
         y += Px(4);
-        int action = Px(78);
+        int action = Px(60);
         if (Confirming)
         {
             Remove.SetBounds(width - pad - action, y, action, row);
-            Cancel.SetBounds(Remove.Left - Px(6) - Px(66), y, Px(66), row);
+            Cancel.SetBounds(Remove.Left - Px(6) - Px(54), y, Px(54), row);
         }
         else
         {
             Apply.SetBounds(width - pad - action, y, action, row);
-            Cancel.SetBounds(Apply.Left - Px(6) - Px(66), y, Px(66), row);
+            Cancel.SetBounds(Apply.Left - Px(6) - Px(54), y, Px(54), row);
             int text = TextRenderer.MeasureText(Remove.Text, body, Size.Empty, TextFormatFlags.NoPadding).Width;
             Remove.SetBounds(pad - Px(8), y, text + 2 * Px(8), row);
         }
@@ -336,15 +336,15 @@ internal sealed class SocketInspector : Control
         var g = e.Graphics;
         var flags = TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;
         using (var edge = new Pen(InspectorInk.Edge)) g.DrawRectangle(edge, 0, 0, Width - 1, Height - 1);
-        int pad = Px(14);
+        int pad = Px(9);
         string side = input ? "input" : "output";
         string heading = Confirming ? $"Remove {initial.Name}?" : adding ? $"Add {side}" : initial.Name;
         string kind = Confirming || adding ? "" : side;
         int tail = kind.Length == 0 ? 0 : Px(54);
-        TextRenderer.DrawText(g, heading, title, new Rectangle(pad, Px(12), Width - 2 * pad - tail - Px(8), Px(22)),
+        TextRenderer.DrawText(g, heading, title, new Rectangle(pad, Px(5), Width - 2 * pad - tail - Px(8), Px(22)),
             InspectorInk.Text, flags);
         if (tail > 0)
-            TextRenderer.DrawText(g, kind, small, new Rectangle(Width - pad - tail, Px(15), tail, Px(18)),
+            TextRenderer.DrawText(g, kind, small, new Rectangle(Width - pad - tail, Px(6), tail, Px(18)),
                 InspectorInk.Muted, flags | TextFormatFlags.Right | TextFormatFlags.SingleLine);
         foreach (var (text, at) in captions)
             TextRenderer.DrawText(g, text, small, at, InspectorInk.Muted, flags);
@@ -356,8 +356,8 @@ internal sealed class SocketInspector : Control
 
     private Rectangle FieldBox(TextBox field)
     {
-        int row = Px(30);
-        return new(Px(14), field.Top - (row - field.Height) / 2, Width - 2 * Px(14), row);
+        int row = Px(23);
+        return new(Px(9), field.Top - (row - field.Height) / 2, Width - 2 * Px(9), row);
     }
 
     protected override void OnMouseDown(MouseEventArgs e)

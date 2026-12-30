@@ -68,7 +68,7 @@ internal sealed class GuardPicker : Control
     }
 
     private int Px(float n) => (int)Math.Round(n * scale);
-    private int Row => Px(30);
+    private int Row => Px(23);
     private string Current => Value ?? AnyType;
     private void Describe() => AccessibleName = $"Type guard, {(Open && cursor < chips.Count ? chips[cursor].Name : Current)}";
 
@@ -77,19 +77,19 @@ internal sealed class GuardPicker : Control
         chips.Clear();
         titles.Clear();
         if (!Open) return Row;
-        int left = Px(58), y = Row + Px(8), height = Px(23), gap = Px(3);
+        int left = Px(48), y = Row + Px(4), height = Px(20), gap = Px(2);
         foreach (var (title, names) in Groups)
         {
             titles.Add((title, y));
             int x = left;
             foreach (var name in names)
             {
-                int w = TextRenderer.MeasureText(name, small, Size.Empty, TextFormatFlags.NoPadding).Width + Px(14);
+                int w = TextRenderer.MeasureText(name, small, Size.Empty, TextFormatFlags.NoPadding).Width + Px(8);
                 if (x > left && x + w > width - Px(6)) { x = left; y += height + gap; }
                 chips.Add((name, new Rectangle(x, y, w, height)));
                 x += w + gap;
             }
-            y += height + Px(6);
+            y += height + Px(3);
         }
         extent = y + Px(2);
         return extent;
@@ -218,7 +218,7 @@ internal sealed class GuardPicker : Control
         var state = g.Save();
         g.SetClip(new Rectangle(0, Row + 1, Width, Height - Row - 1), CombineMode.Intersect);
         foreach (var (title, top) in titles)
-            TextRenderer.DrawText(g, title, small, new Rectangle(Px(9), top - scroll, Px(48), Px(23)), InspectorInk.Muted, flags);
+            TextRenderer.DrawText(g, title, small, new Rectangle(Px(5), top - scroll, Px(43), Px(20)), InspectorInk.Muted, flags);
         for (int i = 0; i < chips.Count; i++)
         {
             var (name, box) = chips[i];

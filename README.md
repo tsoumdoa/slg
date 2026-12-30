@@ -40,7 +40,7 @@ The generator renders real Grasshopper components offscreen and checks the catal
 
 ## Working with real inputs
 
-Start with [sliders, faces and tree addresses](docs/Inputs.md). Type `rec(width, depth)`, run with Ctrl+Enter, then connect two Number Sliders to the new inputs. Use `explode()` on Breps, meshes or boxes to get sortable faces. Right-click **Tree access** to preserve a singleton tree on a specific socket.
+Start with [sliders, faces and tree addresses](docs/Inputs.md). Type `rec(width, depth)`, run with Ctrl+Enter, then connect two Number Sliders to the new inputs. Use `explode()` on Breps, meshes or boxes to get sortable faces. Right-click **Sockets → Tree access** to preserve a singleton tree on a specific socket.
 
 ## Wired examples
 
@@ -70,25 +70,25 @@ Try [landings.slg](examples/landings.slg) for a four-block example that turns fl
 
 ## Editing blocks in v0.0.1-beta.3
 
-SLG blocks never draw in Rhino viewports, even with Preview enabled. Right-click **Show output in Rhino** and choose an output to add a separate wired Geometry parameter. You can undo this in Grasshopper. For styling, wire Custom Preview yourself. The optional wireframe inside the canvas panel is independent.
+SLG blocks never draw in Rhino viewports, even with Preview enabled. Right-click **SLG tools → Show output in Rhino** and choose an output to add a separate wired Geometry parameter. You can undo this in Grasshopper. For styling, wire Custom Preview yourself. The optional wireframe inside the canvas panel is independent.
 
-In the development build, zoom to 115% or higher and hover between two socket labels. Click the **+** on the insertion line to add an input on the left or an output on the right. Hover beside a name and click **…** to edit that socket. Right-click a label for the same inspector. See [socket editing](docs/Inputs.md#edit-sockets-on-the-panel). Beta 3 uses **+ In** and **+ Out** in the header. Both versions support **Inputs and outputs** on the component menu. Changes update the source and can be undone. Finish editing the script first.
+In the development build, zoom to 115% or higher and hover between two socket labels. Click the **+** on the insertion line to add an input on the left or an output on the right. Hover beside a name and click **…** to edit that socket. Right-click a label for the same inspector. See [socket editing](docs/Inputs.md#edit-sockets-on-the-panel). Beta 3 uses **+ In** and **+ Out** in the header. The component menu calls this **Sockets** in development and **Inputs and outputs** in beta 3. Changes update the source and can be undone. Finish editing the script first.
 
 Use `in { profile: Curve, height: Number }` on the first code line to declare sockets. Run with Ctrl+Enter and connect the wires. To rename a connected input, change its declaration to `rise: Number from height` and update its uses to `rise`. Run once to transfer the socket and remove the rename clause. See [input guards and renames](docs/Inputs.md#declare-and-rename-inputs).
 
 **Alt+drag a number** horizontally on an expanded saved panel. Eight DPI-adjusted pixels change the last written digit by one. For example, at 100% scaling drag `1.20m` right 16 pixels for `1.22m`. The header shows the pending value. Release to apply once, or press Esc to cancel. Units, precision and exponent spelling survive. Strings and comments are excluded.
 
-Right-click **Wireframe in panel** for a wireframe beneath the code. The setting persists with the block. It starts off for existing definitions. The snapshot is generated on solve, leaves incoming geometry alone and disappears on failure. The view fits the output and shows planar work straight on. Large results are sampled with a shared budget of 2048 visits and 4096 points. An ellipsis marks a truncated preview. Curves, surfaces and meshes are approximations.
+Right-click **SLG tools → Wireframe in panel** for a wireframe beneath the code. The setting persists with the block. It starts off for existing definitions. The snapshot is generated on solve, leaves incoming geometry alone and disappears on failure. The view fits the output and shows planar work straight on. Large results are sampled with a shared budget of 2048 visits and 4096 points. An ellipsis marks a truncated preview. Curves, surfaces and meshes are approximations.
 
-Hover a name or move the caret onto it for its inferred type. **F1** opens the searchable offline language reference for the current token. You can also right-click **SLG reference…**. Search names, types or examples, then use Ctrl+Enter to copy an example.
+Hover a name or move the caret onto it for its inferred type. **F1** opens the searchable offline language reference for the current token. You can also right-click **SLG tools → SLG reference…**. Search names, types or examples, then use Ctrl+Enter to copy an example.
 
-Start a script with a `//` comment to title the panel. Drag the lower-right corner to resize. Right-click **Fit panel to code** to restore automatic sizing. The header minus and plus collapse and expand while keeping the sockets available. Automatic previews show up to 12 rows and 96 characters per row. Resize to see more.
+Start a script with a `//` comment to title the panel. Drag the lower-right corner to resize. Right-click **SLG tools → Fit panel to code** to restore automatic sizing. The header minus and plus collapse and expand while keeping the sockets available. Automatic previews show up to 12 rows and 96 characters per row. Resize to see more.
 
 Double-click a line to edit it in place. Look for the green Run button and the EDIT indicator in the header. A dot marks unsaved changes. Small panels use a green dot that turns amber when edited. Opening a panel keeps its frame and text in place. Auto-sized panels grow from their top-left corner when you type more code. Manually sized and collapsed panels scroll instead. Drag the SLG logo to move the block. Hover over the line numbers or header for details. Below about 42% zoom the overview skips tiny text until the draft changes.
 
 **Format**, **Cancel** and **▶ Run** share the existing header. Clicking outside or pressing Esc closes a clean editor. For changed drafts, choose **Keep editing**, **Discard** or **Run**. A document switch keeps the draft in memory for the next edit of that unchanged block. Run commits the script draft. Use the normal Grasshopper Save command to save the definition. Right-click **Edit SLG…** for the separate dialog, including the leading title comment.
 
-On a fresh, unwired starter block, **Insert example** offers slider inputs, rounded extrusion, filtering and parent matching. Amber sockets flag connected or populated parameters no longer referenced. Use `out { area from R: width * height }` to rename an existing result without breaking its wire. Type `from ` to see available names.
+On a fresh, unwired starter block, **SLG tools → Insert example** offers slider inputs, rounded extrusion, filtering and parent matching. Amber sockets flag connected or populated parameters no longer referenced. Use `out { area from R: width * height }` to rename an existing result without breaking its wire. Type `from ` to see available names.
 
 | Key | Action |
 | --- | --- |
