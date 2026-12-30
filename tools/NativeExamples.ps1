@@ -59,5 +59,36 @@ foreach ($name in $exampleOutputs.Keys | Sort-Object) {
             }
         }
         Write-Output "$name solved with $($viewers.Count) populated viewer(s)"
+        if ($env:SLG_BENCH_SLIDERS -eq '1' -and $name -in 'slider-faces','helix') {
+            # Exercise the full document, including GH conversion and downstream
+            # recipients. Change one slider at a time and leave the rest intact.
+            $sweeps = if ($name -eq 'helix') { @{twist=120} } else { @{height=3000;minArea=3} }
+            foreach ($key in $sweeps.Keys) {
+                $slider = $doc.Objects | Where-Object NickName -CEQ $key
+                if ($slider -isnot [Grasshopper.Kernel.Special.GH_NumberSlider]) { throw "Missing $key" }
+                $initial = $slider.CurrentValue
+                $times = [double[]]::new(9)
+                for ($batch=-1; $batch -lt 9; $batch++) {
+                    $timer = [Diagnostics.Stopwatch]::StartNew()
+                    for ($tick=0; $tick -lt 12; $tick++) {
+                        $slider.SetSliderValue([decimal]($sweeps[$key]+$tick%2))
+                        $slider.ExpireSolution($false)
+                        $doc.NewSolution($false)
+                    }
+                    $timer.Stop()
+                    if ($batch -ge 0) { $times[$batch]=$timer.Elapsed.TotalMilliseconds/12 }
+                    foreach ($block in $blocks) {
+                        if ($block.RuntimeMessages([Grasshopper.Kernel.GH_RuntimeMessageLevel]::Error).Count) {
+                            throw "Failed solve on $key"
+                        }
+                    }
+                    if (!$viewers[0].VolatileDataCount) { throw "No preview data for $key" }
+                }
+                [Array]::Sort($times)
+                Write-Output ("Slider {0}/{1} median {2:F3} ms per document solve" -f $name,$key,$times[4])
+                $slider.SetSliderValue($initial)
+                $slider.ExpireSolution($true)
+            }
+        }
     } finally { $doc.Dispose() }
 }

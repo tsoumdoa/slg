@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace Slg;
 
 // Uses the same overloads and typed members as Ctrl+Space. Opening the
@@ -19,18 +21,57 @@ internal sealed class LanguageReference : Form
     private readonly Button copy = new() { Text = "Copy example", AutoSize = true, FlatStyle = FlatStyle.Flat,
         ForeColor = Sage, Anchor = AnchorStyles.Left };
     private readonly Label status = new() { AutoSize = true, ForeColor = Ink, Anchor = AnchorStyles.Left };
-    private static readonly Entry[] Index = Catalog().ToArray();
+    private static readonly Lazy<Dictionary<string, (string Help, string Raw)>> RecipeMap = new(ParseRecipes);
+    private static readonly ConcurrentDictionary<string, string> FormattedExamples = new(StringComparer.Ordinal);
+    private static readonly Lazy<Entry[]> Index = new(() => Catalog().ToArray());
+
+    private static Dictionary<string, (string Help, string Raw)> ParseRecipes()
+    {
+        var map = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
+        foreach (string line in Recipes.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int first = line.IndexOf('~');
+            int second = line.IndexOf('~', first + 1);
+            if (first > 0 && second > first)
+                map[line[..first]] = (line[(first + 1)..second], line[(second + 1)..]);
+        }
+        return map;
+    }
+
+    private static string FormattedRecipe(string name) =>
+        FormattedExamples.GetOrAdd(name, static key =>
+        {
+            string raw = RecipeMap.Value[key].Raw;
+            return raw.Contains(';') || raw.Contains("|>", StringComparison.Ordinal)
+                ? Editing.Format(raw) : raw;
+        });
+
+    private static string MemberValue(string type) => type switch
+    {
+        "Rectangle" => "rec(3, 2)", "Color" => "rgb(100, 130, 20)", "Curve" => "polyline([origin, point(3, 2)])",
+        "Brep" => "solid_extrude(rec(2, 3), :Z)", "Surface" => "extrude(line(origin, point(2, 0)), :Z)",
+        "Mesh" => RecipeMap.Value["mesh"].Raw,
+        _ => RecipeMap.Value.TryGetValue(type.ToLowerInvariant(), out var recipe) ? recipe.Raw : ""
+    };
 
     internal static string? ExampleFor(string name, string? receiver = null)
     {
-        if (!name.StartsWith('.')) return Index.FirstOrDefault(e => e.Name == name)?.Example;
-        // Derive member snippets from the same typed recipes used by F1.
-        foreach (var entry in Index)
+        if (!name.StartsWith('.'))
+            return RecipeMap.Value.ContainsKey(name) ? FormattedRecipe(name) : null;
+        string member = name[1..];
+        if (!string.IsNullOrEmpty(receiver))
         {
-            if (!entry.Name.EndsWith(" members", StringComparison.Ordinal) ||
-                !string.IsNullOrEmpty(receiver) && entry.Name != receiver + " members" ||
-                !entry.Help.Contains("\n" + name + " ", StringComparison.Ordinal)) continue;
-            return MemberExample(entry.Example, name);
+            if (receiver is "List" or "Tree" or "Function" || !Editing.HasMember(receiver, member)) return null;
+            string value = MemberValue(receiver);
+            return value.Length == 0 ? null : MemberExample($"item = {value}\n", name);
+        }
+        // Derive member snippets from the same typed recipes used by F1.
+        foreach (string type in Editing.TypeNames)
+        {
+            if (type is "List" or "Tree" or "Function" || !Editing.HasMember(type, member)) continue;
+            string value = MemberValue(type);
+            if (value.Length == 0) continue;
+            return MemberExample($"item = {value}\n", name);
         }
         return null;
     }
@@ -124,7 +165,7 @@ internal sealed class LanguageReference : Form
         try
         {
             names.Items.Clear();
-            var hits = Index.Where(e => Has(e.Name) || Has(e.Help) || Has(e.Example))
+            var hits = Index.Value.Where(e => Has(e.Name) || Has(e.Help) || Has(e.Example))
                 .OrderByDescending(e => e.Name.Equals(term, StringComparison.OrdinalIgnoreCase))
                 .ThenByDescending(e => e.Name.StartsWith(term, StringComparison.OrdinalIgnoreCase))
                 .ThenByDescending(e => Has(e.Name)).ToArray();
@@ -183,29 +224,25 @@ internal sealed class LanguageReference : Form
             "items = [origin, circle(2m)]\nitems\n  |> filter(g -> is_type(g, \"Circle\") and g.radius > 1m)");
         yield return new("Functions and lib", "Use -> to define a function. Optional defaults follow required arguments. For shared functions connect definitions in a Panel to lib. Names starting with _ stay private in that module.",
             "rise = (p: Point, h: Number = 2m) -> move(p, :Z, h)\nrise(origin)");
+        yield return new("Cache and sliders", "Keep expensive steps independent of the slider. SLG automatically reuses eligible top-level results. Inside a function, cache { ... } keeps the most recent result for matching dependencies. Move a constant calculation outside a loop when possible.",
+            "values = [1, 2, 4, 9]\nvalues |> map(v -> v - cache { average(values) })");
         yield return new("Lists and trees", "Scalars repeat over lists. Short lists repeat their last value. Trees match by full paths. Override one operation with shortest, longest, strict or cycle.",
             "t = tree([[1, 2], [3, 4]])\nout { keys: paths(t), totals: branches(t, sum) }");
-        var recipes = Recipes.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(line => line.Split('~')).ToDictionary(parts => parts[0]);
+        var recipes = RecipeMap.Value;
         foreach (var group in Editing.Complete("").Where(s => s.Contains('(')).GroupBy(s => s.Split('(')[0]).OrderBy(g => g.Key))
         {
             var sig = string.Join("\n", group);
             if (recipes.TryGetValue(group.Key, out var parts))
-                yield return new(group.Key, sig + "\n\n" + parts[1], Editing.Format(parts[2]));
+                yield return new(group.Key, sig + "\n\n" + parts.Help, FormattedRecipe(group.Key));
             else
                 yield return new(group.Key, sig, "");
         }
-        foreach (string type in Editing.Complete("(item: "))
+        foreach (string type in Editing.TypeNames)
         {
             if (type is "List" or "Tree" or "Function") continue;
-            var members = Editing.Complete("item.", types: new Dictionary<string, string> { ["item"] = type });
-            if (members.Length == 0) continue;
-            string value = type switch
-            {
-                "Rectangle" => "rec(3, 2)", "Color" => "rgb(100, 130, 20)", "Curve" => "polyline([origin, point(3, 2)])",
-                "Brep" => "solid_extrude(rec(2, 3), :Z)", "Surface" => "extrude(line(origin, point(2, 0)), :Z)",
-                "Mesh" => recipes["mesh"][2], _ => recipes.TryGetValue(type.ToLowerInvariant(), out var recipe) ? recipe[2] : ""
-            };
+            var members = Editing.MembersOf(type);
+            if (members.Count == 0) continue;
+            string value = MemberValue(type);
             if (value.Length == 0) continue;
             yield return new(type + " members", "Read a property with a dot. Properties also map across lists and trees.\n\n" +
                 string.Join("\n", members.Select(m => "." + m)), $"item = {value}\nitem.{members[0].Split(' ')[0]}");
@@ -292,6 +329,12 @@ is_type~Curve accepts lines, arcs, circles, ellipses, rectangles and curves. Geo
 map~Apply a function to each item.~map(range(4), n -> n * n)
 filter~Keep items that satisfy a predicate.~filter(range(6), n -> n % 2 == 0)
 sort_by~Order by a numeric or text key. Equal keys keep their original order.~sort_by([2, 4, 1], n -> -n)
+min_by~Pick the item with the smallest key in one pass.~min_by([2, 4, 1], n -> n)
+max_by~Pick the item with the largest key in one pass.~max_by([2, 4, 1], n -> n)
+sum_by~Sum the numeric result of each callback without building a mapped list.~sum_by([2, 4, 1], n -> n * n)
+filter_map~Test each item and transform only the matches.~filter_map([1, 2, 3], n -> n > 1, n -> n * 2)
+tabulate~Generate a list directly from zero-based indices.~tabulate(8, i -> i * i)
+grid~Generate nested rows using zero-based row and column indices.~grid(3, 4, (r, c) -> point(c, r))
 len~Count items per branch.~len(range(6))
 at~Read a zero-based index.~at([5, 6], 1)
 take~Keep the first items.~take(range(8), 3)

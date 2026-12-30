@@ -76,6 +76,12 @@ public class InferenceParityTests
     }
 
     [Theory]
+    [InlineData("min_by([point(1, 2)], p -> p.x)", "Point")]
+    [InlineData("max_by(tree([1, 2]), n -> n)", "Tree<Number>")]
+    [InlineData("sum_by([1, 2], n -> n * n)", "Number")]
+    [InlineData("tabulate(3, i -> point(i, 0))", "List<Point>")]
+    [InlineData("grid(2, 3, (r, c) -> point(c, r))", "List<List<Point>>")]
+    [InlineData("filter_map([1, 2], n -> n > 1, n -> point(n, 0))", "List<Point>")]
     [InlineData("map([1], i -> tree([i]))", "List<Tree<Number>>")]
     [InlineData("map(tree([1]), i -> tree([i]))", "Tree<Tree<Number>>")]
     [InlineData("map([1], i -> [i])", "List<List<Number>>")]

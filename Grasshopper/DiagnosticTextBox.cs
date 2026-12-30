@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -9,10 +10,22 @@ namespace Slg;
 internal sealed class DiagnosticTextBox : RichTextBox
 {
     private string? highlighted;
+    private string? cachedText;
     private bool coloring, canvas;
     internal event Action? SuggestAfterInput;
     internal bool Composing { get; private set; }
     internal event Action<string>? CompositionChanged;
+
+    [AllowNull]
+    public override string Text
+    {
+        get => cachedText ??= base.Text;
+        set
+        {
+            cachedText = null;
+            base.Text = value;
+        }
+    }
 
     [DllImport("imm32.dll")]
     private static extern IntPtr ImmGetContext(IntPtr window);
@@ -103,9 +116,16 @@ internal sealed class DiagnosticTextBox : RichTextBox
 
     protected override void OnHandleCreated(EventArgs e)
     {
+        cachedText = null;
         base.OnHandleCreated(e);
         highlighted = null;
         Highlight();
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        cachedText = null;
+        base.OnHandleDestroyed(e);
     }
 
     protected override void OnFontChanged(EventArgs e)
@@ -120,6 +140,7 @@ internal sealed class DiagnosticTextBox : RichTextBox
     protected override void OnTextChanged(EventArgs e)
     {
         if (coloring) return;
+        cachedText = null;
         if (!canvas) Highlight();
         base.OnTextChanged(e);
     }
@@ -211,7 +232,11 @@ internal sealed class DiagnosticTextBox : RichTextBox
         if (text.Length != 0) InsertPlainText(text);
     }
 
-    private void InsertPlainText(string text) => SelectedText = PanelSyntax.EditorText(text);
+    private void InsertPlainText(string text)
+    {
+        cachedText = null;
+        SelectedText = PanelSyntax.EditorText(text);
+    }
 
     protected override bool ProcessCmdKey(ref Message m, Keys keyData)
     {
@@ -231,9 +256,19 @@ internal sealed class DiagnosticTextBox : RichTextBox
         return base.ProcessCmdKey(ref m, keyData);
     }
 
+    private static bool MayMutateText(ref Message m) => m.Msg switch
+    {
+        0x000C or 0x00C2 or 0x00C7 or 0x0102 or 0x0109 or 0x010E or 0x0286
+            or 0x0300 or 0x0302 or 0x0303 or 0x0304 or 0x0449 or 0x0454 or 0x0461 => true,
+        0x0100 => (Keys)(int)m.WParam is Keys.Delete or Keys.Back or Keys.Return or Keys.Tab or Keys.Insert
+            || (ModifierKeys & Keys.Control) != 0,
+        _ => false
+    };
+
     protected override void WndProc(ref Message m)
     {
         const int Paint = 0x000F, PrintClient = 0x0318, PasteMessage = 0x0302;
+        if (MayMutateText(ref m)) cachedText = null;
         // Leave composition keys (especially Enter and Esc) to the input method.
         if (m.Msg == 0x10D) Composing = true; // WM_IME_STARTCOMPOSITION
         if (canvas && m.Msg == 0x10F && ((long)m.LParam & 8) != 0) ReadComposition();
@@ -265,12 +300,16 @@ internal readonly record struct CodeDiagnostic(int Line, int Column, int Length)
 {
     private static readonly Regex Token = new(
         """\G(?:[a-zA-Z_]\w*|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[a-zA-Z]*|\|>|->|==|!=|<=|>=|.)""",
-        RegexOptions.CultureInvariant);
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private static readonly Regex Location = new(
+        @"(?<!lib: )\bLine (\d+), column (\d+)",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     internal static CodeDiagnostic? Locate(string message, string[] lines)
     {
         // Locations originating in a shared Panel belong to its source.
-        var match = Regex.Match(message, @"(?<!lib: )\bLine (\d+), column (\d+)");
+        var match = Location.Match(message);
         if (!match.Success || !int.TryParse(match.Groups[1].Value, out int line) ||
             !int.TryParse(match.Groups[2].Value, out int column) || line < 1 || column < 1) return null;
         if (lines.Length == 0 && line == 1 && column == 1) return new(1, 1, 0);

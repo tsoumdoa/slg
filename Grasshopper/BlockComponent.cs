@@ -23,7 +23,10 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
 {
     private string source = StarterScript;
     private Script? compiled;
+    private readonly SolveCache solveCache = new();
     private bool showGeometry;
+    private bool showPerformance;
+    private string? performanceCaption;
     private GeometryPreview? preview;
     private CodeDiagnostic? errorSite;
     private string? errorCaption, warningCaption;
@@ -33,6 +36,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
     public override void RemovedFromDocument(GH_Document document)
     {
         InterruptEditor();
+        solveCache.Clear();
         base.RemovedFromDocument(document);
     }
 
@@ -46,6 +50,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
 
     public override void ClearData()
     {
+        performanceCaption = null;
         warningCaption = null;
         unused?.Clear();
         errorCaption = null;
@@ -137,6 +142,8 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
 
     private void SolveAtScale(IGH_DataAccess da, double meters)
     {
+        long started = showPerformance ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        performanceCaption = null;
         warningCaption = null;
         unused?.Clear();
         errorCaption = null;
@@ -151,6 +158,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
             {
                 var script = Script.Compile(source, module);
                 required = legacy ? [] : Discover(script);
+                solveCache.Clear();
                 compiled = script;
                 compiledModule = module;
             }
@@ -177,7 +185,9 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
             foreach (string name in required)
                 inputs.TryAdd(name, new MissingInput(name));
 
-            var results = compiled.RunOutputs(inputs, library);
+            using var queries = Geometry.BeginSolve();
+            var results = compiled.RunCached(inputs, library, solveCache);
+            long evaluated = showPerformance ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             // Convert every result before publishing any of them.
             var trees = results.ToDictionary(pair => pair.Key, pair => OutputTree(pair.Key, pair.Value));
             for (int i = 0; i < Params.Output.Count; i++)
@@ -195,6 +205,13 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
                     warningCaption ??= "Panel preview unavailable";
                     AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Preview unavailable. " + e.Message);
                 }
+            }
+            if (showPerformance)
+            {
+                double total = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                double publish = System.Diagnostics.Stopwatch.GetElapsedTime(evaluated).TotalMilliseconds;
+                int hits = solveCache.Hits + (GeometrySolveCache.Current?.Hits ?? 0);
+                performanceCaption = $"{total:0.000} ms · {hits} hits · outputs {publish:0.000} ms";
             }
         }
         catch (Exception ex)
@@ -227,7 +244,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
     {
         var output = new GH_Structure<IGH_Goo>();
         // Flat outputs need no intermediate sorted tree or string path.
-        if (value is not (Tree or object[])) Append(value, new GH_Path(0));
+        if (value is not (Tree or object[])) output.Append(ConvertItem(value), new GH_Path(0));
         else if (value is object[] flat && flat.Length < 2_000_000 && !flat.Any(v => v is Tree or object[]))
             Branch(flat, new GH_Path(0));
         else
@@ -237,19 +254,24 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
 
         void Branch(object[] items, GH_Path path)
         {
-            if (items.Length == 0) output.EnsurePath(path);
-            foreach (var item in items) Append(item, path);
+            var branch = output.EnsurePath(path);
+            branch.EnsureCapacity(items.Length);
+            foreach (var item in items) branch.Add(ConvertItem(item));
         }
 
-        void Append(object item, GH_Path path)
+        IGH_Goo ConvertItem(object item)
         {
+            if (item is double number) return new GH_Number(number);
+            if (item is bool flag) return new GH_Boolean(flag);
+            if (item is Rhino.Geometry.Point3d point) return new GH_Point(point);
+            if (item is Rhino.Geometry.Vector3d vector) return new GH_Vector(vector);
             if (item is Delegate) throw new InvalidOperationException($"Output '{name}': call the function before returning it.");
             var goo = GH_Convert.ToGoo(item)
                 ?? throw new InvalidOperationException($"Output '{name}': Grasshopper cannot convert {item.GetType().Name}.");
             if (item is Rhino.Geometry.Sphere or Rhino.Geometry.Cylinder or Rhino.Geometry.Ellipse
                 or Rhino.Geometry.Surface or string)
-                OriginalValues.GetValue(goo, _ => item);
-            output.Append(goo, path);
+                OriginalValues.AddOrUpdate(goo, item);
+            return goo;
         }
     }
 
@@ -303,7 +325,16 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
     // components and their native casts untouched. The keys do not retain old solves.
     private static readonly ConditionalWeakTable<IGH_Goo, object> OriginalValues = new();
 
-    private static object? Unwrap(IGH_Goo? goo, bool preserveText) =>
+    private static object? Unwrap(IGH_Goo? goo, bool preserveText) => goo switch
+    {
+        GH_Number n when goo.GetType() == typeof(GH_Number) => n.Value,
+        GH_Integer i when goo.GetType() == typeof(GH_Integer) => (double)i.Value,
+        GH_Point p when goo.GetType() == typeof(GH_Point) && !p.IsReferencedGeometry => p.Value,
+        GH_Vector v when goo.GetType() == typeof(GH_Vector) => v.Value,
+        _ => UnwrapOther(goo, preserveText)
+    };
+
+    private static object? UnwrapOther(IGH_Goo? goo, bool preserveText) =>
         goo != null && OriginalValues.TryGetValue(goo, out var original) ? original : goo?.ScriptVariable() switch
     {
         IConvertible number when number is int or long or float or decimal or short or byte =>
@@ -333,6 +364,12 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
     private void AppendTools(ToolStripDropDown menu)
     {
         AppendUtilities(menu);
+        Menu_AppendItem(menu, "Show solve time", (_, _) =>
+        {
+            showPerformance = !showPerformance;
+            if (showPerformance) ExpireSolution(true);
+            else { performanceCaption = null; OnDisplayExpired(true); }
+        }, true, showPerformance);
         Menu_AppendItem(menu, "Wireframe in panel", (_, _) => ToggleGeometry(), true, showGeometry);
         Menu_AppendItem(menu, "SLG reference…", (_, _) => LanguageReference.ShowFor(Grasshopper.Instances.ActiveCanvas));
         Menu_AppendItem(menu, "Fit panel to code", (_, _) =>

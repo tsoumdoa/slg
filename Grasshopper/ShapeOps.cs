@@ -124,10 +124,32 @@ internal static class ShapeOps
         Arc a => a.Radius, Sphere s => s.Radius, Cylinder c => c.Radius, _ => null
     };
 
+    // Exact complete elliptic integral of the second kind via Gauss's AGM
+    // identity, avoiding a native NURBS conversion and numerical integration.
     private static double EllipseLength(Ellipse ellipse)
     {
-        using var curve = ellipse.ToNurbsCurve() ?? throw Expected("a valid ellipse");
-        return curve.GetLength();
+        var p = ellipse.Plane;
+        double r1 = ellipse.Radius1, r2 = ellipse.Radius2;
+        if (!p.Origin.IsValid || !p.XAxis.IsValid || !p.YAxis.IsValid
+            || !(r1 > 0 && r2 > 0 && Finite(r1) && Finite(r2)))
+            throw Expected("a valid ellipse");
+        double a = Math.Max(r1, r2), b = Math.Min(r1, r2);
+        if (a == b) return Math.Tau * a;
+        double an = 1.0, bn = b / a;
+        double sum = 0.5 * (1.0 - bn * bn);
+        double power = 1.0;
+        for (int i = 0; i < 20; i++)
+        {
+            double nextA = 0.5 * (an + bn);
+            double nextB = Math.Sqrt(an * bn);
+            double cn = 0.5 * (an - bn);
+            sum += power * cn * cn;
+            an = nextA;
+            bn = nextB;
+            power *= 2.0;
+            if (cn <= 1e-16 * an) break;
+        }
+        return (Math.Tau * a / an) * (1.0 - sum);
     }
 
     private static object[] Corners(Box b) =>

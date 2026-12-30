@@ -4,11 +4,15 @@ namespace Slg;
 
 internal sealed partial class BlockEditor
 {
+    private static readonly Regex OutBraceAheadRegex = new(@"^\w*\s*(?://[^\n]*\n\s*)*\{", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex CacheAheadRegex = new(@"^\w*\s*[({]", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex CollapseLinesRegex = new(@"\s*\n\s*", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
     private bool choiceMember, choicePipe;
     private string choiceReceiver = "";
     private string? exampleInsertion;
 
-    private string ChoiceName() => Regex.Match(choices.SelectedItem as string ?? "", @"^\w+").Value;
+    private string ChoiceName() => LeadingWord(choices.SelectedItem as string ?? "");
 
     private string ChoiceQuery() => choices.SelectedItem is string item && item.StartsWith("in {") ? "Input sockets" : !choiceMember ? ChoiceName()
         : choiceReceiver == "" ? "." + ChoiceName() : choiceReceiver + " members";
@@ -27,6 +31,9 @@ internal sealed partial class BlockEditor
             : choiceMember ? LanguageReference.ExampleFor("." + name, choiceReceiver)
             : call && choiceScope?.IsCustom(name) != true ? CallExample(name, item) : null;
 
+        string source = Source;
+        string prefix = Prefix;
+        string word = Word(prefix);
         exampleInsertion = null;
         if (example != null)
         {
@@ -37,13 +44,20 @@ internal sealed partial class BlockEditor
                 exampleInsertion = PipeExample(name, item, choiceReceiver);
                 if (exampleInsertion != null) example = "|> " + exampleInsertion;
             }
-            else if (example.StartsWith(name + "(", StringComparison.Ordinal) || Source.Trim() == Word(Prefix))
+            else if (example.StartsWith(name + "(", StringComparison.Ordinal) || source.AsSpan().Trim().SequenceEqual(word))
                 exampleInsertion = example;
         }
-        if (item == "out" && !choicePipe && !choiceMember && !choiceCallback &&
-            Prefix[..(Prefix.Length - Word(Prefix).Length)].Split('\n')[^1].Trim().Length == 0 &&
-            !Regex.IsMatch(Source[code.SelectionStart..], @"^\w*\s*(?://[^\n]*\n\s*)*\{"))
-            exampleInsertion = example = "out { result: 1 }";
+        if (item == "out" && !choicePipe && !choiceMember && !choiceCallback)
+        {
+            var beforeWord = prefix.AsSpan(0, prefix.Length - word.Length);
+            int lineStart = beforeWord.LastIndexOf('\n') + 1;
+            if (beforeWord[lineStart..].Trim().Length == 0 &&
+                !OutBraceAheadRegex.IsMatch(source[code.SelectionStart..]))
+                exampleInsertion = example = "out { result: 1 }";
+        }
+        if (item == "cache" && !choicePipe && !choiceMember && !choiceCallback &&
+            !CacheAheadRegex.IsMatch(source[code.SelectionStart..]))
+            exampleInsertion = example = "cache { range(10) }";
         if (call && exampleInsertion == null)
         {
             exampleInsertion = SignatureSnippet(name, item);
@@ -56,11 +70,12 @@ internal sealed partial class BlockEditor
         }
         string keys =
             exampleInsertion == null || choiceMember ? "" : "   ·   Enter example";
-        header.Text = "↑ ↓ select   ·   Tab name" + keys + "   ·   F1 help   ·   Esc closes";
-        status.ForeColor = ForeColor;
-        status.Cursor = Cursors.Default;
-        status.Text = example == null ? Editing.Signature(Prefix, types, ModuleHints) ?? item
-            : "Example    " + Regex.Replace(example, @"\s*\n\s*", "  ");
+        string nextHeader = "↑ ↓ select   ·   Tab name" + keys + "   ·   F1 help   ·   Esc closes";
+        if (status.ForeColor != ForeColor) status.ForeColor = ForeColor;
+        if (status.Cursor != Cursors.Default) status.Cursor = Cursors.Default;
+        string nextStatus = example == null ? CurrentSignature() ?? item
+            : "Example    " + CollapseLinesRegex.Replace(example, "  ");
+        SetBarText(nextHeader, nextStatus);
         UpdateChoiceLegend();
     }
 
@@ -147,6 +162,14 @@ internal sealed partial class BlockEditor
             "dot" or "angle" or "project_vector" => ":Z",
             "cross" => ":Y",
             "local_point" => "1m, 2m",
+            "tabulate" => "i -> i * i",
+            "grid" => "4, (r, c) -> point(c, r)",
+            "filter_map" when face => "f -> f.normal.z > 0, f -> f.area",
+            "filter_map" => "item -> true, item -> item",
+            "min_by" or "max_by" or "sum_by" when type == "Point" => "p -> p.z",
+            "min_by" or "max_by" or "sum_by" when face => "f -> f.area",
+            "min_by" or "max_by" or "sum_by" when type == "Number" => "n -> n",
+            "min_by" or "max_by" or "sum_by" => "item -> 1",
             "sort_by" when face => "f -> f.area",
             "filter" or "partition" or "indices" when face => "f -> f.area > 1m * 1m",
             "map" when face => "f -> f.area",
@@ -221,6 +244,7 @@ internal sealed partial class BlockEditor
         choices.Hide();
         var slots = ArgumentSlots(snippet, start);
         if (snippet == "out { result: 1 }") slots = [(start + 6, 6), (start + 14, 1)];
+        if (snippet == "cache { range(10) }") slots = [(start + 8, 9)];
         var first = slots.Count > 0 ? slots[0] : (Start: start + snippet.Length, Length: 0);
         Replace(start, end - start, snippet, first.Start, first.Length);
         if (slots.Count > 0) snippetSession = new Snippet(Source, slots, start + snippet.Length, snippetSession);

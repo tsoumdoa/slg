@@ -19,29 +19,26 @@ internal static class CurveOps
         Extend(lib, ".closed", item => item switch
         {
             Arc a => a.IsCircle, Ellipse or Circle or Rectangle3d => true,
-            Line => false, Mesh mesh => mesh.IsClosed, _ => null
+            Line => false, Mesh mesh => GeometrySolveCache.IsClosed(mesh, static m => m.IsClosed), _ => null
         });
         Extend(lib, ".solid", item => item switch
         {
-            Brep brep => brep.IsSolid, Mesh mesh => mesh.IsSolid, _ => null
+            Brep brep => GeometrySolveCache.IsSolid(brep, static b => b.IsSolid),
+            Mesh mesh => GeometrySolveCache.IsSolid(mesh, static m => m.IsSolid), _ => null
         });
         Extend(lib, ".area", item => item switch
         {
-            Brep b => Area(AreaMassProperties.Compute(b)),
-            BrepFace face => FaceArea(face),
-            Surface s => SurfaceArea(s),
-            Mesh m => Area(AreaMassProperties.Compute(m)), _ => null
+            Brep b => GeometrySolveCache.Area(b, static brep => Area(AreaMassProperties.Compute(brep))),
+            BrepFace face => GeometrySolveCache.Area(face, FaceArea),
+            Surface s => GeometrySolveCache.Area(s, SurfaceArea),
+            Mesh m => GeometrySolveCache.Area(m, static mesh => Area(AreaMassProperties.Compute(mesh))), _ => null
         });
         Extend(lib, ".vertices", item => item switch
         {
-            Mesh m => m.Vertices.ToPoint3dArray().Cast<object>().ToArray(),
-            Brep b => b.Vertices.Select(v => (object)v.Location).ToArray(), _ => null
+            Mesh m => GeometrySolveCache.Vertices(m, MeshVertices),
+            Brep b => GeometrySolveCache.Vertices(b, BrepVertices), _ => null
         });
-        Extend(lib, ".faces", item => item is Mesh mesh
-            ? mesh.Faces.Select(f => (object)(f.IsTriangle
-                ? new object[] { (double)f.A, (double)f.B, (double)f.C }
-                : new object[] { (double)f.A, (double)f.B, (double)f.C, (double)f.D })).ToArray()
-            : null);
+        Extend(lib, ".faces", item => item is Mesh mesh ? MeshFaces(mesh) : null);
 
         var sample = (Native)lib["point_at"];
         lib["point_at"] = (Native)(args => args switch
@@ -102,8 +99,43 @@ internal static class CurveOps
             ?? throw new ArgumentException($"Unsupported geometry for {name}."));
     }
 
+    private static object[] MeshVertices(Mesh mesh)
+    {
+        var points = mesh.Vertices.ToPoint3dArray();
+        var result = new object[points.Length];
+        for (int i = 0; i < points.Length; i++) result[i] = points[i];
+        return result;
+    }
+
+    private static object[] BrepVertices(Brep brep)
+    {
+        var vertices = brep.Vertices;
+        var result = new object[vertices.Count];
+        for (int i = 0; i < result.Length; i++) result[i] = vertices[i].Location;
+        return result;
+    }
+
+    private static object[] MeshFaces(Mesh mesh)
+    {
+        var faces = mesh.Faces;
+        var result = new object[faces.Count];
+        for (int i = 0; i < result.Length; i++)
+        {
+            var f = faces[i];
+            result[i] = f.IsTriangle
+                ? new object[] { (double)f.A, (double)f.B, (double)f.C }
+                : new object[] { (double)f.A, (double)f.B, (double)f.C, (double)f.D };
+        }
+        return result;
+    }
+
     private static double FaceArea(BrepFace face)
     {
+        // Untrimmed faces match their underlying surface domain directly.
+        if (face.IsSurface) return SurfaceArea(face);
+        // Reuse a solve-cached trimmed patch if closest_point already built one.
+        if (GeometrySolveCache.TryGetTrimmedFacePatch(face) is { } cachedPatch)
+            return Area(AreaMassProperties.Compute(cachedPatch));
         // The underlying surface includes material removed by trimming.
         using var part = face.DuplicateFace(false) ?? throw new ArgumentException("Invalid face.");
         return Area(AreaMassProperties.Compute(part));
@@ -214,11 +246,17 @@ internal static class CurveOps
         BoundingBox box;
         switch (item)
         {
-            case GeometryBase geometry: box = geometry.GetBoundingBox(frame); break;
+            case GeometryBase geometry: box = GeometrySolveCache.Bounds(geometry, in frame); break;
             case Point3d p: box = new BoundingBox(Project(p), Project(p)); break;
-            case Line line: box = new BoundingBox(new[] { Project(line.From), Project(line.To) }); break;
+            case Line line:
+                var from = Project(line.From);
+                box = new BoundingBox(from, from);
+                box.Union(Project(line.To));
+                break;
             case Arc arc:
-                box = new BoundingBox(new[] { Project(arc.StartPoint), Project(arc.EndPoint) });
+                var start = Project(arc.StartPoint);
+                box = new BoundingBox(start, start);
+                box.Union(Project(arc.EndPoint));
                 var ax = Direction(arc.Plane.XAxis);
                 var ay = Direction(arc.Plane.YAxis);
                 for (int i = 0; i < 3; i++)
@@ -232,10 +270,16 @@ internal static class CurveOps
             case Circle c: box = Oval(c.Center, c.Plane, c.Radius, c.Radius); break;
             case Ellipse e: box = Oval(e.Center, e.Plane, e.Radius1, e.Radius2); break;
             case Box b:
-                box = new BoundingBox(Enumerable.Range(0, 8).Select(i =>
-                    Project(b.PointAt(i & 1, (i >> 1) & 1, (i >> 2) & 1))));
+                var corner0 = Project(b.PointAt(0, 0, 0));
+                box = new BoundingBox(corner0, corner0);
+                for (int i = 1; i < 8; i++)
+                    box.Union(Project(b.PointAt(i & 1, (i >> 1) & 1, (i >> 2) & 1)));
                 break;
-            case Rectangle3d r: box = new BoundingBox(Enumerable.Range(0, 4).Select(i => Project(r.Corner(i)))); break;
+            case Rectangle3d r:
+                var rc0 = Project(r.Corner(0));
+                box = new BoundingBox(rc0, rc0);
+                for (int i = 1; i < 4; i++) box.Union(Project(r.Corner(i)));
+                break;
             case Sphere sphere:
                 var r3 = new Vector3d(sphere.Radius, sphere.Radius, sphere.Radius);
                 var center = Project(sphere.Center);

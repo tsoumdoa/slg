@@ -16,15 +16,19 @@ public static partial class Editing
         Parser.Parse(source);
         // Normalize only lexer newline tokens. Unicode separators inside
         // comments and strings belong to those tokens and must stay there.
-        var tokens = Parser.Lexeme.Matches(source)
-            .Select(m => m.Value[0] == '\r' ? "\n" : m.Value).Where(t => t[0] is not (' ' or '\t')).ToArray();
+        var tokens = new List<string>();
+        foreach (var match in Parser.Lexeme.EnumerateMatches(source.AsSpan()))
+        {
+            var token = source.AsSpan(match.Index, match.Length);
+            if (token[0] is not (' ' or '\t')) tokens.Add(token[0] == '\r' ? "\n" : token.ToString());
+        }
 
         // Expand the enclosing argument list, list or output record when one of
         // its expressions has a pipeline. Leave short calls on a single line.
         var groups = new Stack<int>();
         var expanded = new HashSet<int>();
         string prior = "", significant = "";
-        for (int i = 0; i < tokens.Length; i++)
+        for (int i = 0; i < tokens.Count; i++)
         {
             var token = tokens[i];
             if (token == "{" && significant == "->")
@@ -40,15 +44,16 @@ public static partial class Editing
             if (!token.StartsWith("//", StringComparison.Ordinal)) prior = token;
             if (Opens(token)) groups.Push(i);
             else if (Closes(token)) groups.Pop();
-            else if (token is "\n" or "|>" && groups.TryPeek(out int open)) expanded.Add(open);
+            else if ((token is "\n" or "|>" || token == ";" && groups.TryPeek(out int brace) && tokens[brace] == "{")
+                && groups.TryPeek(out int open)) expanded.Add(open);
         }
 
-        var output = new StringBuilder();
+        var output = new StringBuilder(source.Length);
         var levels = new Stack<(int Indent, int Body, int Chain, bool Expanded)>();
         int indent = 0, body = 0, chain = 0, newlines = 0;
         bool pendingPipe = false, breakAfter = false, unary = false;
         string previous = "";
-        for (int i = 0; i < tokens.Length; i++)
+        for (int i = 0; i < tokens.Count; i++)
         {
             string token = tokens[i];
             if (token == "\n") { newlines++; continue; }
@@ -101,7 +106,7 @@ public static partial class Editing
             }
         }
         var result = output.ToString();
-        Parser.Parse(result);
+        if (result != source) Parser.Parse(result);
         return result;
     }
 

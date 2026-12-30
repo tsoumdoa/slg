@@ -1,7 +1,12 @@
+using System.Text.RegularExpressions;
+
 namespace Slg;
 
 internal sealed partial class BlockEditor : Form
 {
+    private static readonly Regex DidYouMeanRegex = new(@"Did you mean '([^']+)'\?", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex LineColumnPrefixRegex = new(@"^Line (\d+), column \d+:\s*", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
     private readonly DiagnosticTextBox code;
     private readonly Label status;
     private readonly Func<Script, PortPlan> plan;
@@ -15,6 +20,9 @@ internal sealed partial class BlockEditor : Form
     private int diagnosticOffset = -1;
     private bool replacing;
     private string? analyzedSource;
+    private string? signatureSource, signatureModule, cachedSignature;
+    private int signatureCaret = -1;
+    private string? barHeader, barStatus;
     public Action<bool>? Finish { get; set; }
 
     public string Source => code.Text;
@@ -83,7 +91,42 @@ internal sealed partial class BlockEditor : Form
 
     private string Prefix
     {
-        get { string text = Source; return text[..Math.Min(code.SelectionStart, text.Length)]; }
+        get
+        {
+            string text = Source;
+            int caret = Math.Min(code.SelectionStart, text.Length);
+            return caret == text.Length ? text : text[..caret];
+        }
+    }
+
+    private string? CurrentSignature()
+    {
+        string source = Source;
+        int caret = Math.Min(code.SelectionStart, source.Length);
+        string currentModule = module;
+        if (signatureCaret == caret && signatureModule == currentModule && signatureSource != null &&
+            (ReferenceEquals(signatureSource, source) ||
+             signatureSource.Length >= caret && source.AsSpan(0, caret).SequenceEqual(signatureSource.AsSpan(0, caret))))
+            return cachedSignature;
+        signatureSource = source;
+        signatureCaret = caret;
+        signatureModule = currentModule;
+        string prefix = caret == source.Length ? source : source[..caret];
+        return cachedSignature = Editing.Signature(prefix, types, ModuleHints);
+    }
+
+    private void SetBarText(string nextHeader, string nextStatus)
+    {
+        if (barHeader != nextHeader)
+        {
+            barHeader = nextHeader;
+            header.Text = nextHeader;
+        }
+        if (barStatus != nextStatus)
+        {
+            barStatus = nextStatus;
+            status.Text = nextStatus;
+        }
     }
 
     // GH previews keys on its document window and sends letters and digits
@@ -221,9 +264,9 @@ internal sealed partial class BlockEditor : Form
         }
         code.Mark(diagnosticOffset, location?.Length ?? 0);
         error = ShiftLines(message, firstLine);
-        var correction = System.Text.RegularExpressions.Regex.Match(error, @"Did you mean '([^']+)'\?");
+        var correction = DidYouMeanRegex.Match(error);
         compactError = correction.Success ? $"{correction.Groups[1].Value}?" :
-            System.Text.RegularExpressions.Regex.Replace(error, @"^Line (\d+), column \d+:\s*", "L$1 · ");
+            LineColumnPrefixRegex.Replace(error, "L$1 · ");
         ShowHint();
     }
 
@@ -239,19 +282,22 @@ internal sealed partial class BlockEditor : Form
 
     private void ShowHint()
     {
-        var signature = Editing.Signature(Prefix, types, ModuleHints);
+        var signature = CurrentSignature();
         activeSignature = signature;
         bool invalid = error.Length != 0;
         var tip = invalid ? CodeDiagnostic.Tip(error) : "";
-        header.Text = invalid ? (diagnosticOffset >= 0 ? "F8 to jump    " : "") +
+        string nextHeader = invalid ? (diagnosticOffset >= 0 ? "F8 to jump    " : "") +
             (tip.Length > 0 ? tip : signature ?? "Check the expression below.") : portSummary;
-        status.Cursor = diagnosticOffset >= 0 ? Cursors.Hand : Cursors.Default;
-        status.ForeColor = invalid ? Color.FromArgb(255, 150, 119) : ForeColor;
+        var nextCursor = diagnosticOffset >= 0 ? Cursors.Hand : Cursors.Default;
+        if (status.Cursor != nextCursor) status.Cursor = nextCursor;
+        var nextColor = invalid ? Color.FromArgb(255, 150, 119) : ForeColor;
+        if (status.ForeColor != nextColor) status.ForeColor = nextColor;
         var context = TypeAt(code.SelectionStart, allowEnd: true);
         if (context != null && !invalid) activeSignature ??= DescribeHint(context);
-        status.Text = invalid ? error : context != null
+        string nextStatus = invalid ? error : context != null
             ? DescribeHint(context) + (signature != null ? "   ·   " + signature : "")
             : signature ?? hint;
+        SetBarText(nextHeader, nextStatus);
     }
 
     private static string Describe(string name, IReadOnlyDictionary<string, string>? hints) =>
@@ -266,19 +312,21 @@ internal sealed partial class BlockEditor : Form
             {
                 module = latest;
                 moduleHints = null;
+                signatureCaret = -1;
             }
             var source = Source;
             analyzedSource = source;
-            var script = Editing.AnalyzeDraft(source, module, types, out var hints, out var outputs);
+            var script = Editing.AnalyzeDraft(source, module, types, out var hints, out var outputs, ref moduleHints);
             var ports = plan(script);
             typeHints = hints;
-            var declared = ports.Script.DeclaredInputs.ToDictionary(p => p.Id);
+            Dictionary<string, InputSpec>? declared = ports.Script.DeclaredInputs.Count > 0
+                ? ports.Script.DeclaredInputs.ToDictionary(p => p.Id) : null;
             string inputs = string.Join(", ", ports.Inputs.Select(n =>
-                declared.TryGetValue(n, out var spec) && spec.Type != null ? $"{n}: {spec.Type}" : Describe(n, types)).Append("lib"));
+                declared != null && declared.TryGetValue(n, out var spec) && spec.Type != null ? $"{n}: {spec.Type}" : Describe(n, types)).Append("lib"));
             portSummary = $"In   {inputs}     →     Out   {string.Join(", ", ports.Outputs.Select(n => Describe(n, outputs)))}";
-            var kept = ports.KeptInputs.Select(n => $"in {n}").Concat(ports.KeptOutputs.Select(n => $"out {n}"));
-            hint = kept.Any() ? $"Keeping unused sockets: {string.Join(", ", kept)}"
-                : "Ctrl+Space suggests   ·   F1 help";
+            hint = ports.KeptInputs.Length == 0 && ports.KeptOutputs.Length == 0
+                ? "Ctrl+Space suggests   ·   F1 help"
+                : $"Keeping unused sockets: {string.Join(", ", ports.KeptInputs.Select(n => $"in {n}").Concat(ports.KeptOutputs.Select(n => $"out {n}")))}";
             portChange = DescribeChanges(ports);
             // The library is a snapshot. A stale or unsolved module must not
             // prevent saving a draft that will resolve on the next solve.

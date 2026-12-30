@@ -11,6 +11,8 @@ public static class Geometry
     private static readonly Dictionary<double, FrozenDictionary<string, object>> Libraries = new();
     private static readonly Queue<double> Scales = new();
 
+    internal static IDisposable BeginSolve() => GeometrySolveCache.Begin();
+
     public static IReadOnlyDictionary<string, object> Library(double modelUnitsPerMeter)
     {
         if (!double.IsFinite(modelUnitsPerMeter) || modelUnitsPerMeter <= 0)
@@ -104,7 +106,7 @@ public static class Geometry
                 _ => throw Expected("point_at(profile, t) with 0 <= t <= 1")
             }),
             [".direction"] = Member("direction", v => v is Line l ? l.Direction : null),
-            [".closed"] = Member("closed", v => v is Curve c ? c.IsClosed : null),
+            [".closed"] = Member("closed", v => v is Curve c ? GeometrySolveCache.IsClosed(c, static curve => curve.IsClosed) : null),
             [".corners"] = Member("corners", v => v is Rectangle3d r
                 ? new object[] { r.Corner(0), r.Corner(1), r.Corner(2), r.Corner(3) } : null),
             [".diameter"] = Member("diameter", v => v is Circle c ? 2 * c.Radius : null),
@@ -117,7 +119,8 @@ public static class Geometry
             [".end"] = Member("end", v => v switch { Line l => l.To, Curve c => c.PointAtEnd, _ => null }),
             [".length"] = Member("length", v => v switch
             {
-                Line l => l.Length, Vector3d d => d.Length, Curve c => c.GetLength(),
+                Line l => l.Length, Vector3d d => d.Length,
+                Curve c => GeometrySolveCache.Length(c, static curve => curve.GetLength()),
                 Circle c => c.Circumference, Rectangle3d r => r.Circumference, _ => null
             }),
             ["move"] = (Native)Move,
@@ -131,7 +134,9 @@ public static class Geometry
                         ExpansionBudget.Reserve((long)n + 1);
                         if (curve.DivideByCount((int)n, true, out var points) == null || points == null)
                             throw new InvalidOperationException("Could not divide this curve.");
-                        return points.Cast<object>().ToArray();
+                        var boxed = new object[points.Length];
+                        for (int i = 0; i < points.Length; i++) boxed[i] = points[i];
+                        return boxed;
                     }),
                 _ => throw Expected("divide(curve, count) with an integer count from 1 to 100000")
             }),
@@ -296,11 +301,42 @@ public static class Geometry
         _ => throw Expected("a curve, circle, rectangle, line, arc or ellipse")
     };
 
-    internal static object WithCurve(object profile, Func<Curve, object> evaluate)
+    internal static T WithCurve<T>(object profile, Func<Curve, T> evaluate)
     {
         if (profile is Curve curve) return evaluate(curve);
         using var temporary = CopyCurve(profile);
         return evaluate(temporary);
+    }
+
+    internal static object WithCurve(object profile, Func<Curve, object> evaluate) =>
+        WithCurve<object>(profile, evaluate);
+
+    // Borrow existing Curves without duplicating; dispose only temporary curves
+    // materialized from analytic structs. The callback must never retain or
+    // dispose borrowed inputs.
+    internal static T WithCurves<T>(object[] profiles, Func<Curve[], T> evaluate)
+    {
+        var curves = new Curve[profiles.Length];
+        List<Curve>? owned = null;
+        try
+        {
+            for (int i = 0; i < profiles.Length; i++)
+            {
+                if (profiles[i] is Curve existing) curves[i] = existing;
+                else
+                {
+                    var temporary = CopyCurve(profiles[i]);
+                    curves[i] = temporary;
+                    (owned ??= new List<Curve>()).Add(temporary);
+                }
+            }
+            return evaluate(curves);
+        }
+        finally
+        {
+            if (owned != null)
+                foreach (var curve in owned) curve.Dispose();
+        }
     }
 
     // Consume exactly the innermost point list and retain all enclosing paths.
@@ -317,10 +353,16 @@ public static class Geometry
         {
             if (items.Length == 0) return Array.Empty<object>();
             if (items.All(item => item is object[])) return items.Select(MakePolyline).ToArray();
-            if (items.Length >= 2 && items.All(item => item is Point3d))
+            if (items.Length >= 2 && items[0] is Point3d)
             {
-                var polyline = new Polyline(items.Cast<Point3d>());
-                if (polyline.IsValid) return new PolylineCurve(polyline);
+                var polyline = new Polyline(items.Length);
+                bool allPoints = true;
+                for (int i = 0; i < items.Length; i++)
+                {
+                    if (items[i] is not Point3d pt) { allPoints = false; break; }
+                    polyline.Add(pt);
+                }
+                if (allPoints && polyline.IsValid) return new PolylineCurve(polyline);
             }
         }
         throw Expected("polyline(points) with at least two points and no zero-length segments");

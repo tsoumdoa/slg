@@ -86,6 +86,16 @@ foreach ($inline in $true,$false) {
         if(!$box.SelectionLength){throw 'Missing second box field'}
         $box.Undo()
         if($box.Text -cne 'bo'){throw 'Undo did not remove the whole snippet'}
+        Start-Example 'values = cac' 'cache'
+        Assert-Slot 'range(10)'
+        Start-Example 'range(4) |> max_b' 'max_by('
+        Assert-Slot 'n -> n'
+        Start-Example 'gri' 'grid('
+        Assert-Slot '3'
+        Send-EditorKey Tab
+        Assert-Slot '4'
+        Send-EditorKey Tab
+        Assert-Slot '(r, c) -> point(c, r)'
         Start-Example 'range(4) |> sca' 'scan('
         Assert-Slot '0'
         Send-EditorKey Tab

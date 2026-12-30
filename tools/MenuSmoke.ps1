@@ -34,7 +34,8 @@ try {
     if (($rootMenu.Items.Text -join '|') -cne 'Edit SLG…|Sockets|SLG tools') { throw "Unexpected root menu $($rootMenu.Items.Text)" }
     $tree=$rootMenu.Items[1].DropDownItems | Where-Object Text -eq 'Tree access'
     if ($tree.DropDownItems[0].Text -ne 'width') { throw 'Missing input in Sockets' }
-    if ($rootMenu.Items[2].DropDownItems.Count -ne 4) { throw 'Missing panel tools' }
+    if ($rootMenu.Items[2].DropDownItems.Count -ne 5 -or
+        $rootMenu.Items[2].DropDownItems.Text -notcontains 'Show solve time') { throw 'Missing panel tools' }
 } finally { $rootMenu.Dispose() }
 foreach ($i in 0..3) {
     $b=New-MenuBlock

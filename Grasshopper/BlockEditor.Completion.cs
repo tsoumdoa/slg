@@ -4,6 +4,22 @@ namespace Slg;
 
 internal sealed partial class BlockEditor
 {
+    private static readonly Regex RenameRegex = new(@"\b(in|out)\s*\{[^{}]*\bfrom$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex ColonWordRegex = new(@"\w\s*:$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex AnnotationRegex = new(@"[(,{]\s*[A-Za-z_]\w*\s*:$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex InBlockRegex = new(@"\bin\s*\{[^}]*$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex DigitDotRegex = new(@"(?:^|\W)\d+\.$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex AssignEndRegex = new(@"(?:^|[^!=<>])=$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
+
+    private static string LeadingWord(string text)
+    {
+        int i = 0;
+        while (i < text.Length && IsWordChar(text[i])) i++;
+        return i == 0 ? "" : text[..i];
+    }
+
     private void SetupChoices()
     {
         choices.BackColor = BackColor;
@@ -31,8 +47,8 @@ internal sealed partial class BlockEditor
             if (e.Button != MouseButtons.Left || index < 0) return;
             // WinForms can raise MouseClick before SelectedIndexChanged.
             // Resolve the clicked row now, even when the index already changed.
-            choices.SelectedIndex = index;
-            ShowChoiceExample();
+            if (choices.SelectedIndex != index) choices.SelectedIndex = index;
+            else ShowChoiceExample();
             InsertExample();
         };
         Controls.Add(choices);
@@ -46,7 +62,12 @@ internal sealed partial class BlockEditor
         ShowHint();
     }
 
-    private static string Word(string prefix) => Regex.Match(prefix, @"\w*\z").Value;
+    private static string Word(string prefix)
+    {
+        int i = prefix.Length;
+        while (i > 0 && IsWordChar(prefix[i - 1])) i--;
+        return i == prefix.Length ? "" : prefix[i..];
+    }
 
     private Editing.ModuleInfo? moduleHints;
     private Editing.ModuleInfo? ModuleHints => string.IsNullOrWhiteSpace(module) ? null : moduleHints ??= new(module);
@@ -62,12 +83,12 @@ internal sealed partial class BlockEditor
         string left = prefix[..(prefix.Length - word.Length)].TrimEnd();
         bool member = left.EndsWith('.');
         bool pipe = left.EndsWith("|>", StringComparison.Ordinal);
-        var rename = Regex.Match(left, @"\b(in|out)\s*\{[^{}]*\bfrom$");
-        bool annotation = left.EndsWith(':') && (!Regex.IsMatch(left, @"\w\s*:$") ||
-            Regex.IsMatch(left, @"[(,{]\s*[A-Za-z_]\w*\s*:$") &&
-            (left.LastIndexOf('(') > left.LastIndexOf('{') || Regex.IsMatch(left, @"\bin\s*\{[^}]*$")));
+        var rename = left.EndsWith("from", StringComparison.Ordinal) ? RenameRegex.Match(left) : Match.Empty;
+        bool annotation = left.EndsWith(':') && (!ColonWordRegex.IsMatch(left) ||
+            AnnotationRegex.IsMatch(left) &&
+            (left.LastIndexOf('(') > left.LastIndexOf('{') || InBlockRegex.IsMatch(left)));
         if (!force && !rename.Success && !member && !pipe && !annotation && word.Length < 2) return;
-        if (member && left.Length >= 2 && char.IsDigit(left[^2]) && Regex.IsMatch(left, @"(?:^|\W)\d+\.$")) return;
+        if (member && left.Length >= 2 && char.IsDigit(left[^2]) && DigitDotRegex.IsMatch(left)) return;
         string receiver = "";
         choiceScope = null;
         choiceCallback = false;
@@ -87,7 +108,7 @@ internal sealed partial class BlockEditor
             // A complete user function is itself a valid assignment value.
             // Leave it unselected until the user explicitly requests a call.
             bool functionValue = choiceScope?.IsCustom(word) == true &&
-                Regex.IsMatch(left, @"(?:^|[^!=<>])=$") &&
+                AssignEndRegex.IsMatch(left) &&
                 matches.Any(m => m.StartsWith(word + "(", StringComparison.Ordinal));
             choices.SelectedIndex = force || word.Length > 0 && !exactValue && !functionValue ? 0 : -1;
             choices.TopIndex = 0;
@@ -108,7 +129,7 @@ internal sealed partial class BlockEditor
         if (choices.SelectedIndex < 0 && choices.Items.Count > 0) choices.SelectedIndex = 0;
         if (choices.SelectedItem is not string item) return;
         string word = Word(Prefix);
-        string name = Regex.Match(item, @"^\w+").Value;
+        string name = LeadingWord(item);
         if (name.Length == 0) return;
         int start = code.SelectionStart - word.Length;
         int end = code.SelectionStart;

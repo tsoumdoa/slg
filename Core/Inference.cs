@@ -10,20 +10,22 @@ public static partial class Editing
     public static IReadOnlyDictionary<string, string> InferOutputs(string source,
         IReadOnlyDictionary<string, string>? types = null, ModuleInfo? module = null)
     {
-        try { return new TypeProbe(types).Analyze(Parser.Parse(source), module?.Program); }
+        try { return new TypeProbe(types).Analyze(Parser.Parse(source), module); }
         catch (FormatException) { return ImmutableDictionary<string, string>.Empty; }
     }
 
     // An abstract value is a leaf type or a closure over other abstract values.
     // No host objects or runtime delegates participate in this interpreter.
-    private sealed class TypeProbe(IReadOnlyDictionary<string, string>? types, bool probing = false,
+    internal sealed class TypeProbe(IReadOnlyDictionary<string, string>? types, bool probing = false,
         Action<Expr, int, string>? observe = null, Action<Lambda, string>? declaredReturn = null)
     {
         internal const string Cursor = "__slg_completion_receiver__";
+        private static readonly Hint[][] EmptyHintArgs = Enumerable.Range(0, 9)
+            .Select(n => Enumerable.Repeat(new Hint(""), n).ToArray()).ToArray();
         // Usually rank and leaf type suffice. Retain extra item information only
         // for containers such as List<Tree<T>> or scans with a distinct seed.
-        private sealed record Elements(Hint Item, Hint? Head);
-        private readonly record struct Hint(string Type, Func<Hint[], Hint>? Apply = null, Lambda? Declaration = null,
+        internal sealed record Elements(Hint Item, Hint? Head);
+        internal readonly record struct Hint(string Type, Func<TypeProbe, Hint[], Hint>? Apply = null, Lambda? Declaration = null,
             string Shape = "", int Nested = 0, bool? Truth = null, int? Integer = null, int? Length = null, Elements? Items = null)
         {
             // A tree contributes its branch list when lifting or mapping.
@@ -51,25 +53,49 @@ public static partial class Editing
         public string Receiver { get; private set; } = "";
         public string ReceiverKind { get; private set; } = "";
         public int ReceiverRank { get; private set; }
+        private readonly Action<Expr, int, string>? observer = observe;
         private int remaining = 20000;
         private int nesting;
 
-        public Dictionary<string, string> Analyze(Expr program, Expr? module = null)
+        internal static ImmutableDictionary<string, Hint> AnalyzeModule(Expr? module, Dictionary<Lambda, string>? returns = null)
+        {
+            if (module is not Let) return ImmutableDictionary<string, Hint>.Empty;
+            var probe = new TypeProbe(null, probing: true,
+                declaredReturn: returns == null ? null : (fn, type) => returns[fn] = type);
+            var env = ImmutableDictionary<string, Hint>.Empty;
+            for (var node = module; node is Let binding; node = binding.Body)
+                env = env.SetItem(binding.Id, probe.Visit(binding.Value, env));
+            return env.RemoveRange(env.Keys.Where(key => key.StartsWith('_')));
+        }
+
+        public Dictionary<string, string> Analyze(Expr program, ModuleInfo? moduleInfo = null, Expr? module = null)
         {
             var results = new Dictionary<string, string>();
-            var env = ImmutableDictionary<string, Hint>.Empty;
+            var env = moduleInfo?.Env ?? ImmutableDictionary<string, Hint>.Empty;
             // Module lambdas close over earlier exports and private helpers,
             // never the block's wire hints. Only public names reach its body.
-            if (module is Let)
+            if (moduleInfo?.Env == null)
             {
-                for (var node = module; node is Let binding; node = binding.Body)
-                    env = env.SetItem(binding.Id, Visit(binding.Value, env));
-                env = env.RemoveRange(env.Keys.Where(key => key.StartsWith('_')));
+                var moduleProgram = module ?? moduleInfo?.Program;
+                if (moduleProgram is Let)
+                {
+                    for (var node = moduleProgram; node is Let binding; node = binding.Body)
+                        env = env.SetItem(binding.Id, Visit(binding.Value, env));
+                    env = env.RemoveRange(env.Keys.Where(key => key.StartsWith('_')));
+                }
             }
             if (types != null)
-                foreach (var (name, type) in types) env = env.SetItem(name, new Hint(Leaf(type), Shape: type.StartsWith("Tree<") ? "Tree" :
-                    type.StartsWith("List<") || type.EndsWith("[]") ? "List" : "",
-                    Nested: Math.Max(0, type.Count(c => c is '<' or '[') - 1)));
+            {
+                foreach (var (name, type) in types)
+                {
+                    int brackets = 0;
+                    for (int i = 0; i < type.Length; i++)
+                        if (type[i] is '<' or '[') brackets++;
+                    string shape = type.StartsWith("Tree<", StringComparison.Ordinal) ? "Tree" :
+                        type.StartsWith("List<", StringComparison.Ordinal) || type.EndsWith("[]", StringComparison.Ordinal) ? "List" : "";
+                    env = env.SetItem(name, new Hint(Leaf(type), Shape: shape, Nested: Math.Max(0, brackets - 1)));
+                }
+            }
             if (program is InputBlock inputs)
             {
                 var incoming = env;
@@ -79,7 +105,7 @@ public static partial class Editing
                     if (port.Type is "List" or "Tree") hint = hint with { Shape = port.Type };
                     else if (port.Type is string type && SlgTypes.Score(hint.Type, type) < 0)
                         hint = new Hint(type, Shape: hint.Shape, Nested: hint.Nested);
-                    observe?.Invoke(port.Site, 0, hint.Display);
+                    observer?.Invoke(port.Site, 0, hint.Display);
                     env = env.SetItem(port.Id, hint);
                 }
                 program = inputs.Body;
@@ -87,14 +113,14 @@ public static partial class Editing
             while (program is Let let)
             {
                 var value = Visit(let.Value, env);
-                observe?.Invoke(let, 0, value.Display);
+                observer?.Invoke(let, 0, value.Display);
                 env = env.SetItem(let.Id, value);
                 program = let.Body;
             }
             void Add(string label, Expr expr, int index = -1)
             {
                 var hint = Visit(expr, env);
-                if (index >= 0) observe?.Invoke(program, index, hint.Display);
+                if (index >= 0) observer?.Invoke(program, index, hint.Display);
                 if (hint.Type != "") results[label] = hint.Type;
             }
             if (program is Outputs outputs)
@@ -112,7 +138,7 @@ public static partial class Editing
                 "Point3d" => "Point", "Vector3d" => "Vector", "Rectangle3d" => "Rectangle",
                 "Double" or "Integer" or "Int32" => "Number", "String" => "Text",
                 "Number" or "Boolean" or "Text" or "Surface" or "Transform" or "Geometry" => token,
-                _ => Members.ContainsKey(token) ? token : ""
+                _ => MemberSets.ContainsKey(token) ? token : ""
             };
         }
 
@@ -125,13 +151,13 @@ public static partial class Editing
             {
                 if (remaining <= 0) return "";
                 var local = Visit(binding.Value, env);
-                observe?.Invoke(binding, 0, local.Display);
+                observer?.Invoke(binding, 0, local.Display);
                 env = env.SetItem(binding.Id, local);
                 node = binding.Body;
             }
             if (!target && node is Name { Id: "if" or "and" or "or" } special && !env.ContainsKey(special.Id)) return "";
             var result = Infer(node, env);
-            if (!target && node is Name or Call) observe?.Invoke(node, 0, result.Display);
+            if (!target && node is Name or Call) observer?.Invoke(node, 0, result.Display);
             return result;
         }
 
@@ -157,49 +183,64 @@ public static partial class Editing
                             "pi" or "meter" => "Number",
                             "true" => new Hint("Boolean", Truth: true),
                             "false" => new Hint("Boolean", Truth: false),
-                            _ => new Hint("", args => Invoke(name.Id, args), Shape: Signatures.Any(s => s.Name == name.Id) ? "Function" : "")
+                            _ => new Hint("", (probe, args) => probe.Invoke(name.Id, args), Shape: SignaturesByName.ContainsKey(name.Id) ? "Function" : "")
                         };
                     case Items items:
-                        var children = items.Values.Select(item => Visit(item, env)).ToArray();
-                        if (children.Length == 0) return new Hint("", Shape: "List", Length: 0);
-                        if (children.Length == 1) return children[0].Wrapped("List", 1);
-                        if (children.Any(t => t.Rank != children[0].Rank || t.Shape != children[0].Shape))
-                            return new Hint("", Shape: "List", Length: children.Length);
+                        int itemCount = items.Values.Length;
+                        if (itemCount == 0) return new Hint("", Shape: "List", Length: 0);
+                        var children = new Hint[itemCount];
+                        for (int i = 0; i < itemCount; i++) children[i] = Visit(items.Values[i], env);
+                        if (itemCount == 1) return children[0].Wrapped("List", 1);
+                        int firstRank = children[0].Rank;
+                        string firstShape = children[0].Shape;
+                        for (int i = 1; i < itemCount; i++)
+                            if (children[i].Rank != firstRank || children[i].Shape != firstShape)
+                                return new Hint("", Shape: "List", Length: itemCount);
                         // A literal empty branch does not contradict the other branches'
                         // leaf type. An unknown expression still prevents a guess.
-                        var child = children.FirstOrDefault(t => t.Type != "", children[0]);
+                        var child = children[0];
+                        if (child.Type.Length == 0)
+                        {
+                            for (int i = 1; i < itemCount; i++)
+                                if (children[i].Type.Length != 0) { child = children[i]; break; }
+                        }
                         bool uniform = true;
-                        for (int i = 0; i < children.Length; i++)
+                        for (int i = 0; i < itemCount; i++)
                             if (children[i].Type != child.Type && items.Values[i] is not Items { Values.Length: 0 })
+                            {
                                 uniform = false;
-                        return new Hint(uniform ? child.Type : "", Shape: child.Shape, Nested: child.Nested).Wrapped("List", children.Length);
+                                break;
+                            }
+                        return new Hint(uniform ? child.Type : "", Shape: child.Shape, Nested: child.Nested).Wrapped("List", itemCount);
                     case Lambda lambda:
-                        Hint Apply(Hint[] args)
+                        var captured = env;
+                        Hint Apply(TypeProbe probe, Hint[] args)
                         {
                             if (args.Length > lambda.Parameters.Length) return "";
-                            var inner = env;
+                            var inner = captured;
                             for (int i = 0; i < lambda.Parameters.Length; i++)
                             {
                                 Hint value;
                                 if (i < args.Length) value = args[i];
-                                else if (lambda.Defaults[i] is Expr fallback) value = Visit(fallback, inner);
+                                else if (lambda.Defaults[i] is Expr fallback) value = probe.Visit(fallback, inner);
                                 else return "";
                                 if (lambda.Types[i] is string annotation)
                                 {
                                     if (value.Kind != "" && SlgTypes.Score(value.Kind, annotation) < 0) return "";
                                     if (value.Kind == "") value = new Hint(Leaf(annotation), Shape: annotation is "List" or "Tree" or "Function" ? annotation : "");
                                 }
-                                observe?.Invoke(lambda, i, value.Display);
+                                probe.observer?.Invoke(lambda, i, value.Display);
                                 inner = inner.SetItem(lambda.Parameters[i], value);
                             }
-                            return Visit(lambda.Body, inner);
+                            return probe.Visit(lambda.Body, inner);
                         }
                         // An uncalled local function can contain the active caret.
-                        if (probing && (declaredReturn != null || lambda.Types.Any(t => t != null)))
+                        if (probing && (declaredReturn != null || Array.Exists(lambda.Types, static t => t != null)))
                         {
                             int required = lambda.Parameters.Length;
                             while (required > 0 && lambda.Defaults[required - 1] != null) required--;
-                            var result = Apply(Enumerable.Repeat(new Hint(""), required).ToArray());
+                            var probeArgs = required < EmptyHintArgs.Length ? EmptyHintArgs[required] : Enumerable.Repeat(new Hint(""), required).ToArray();
+                            var result = Apply(this, probeArgs);
                             if (result.Type != "") declaredReturn?.Invoke(lambda, result.Display);
                         }
                         return new Hint("", Apply, lambda, "Function");
@@ -218,7 +259,7 @@ public static partial class Editing
                         for (int i = 0; i < args.Length; i++)
                             args[i] = call.IsCallback(i) && call.Target is Name op && !env.ContainsKey(op.Id)
                                 ? Function(call.Args[i]) : Visit(call.Args[i], env);
-                        return target.Apply?.Invoke(args) ?? new Hint("");
+                        return target.Apply?.Invoke(this, args) ?? new Hint("");
                     default: return "";
                 }
             }
@@ -256,9 +297,10 @@ public static partial class Editing
                 };
             }
             if (name == "overload")
-                return new Hint("", supplied =>
+                return new Hint("", (probe, supplied) =>
                 {
-                    var kinds = supplied.Select(item => item.Kind).ToArray();
+                    var kinds = new string[supplied.Length];
+                    for (int i = 0; i < supplied.Length; i++) kinds[i] = supplied[i].Kind;
                     int best = -1;
                     Hint? selected = null;
                     foreach (var choice in args)
@@ -269,17 +311,20 @@ public static partial class Editing
                         if (score > best) { best = score; selected = choice; }
                         else if (score == best) selected = null;
                     }
-                    return selected?.Apply?.Invoke(supplied) ?? new Hint("");
+                    return selected?.Apply?.Invoke(probe, supplied) ?? new Hint("");
                 }, Shape: "Function");
             if (name.StartsWith('.'))
             {
                 string member = name[1..];
-                if (a != "" && (!Members.TryGetValue(a, out string? valid) || !valid.Split(' ').Contains(member))) return "";
-                if (!Members.Values.Any(group => group.Split(' ').Contains(member))) return "";
+                if (a.Length != 0 && (!MemberSets.TryGetValue(a, out var valid) || !valid.Contains(member))) return "";
+                if (!AllMembers.Contains(member)) return "";
                 // Mesh topology and trimmed Brep faces have different ranks and leaf types.
                 if (member == "faces" && a == "") return "";
                 string type = MemberType(member, a);
-                int rank = first.Rank + type.Count(c => c == '[');
+                int brackets = 0;
+                for (int i = 0; i < type.Length; i++)
+                    if (type[i] == '[') brackets++;
+                int rank = first.Rank + brackets;
                 return new Hint(Leaf(type), Shape: first.Shape == "Tree" ? "Tree" :
                     rank > 0 ? "List" : "", Nested: Math.Max(0, rank - 1));
             }
@@ -288,8 +333,25 @@ public static partial class Editing
             int? count = first.Count;
             string collection = first.Shape == "Tree" ? "Tree" : "List";
             Hint? predicate = null;
+            if (name is "min_by" or "max_by" or "sum_by" && args.Length == 2)
+            {
+                args[1].Apply?.Invoke(this, [first.Item]);
+                Hint output = name == "sum_by" ? new Hint("Number") : first.Item;
+                return first.Shape == "Tree" ? output.AsBranch() : output;
+            }
+            if (name == "filter_map" && args.Length == 3)
+            {
+                var test = args[1].Apply?.Invoke(this, [first.Item]);
+                var mapped = args[2].Apply?.Invoke(this, [first.Item]) ?? new Hint("");
+                return mapped.Wrapped(collection, FilterCount(count, test?.Truth));
+            }
+            if (name == "tabulate" && args.Length == 2)
+                return (args[1].Apply?.Invoke(this, ["Number"]) ?? new Hint("")).Wrapped("List", first.Integer);
+            if (name == "grid" && args.Length == 3)
+                return (args[2].Apply?.Invoke(this, ["Number", "Number"]) ?? new Hint(""))
+                    .Wrapped("List", args[1].Integer).Wrapped("List", first.Integer);
             if (name is "filter" or "sort_by" or "group_by" or "indices" or "partition" && args.Length == 2)
-                predicate = args[1].Apply?.Invoke([first.Item]); // Visit a cursor inside a predicate/key.
+                predicate = args[1].Apply?.Invoke(this, [first.Item]); // Visit a cursor inside a predicate/key.
             if (first.Shape == "List" && count == 0 && args.Length == 1 &&
                 name is "first" or "last" or "average" or "min" or "max") return new Hint("", Shape: "List", Length: 0);
             if (name is "first" or "last" or "at")
@@ -320,7 +382,7 @@ public static partial class Editing
             if (name == "simplify") return AsTree(first);
             if (name is "fold" or "scan" && args.Length == 3)
             {
-                var next = args[2].Apply?.Invoke([args[1], first.Item]) ?? new Hint("");
+                var next = args[2].Apply?.Invoke(this, [args[1], first.Item]) ?? new Hint("");
                 var seed = args[1];
                 var same = next.Type == seed.Type && next.Shape == seed.Shape && next.Rank == seed.Rank;
                 var state = count == 0 ? seed : same ? new Hint(next.Type, Shape: next.Shape, Nested: next.Nested) : new Hint("");
@@ -329,40 +391,40 @@ public static partial class Editing
                 // second abstract pass checks that its result type stabilizes.
                 if (!same && count > 0)
                 {
-                    var again = count == 1 ? next : args[2].Apply?.Invoke([next, first.Item]) ?? new Hint("");
+                    var again = count == 1 ? next : args[2].Apply?.Invoke(this, [next, first.Item]) ?? new Hint("");
                     if (next.Type == again.Type && next.Rank == again.Rank && next.Shape == again.Shape) state = again;
                 }
                 return first.Shape == "Tree" ? state.Wrapped("Tree") : state;
             }
             if (name is "pairwise" or "flat_map" && args.Length == 2)
             {
-                var resultHint = args[1].Apply?.Invoke(name == "pairwise" ? [first.Item, first.Item] : [first.Item]) ?? new Hint("");
+                var resultHint = args[1].Apply?.Invoke(this, name == "pairwise" ? [first.Item, first.Item] : [first.Item]) ?? new Hint("");
                 if (name == "pairwise") return resultHint.Wrapped(collection, count is int size ? Math.Max(0, size - 1) : null);
                 return resultHint.Item.Wrapped(collection, count == 0 || resultHint.Length == 0 ? 0 : null);
             }
             if (name is "map_index" or "filter_index" && args.Length == 2)
             {
-                var mapped = args[1].Apply?.Invoke([first.Item, "Number"]) ?? new Hint("");
+                var mapped = args[1].Apply?.Invoke(this, [first.Item, "Number"]) ?? new Hint("");
                 return name == "map_index" ? mapped.Wrapped(collection, count)
                     : first.Item.Wrapped(collection, FilterCount(count, mapped.Truth));
             }
             if (name is "map_branches" or "filter_branches" or "repath" && args.Length == 2)
             {
                 var path = new Hint("Number", Shape: "List");
-                var mapped = args[1].Apply?.Invoke(name == "repath" ? [path] : [AsTree(first) with { Shape = "List" }, path])
+                var mapped = args[1].Apply?.Invoke(this, name == "repath" ? [path] : [AsTree(first) with { Shape = "List" }, path])
                     ?? new Hint("");
                 return name == "map_branches" ? mapped.AsBranch() : AsTree(first);
             }
             if (name == "match_parent" && args.Length is 3 or 4)
             {
-                var mapped = args[2].Apply?.Invoke([new Hint(a), new Hint(b)]) ?? new Hint("");
+                var mapped = args[2].Apply?.Invoke(this, [new Hint(a), new Hint(b)]) ?? new Hint("");
                 int extra = Math.Max(AsTree(first).Nested, AsTree(args[1]).Nested);
                 return new Hint(mapped.Type, Shape: "Tree", Nested: mapped.Rank + extra);
             }
             if (name is "map" or "branches" && args.Length == 2)
             {
                 var input = name == "branches" ? AsTree(first) with { Shape = "List" } : first.Item;
-                var mapped = args[1].Apply?.Invoke([input]) ?? new Hint("");
+                var mapped = args[1].Apply?.Invoke(this, [input]) ?? new Hint("");
                 return name == "branches" ? mapped.AsBranch()
                     : mapped.Wrapped(collection, count);
             }
@@ -370,7 +432,7 @@ public static partial class Editing
             {
                 // Shapes.Lift recursively pairs leaves. The callback sees no
                 // containers, but every enclosing layer survives the call.
-                var mapped = args[2].Apply?.Invoke([new Hint(a), new Hint(b)]) ?? new Hint("");
+                var mapped = args[2].Apply?.Invoke(this, [new Hint(a), new Hint(b)]) ?? new Hint("");
                 int rank = Math.Max(first.Rank, args[1].Rank);
                 if (rank == 0) return mapped;
                 return new Hint(mapped.Type, Shape: first.Shape == "Tree" || args[1].Shape == "Tree" ? "Tree" : "List",
@@ -430,37 +492,47 @@ public static partial class Editing
             // Keep the container distinct from its leaf. Runtime overloads
             // inspect whole arguments while dot completion uses the leaf.
             if (name == "if" || result.Apply != null) return result;
+            bool anyTree = false, anyList = false, anyEmpty = false;
+            int maxRank = 0;
+            for (int i = 0; i < args.Length; i++)
+            {
+                string argShape = args[i].Shape;
+                if (argShape == "Tree") anyTree = true;
+                else if (argShape == "List") anyList = true;
+                if (args[i].Rank > maxRank) maxRank = args[i].Rank;
+                if (args[i].Length == 0) anyEmpty = true;
+            }
             string shape = name switch
             {
                 "tree" or "graft" or "branches" => "Tree",
-                "range" or "series" or "join" when args.Any(h => h.Shape == "Tree") => "Tree",
+                "range" or "series" or "join" when anyTree => "Tree",
                 "flatten" or "paths" or "range" or "series" => "List",
                 "sum" or "average" or "len" or "any" or "all" or "join"
                     or "polyline" or "mesh" or "bounds_all" => first.Shape == "Tree" ? "Tree" : "",
                 "min" or "max" when args.Length == 1 => first.Shape == "Tree" ? "Tree" : "",
-                _ when args.Any(h => h.Shape == "Tree") => "Tree",
+                _ when anyTree => "Tree",
                 "map" or "partition" or "dispatch" or "mask" or "take" or "drop" or "chunk"
                     or "split" or "decompose_plane"
                     or "split_curve" or "offset" or "join_curves" or "intersections" or "divide" or "divide_length"
                     or "loft" or "planar" or "sweep" or "subdivide_uv" or "union" or "intersection" or "difference" or "explode" => "List",
-                _ => args.Any(h => h.Shape == "List") ? "List" : result.Shape
+                _ => anyList ? "List" : result.Shape
             };
             int nested = name switch
             {
                 "chunk" or "partition" or "dispatch" => Math.Max(1, first.Rank),
                 "paths" => 1,
-                "range" or "series" => args.Max(h => h.Rank),
+                "range" or "series" => maxRank,
                 "len" or "sum" or "average" or "any" or "all" or "join" => 0,
                 "subdivide_uv" => first.Rank + 1,
                 "split_curve" or "offset" or "intersections" or "divide" or "divide_length"
-                    or "union" or "intersection" or "difference" or "decompose_plane" or "split" or "explode" => args.Max(h => h.Rank),
+                    or "union" or "intersection" or "difference" or "decompose_plane" or "split" or "explode" => maxRank,
                 "tree" or "graft" or "flatten" or "mesh" or "bounds_all" => 0,
-                _ => Math.Max(0, args.Max(h => h.Rank) - 1)
+                _ => Math.Max(0, maxRank - 1)
             };
             int? length = shape == "List" ? name switch
             {
                 "flatten" when first.Rank <= 1 => count,
-                "contains" when args.Any(arg => arg.Length == 0) => 0,
+                "contains" when anyEmpty => 0,
                 "range" or "series" => SequenceLength(name, args, nested),
                 _ => null
             } : null;

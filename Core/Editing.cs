@@ -1,5 +1,5 @@
+using System.Collections.Frozen;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace Slg;
 
@@ -10,26 +10,67 @@ public static partial class Editing
     private const string Profile = SlgTypes.Profiles;
     private const string Solid = "Brep Sphere Cylinder Box";
     private const string Geometry = SlgTypes.Geometry + " Geometry";
-    private record Overload(string Signature, string Receivers = "")
+
+    private static readonly FrozenDictionary<string, FrozenSet<string>> ReceiverSets =
+        new Dictionary<string, FrozenSet<string>>(StringComparer.Ordinal)
+        {
+            [Profile] = Profile.Split(' ').ToFrozenSet(StringComparer.Ordinal),
+            [Solid] = Solid.Split(' ').ToFrozenSet(StringComparer.Ordinal),
+            [Geometry] = Geometry.Split(' ').ToFrozenSet(StringComparer.Ordinal),
+            ["Point Plane"] = new[] { "Point", "Plane" }.ToFrozenSet(StringComparer.Ordinal),
+            ["Surface Brep"] = new[] { "Surface", "Brep" }.ToFrozenSet(StringComparer.Ordinal),
+            ["Line Curve"] = new[] { "Line", "Curve" }.ToFrozenSet(StringComparer.Ordinal),
+            ["Number Point Vector"] = new[] { "Number", "Point", "Vector" }.ToFrozenSet(StringComparer.Ordinal),
+            ["Text Number Boolean"] = new[] { "Text", "Number", "Boolean" }.ToFrozenSet(StringComparer.Ordinal)
+        }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    private sealed class Overload
     {
-        public string Name { get; } = Signature.Split('(')[0];
-        public int Arity { get; } = Signature[..Signature.IndexOf(')')].Count(c => c == ',') + 1;
-        public bool Accepts(string type) => type == "" || Receivers == "" || Receivers.Split(' ').Contains(type);
+        public string Signature { get; }
+        public string Receivers { get; }
+        public string Name { get; }
+        public int Arity { get; }
+        public string PipeSignature { get; }
+        public bool HasSameType { get; }
+        public bool IsLinePreserving { get; }
+        private readonly string? singleReceiver;
+        private readonly FrozenSet<string>? receiverSet;
+
+        public Overload(string signature, string receivers = "")
+        {
+            Signature = signature;
+            Receivers = receivers;
+            int open = signature.IndexOf('(');
+            int close = signature.IndexOf(')');
+            Name = signature[..open];
+            Arity = signature.AsSpan(0, close).Count(',') + 1;
+            int comma = signature.IndexOf(',', open, close - open);
+            var rest = signature.AsSpan(comma < 0 ? close : comma + 1).TrimStart();
+            if (rest.StartsWith("]")) rest = rest[1..].TrimStart();
+            PipeSignature = string.Concat(signature.AsSpan(0, open + 1), rest);
+            HasSameType = signature.Contains("→ same type", StringComparison.Ordinal);
+            IsLinePreserving = Name is "trim" or "reverse_curve" or "split_curve";
+            if (receivers.Length > 0)
+            {
+                if (!receivers.Contains(' ')) singleReceiver = receivers;
+                else receiverSet = ReceiverSets.TryGetValue(receivers, out var shared)
+                    ? shared : receivers.Split(' ').ToFrozenSet(StringComparer.Ordinal);
+            }
+        }
+
+        public bool Accepts(string type) => type.Length == 0 ||
+            (singleReceiver == null && receiverSet == null) ||
+            (singleReceiver != null ? type == singleReceiver : receiverSet!.Contains(type));
+
         public string Describe(bool pipe, string receiver)
         {
-            string text = Signature;
-            if (receiver != "")
+            string text = pipe ? PipeSignature : Signature;
+            if (receiver.Length != 0)
             {
-                text = text.Replace("→ same type", "→ " + receiver);
-                if (receiver == "Line" && Name is "trim" or "reverse_curve" or "split_curve")
-                    text = text.Replace("→ Curve", "→ Line");
+                if (HasSameType) text = text.Replace("→ same type", "→ " + receiver);
+                if (IsLinePreserving && receiver == "Line") text = text.Replace("→ Curve", "→ Line");
             }
-            if (!pipe) return text;
-            int open = text.IndexOf('('), close = text.IndexOf(')');
-            int comma = text.IndexOf(',', open, close - open);
-            string rest = text[(comma < 0 ? close : comma + 1)..].TrimStart();
-            if (rest.StartsWith(']')) rest = rest[1..].TrimStart();
-            return text[..(open + 1)] + rest;
+            return text;
         }
     }
 
@@ -100,6 +141,9 @@ public static partial class Editing
         new("overload(function1, function2, …) → Function", "Function"),
         new("type_of(value) → Text"), new("is_type(value, name: Text) → Boolean"),
         new("map(items, function) → List"), new("filter(items, predicate) → List"), new("sort_by(items, key) → List"),
+        new("min_by(items, key) → Item"), new("max_by(items, key) → Item"),
+        new("sum_by(items, function) → Number"), new("filter_map(items, predicate, function) → List or Tree"),
+        new("tabulate(count, function) → List", "Number"), new("grid(rows, columns, function) → List", "Number"),
         new("len(items) → Number"), new("at(items, index) → Item"), new("take(items, count) → List"), new("chunk(items, size) → List"),
         new("reverse(items) → List"), new("sum(items) → Number", "Number"), new("average(items) → Number", "Number"),
         new("tree(items) → Tree"), new("graft(items) → Tree"), new("flatten(items) → List"), new("paths(tree) → List"),
@@ -162,12 +206,85 @@ public static partial class Editing
         _ => "Number"
     };
 
+    private static readonly FrozenDictionary<string, Overload[]> SignaturesByName =
+        Signatures.GroupBy(s => s.Name, StringComparer.Ordinal)
+            .ToFrozenDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
+
+    private static readonly FrozenDictionary<string, FrozenSet<string>> MemberSets =
+        Members.ToFrozenDictionary(
+            kv => kv.Key,
+            kv => kv.Value.Split(' ').ToFrozenSet(StringComparer.Ordinal),
+            StringComparer.Ordinal);
+
+    private static readonly FrozenSet<string> AllMembers =
+        Members.Values.SelectMany(v => v.Split(' ')).ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenDictionary<string, string[]> MemberCompletions =
+        Members.ToFrozenDictionary(
+            kv => kv.Key,
+            kv => kv.Value.Split(' ').Distinct(StringComparer.Ordinal)
+                .Select(m => m + " → " + MemberType(m, kv.Key)).ToArray(),
+            StringComparer.Ordinal);
+
+    private static readonly string[] AllMemberCompletions =
+        Members.Values.SelectMany(v => v.Split(' ')).Distinct(StringComparer.Ordinal)
+            .Select(m => m + " → " + MemberType(m, "")).ToArray();
+
+    private static readonly string[] BuiltinConstants =
+        ["origin", "x", "y", "z", "world_xy", "world_yz", "world_zx", "pi", "true", "false", "not", "out", "cache"];
+
+    public static IReadOnlyList<string> TypeNames => SlgTypes.Names;
+
+    public static IReadOnlyList<string> MembersOf(string type) =>
+        MemberCompletions.TryGetValue(type, out var members) ? members : [];
+
+    public static bool HasMember(string type, string member) =>
+        MemberSets.TryGetValue(type, out var set) && set.Contains(member);
+
+    private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
+
+    private static int WordStart(ReadOnlySpan<char> text)
+    {
+        int i = text.Length;
+        while (i > 0 && IsWordChar(text[i - 1])) i--;
+        return i;
+    }
+
+    private static bool MayBindWord(ReadOnlySpan<char> text, ReadOnlySpan<char> word)
+    {
+        if (word.Length == 0 || text.Length < word.Length) return false;
+        int offset = 0;
+        while (offset <= text.Length - word.Length)
+        {
+            int found = text[offset..].IndexOf(word, StringComparison.Ordinal);
+            if (found < 0) return false;
+            int at = offset + found;
+            bool leftOk = at == 0 || !IsWordChar(text[at - 1]);
+            int after = at + word.Length;
+            bool rightOk = after == text.Length || !IsWordChar(text[after]);
+            if (leftOk && rightOk)
+            {
+                var next = text[after..].TrimStart();
+                // Bindings in SLG only occur as let (=), lambda params (->, :, ,, ), =)
+                // or in-block ports (:, ,, }, from). Never before '(' or '.' or operators.
+                if (next.Length > 0 && (next[0] is ',' or ')' or '}' or ':'
+                    || (next[0] == '=' && (next.Length == 1 || next[1] != '='))
+                    || next.StartsWith("->", StringComparison.Ordinal)
+                    || (next.StartsWith("from", StringComparison.Ordinal)
+                        && (next.Length == 4 || !IsWordChar(next[4])))))
+                    return true;
+            }
+            offset = at + 1;
+        }
+        return false;
+    }
+
     // Skip delimiters in quoted strings and comments, including drafts that
     // terminate in the middle of one. Keep a text literal in the probe syntax.
     private static string? CodePrefix(string prefix)
     {
-        if (!prefix.Contains('"') && !prefix.Contains("//")) return prefix;
-        var code = new StringBuilder();
+        if (!prefix.Contains('"') && !prefix.Contains("//", StringComparison.Ordinal)) return prefix;
+        var code = new StringBuilder(prefix.Length);
         for (int i = 0; i < prefix.Length; i++)
         {
             if (prefix[i] == '/' && i + 1 < prefix.Length && prefix[i + 1] == '/')
@@ -187,7 +304,7 @@ public static partial class Editing
     public static string? Signature(string prefix, IReadOnlyDictionary<string, string>? types = null, ModuleInfo? module = null)
     {
         if (CodePrefix(prefix) is not string code) return null;
-        CompletionScope? scope = null;
+        bool? mayHaveLocals = null;
         int depth = 0, commas = 0, firstComma = -1, secondComma = -1;
         for (int i = code.Length - 1; i >= 0; i--)
         {
@@ -195,15 +312,32 @@ public static partial class Editing
             if (code[i] == ',' && depth == 0) { commas++; secondComma = firstComma; firstComma = i; }
             if (code[i] is not ('(' or '[' or '{')) continue;
             if (depth > 0) { depth--; continue; }
-            var token = Regex.Match(code[..i], @"\w+\s*$");
-            string name = token.Value.Trim();
-            scope ??= ScopeAt(code[..(i + 1)], module);
-            var signatures = CustomSignatures(scope).Where(s => s.Name == name).ToArray();
+            if (code[i] != '(') { commas = 0; firstComma = secondComma = -1; continue; }
+
+            int nameEnd = i;
+            while (nameEnd > 0 && char.IsWhiteSpace(code[nameEnd - 1])) nameEnd--;
+            int tokenStart = nameEnd;
+            while (tokenStart > 0 && IsWordChar(code[tokenStart - 1])) tokenStart--;
+            if (tokenStart == nameEnd) { commas = 0; firstComma = secondComma = -1; continue; }
+
+            string name = code[tokenStart..nameEnd];
+            mayHaveLocals ??= MayHaveLocalBindings(code.AsSpan());
+            CompletionScope localScope = mayHaveLocals.Value && MayBindWord(code.AsSpan(0, tokenStart), name.AsSpan())
+                ? ScopeAt(code[..(i + 1)], module)
+                : module?.Exports ?? EmptyScope;
+
+            var signatures = CustomSignaturesFor(localScope, name);
             bool custom = signatures.Length > 0;
-            if (!scope.IsCustom(name)) signatures = Signatures.Where(s => s.Name == name).ToArray();
-            if (code[i] != '(' || signatures.Length == 0) { commas = 0; firstComma = secondComma = -1; continue; }
-            string before = code[..token.Index].TrimEnd();
-            bool pipe = before.EndsWith("|>", StringComparison.Ordinal);
+            if (!custom && !localScope.IsCustom(name) && SignaturesByName.TryGetValue(name, out var builtins))
+                signatures = builtins;
+            if (signatures.Length == 0) { commas = 0; firstComma = secondComma = -1; continue; }
+
+            var beforeSpan = code.AsSpan(0, tokenStart).TrimEnd();
+            bool pipe = beforeSpan.EndsWith("|>", StringComparison.Ordinal);
+            if (signatures.Length == 1 && !signatures[0].HasSameType && !signatures[0].IsLinePreserving)
+                return signatures[0].Describe(pipe, "");
+
+            string before = beforeSpan.ToString();
             string firstArg = code[(i + 1)..(firstComma >= 0 ? firstComma : code.Length)].Trim();
             string kind = "";
             string receiver = pipe ? Receiver(before, types, out kind, module) :
@@ -222,7 +356,7 @@ public static partial class Editing
                 string next = pipe ? firstArg : firstComma > 0 ? code[(firstComma + 1)..(secondComma >= 0 ? secondComma : code.Length)].Trim() : "";
                 string type = next.Length == 0 ? "" : Receiver(code[..(i + 1)] + "(" + next + ") |> ", types, out _, module);
                 if (type is "Vector" or "Number")
-                    matching = matching.Where(s => s.Signature.Contains(": Vector") == (type == "Vector")).ToArray();
+                    matching = matching.Where(s => s.Signature.Contains(": Vector", StringComparison.Ordinal) == (type == "Vector")).ToArray();
             }
             return string.Join("  |  ", (matching.Length > 0 ? matching : signatures)
                 .Select(s => s.Describe(pipe, receiver)).Distinct());
@@ -234,30 +368,77 @@ public static partial class Editing
     // and type analysis, including incomplete calls around a lambda or output.
     private static Expr? ProbeExpression(string left)
     {
-        var closing = new Stack<char>();
-        foreach (char c in left)
+        Span<char> stack = stackalloc char[64];
+        int depth = 0;
+        List<char>? overflow = null;
+        for (int i = 0; i < left.Length; i++)
         {
-            if (c is '(' or '[' or '{') closing.Push(c switch { '(' => ')', '[' => ']', _ => '}' });
-            if (c is ')' or ']' or '}' && (!closing.TryPop(out char close) || close != c)) return null;
+            char c = left[i];
+            if (c is '(' or '[' or '{')
+            {
+                char close = c switch { '(' => ')', '[' => ']', _ => '}' };
+                if (overflow != null) overflow.Add(close);
+                else if (depth < stack.Length) stack[depth++] = close;
+                else
+                {
+                    overflow = new List<char>(stack.Length * 2);
+                    for (int k = 0; k < depth; k++) overflow.Add(stack[k]);
+                    overflow.Add(close);
+                }
+            }
+            else if (c is ')' or ']' or '}')
+            {
+                char expected;
+                if (overflow != null)
+                {
+                    if (overflow.Count == 0) return null;
+                    expected = overflow[^1];
+                    overflow.RemoveAt(overflow.Count - 1);
+                }
+                else
+                {
+                    if (depth == 0) return null;
+                    expected = stack[--depth];
+                }
+                if (expected != c) return null;
+            }
         }
-        string candidate = left + TypeProbe.Cursor + new string(closing.ToArray());
+        string candidate;
+        if (overflow != null && overflow.Count > 0)
+        {
+            overflow.Reverse();
+            candidate = string.Concat(left, TypeProbe.Cursor, new string(overflow.ToArray()));
+        }
+        else if (depth > 0)
+        {
+            var closers = stack[..depth];
+            closers.Reverse();
+            candidate = string.Concat(left.AsSpan(), TypeProbe.Cursor.AsSpan(), closers);
+        }
+        else
+        {
+            candidate = string.Concat(left, TypeProbe.Cursor);
+        }
         try { return Parser.ParseProbe(candidate, left.Length + TypeProbe.Cursor.Length); }
         catch (FormatException) { return null; }
     }
 
-    private static IEnumerable<Overload> CustomSignatures(CompletionScope scope)
-    {
-        foreach (var (id, choices) in scope.Symbols)
+    private static Overload MakeCustomOverload(string id, Lambda choice, CompletionScope scope) =>
+        new(id + choice.Signature + (scope.Returns?.TryGetValue(choice, out var typeName) == true
+            ? " → " + typeName : ""), choice.Types.FirstOrDefault() switch
         {
-            foreach (var choice in choices)
-                yield return new Overload(id + choice.Signature + (scope.Returns?.TryGetValue(choice, out var typeName) == true
-                    ? " → " + typeName : ""), choice.Types.FirstOrDefault() switch
-                {
-                    "Curve" => Profile,
-                    "Geometry" => Geometry,
-                    var type => type ?? ""
-                });
-        }
+            "Curve" => Profile,
+            "Geometry" => Geometry,
+            var type => type ?? ""
+        });
+
+    private static Overload[] CustomSignaturesFor(CompletionScope scope, string name)
+    {
+        if (!scope.Symbols.TryGetValue(name, out var choices) || choices.Length == 0) return [];
+        var result = new Overload[choices.Length];
+        for (int i = 0; i < choices.Length; i++)
+            result[i] = MakeCustomOverload(name, choices[i], scope);
+        return result;
     }
 
     private static string Receiver(string left, IReadOnlyDictionary<string, string>? types) =>
@@ -266,13 +447,16 @@ public static partial class Editing
     private static string Receiver(string left, IReadOnlyDictionary<string, string>? types, out string kind, ModuleInfo? module = null) =>
         Receiver(left, types, out kind, module, out _);
 
-    private static string Receiver(string left, IReadOnlyDictionary<string, string>? types, out string kind, ModuleInfo? module, out int rank)
+    private static string Receiver(string left, IReadOnlyDictionary<string, string>? types, out string kind, ModuleInfo? module, out int rank) =>
+        Receiver(ProbeExpression(left), types, out kind, module, out rank);
+
+    private static string Receiver(Expr? root, IReadOnlyDictionary<string, string>? types, out string kind, ModuleInfo? module, out int rank)
     {
         rank = 0;
         kind = "";
-        if (ProbeExpression(left) is not Expr root) return "";
+        if (root is null) return "";
         var probe = new TypeProbe(types, probing: true);
-        probe.Analyze(root, module?.Program);
+        probe.Analyze(root, module);
         kind = probe.ReceiverKind;
         rank = probe.ReceiverRank;
         return probe.Receiver;
@@ -282,7 +466,7 @@ public static partial class Editing
     public static string ReceiverType(string prefix, IReadOnlyDictionary<string, string>? types = null)
     {
         if (CodePrefix(prefix) is not string code) return "";
-        string left = code[..Regex.Match(code, @"\w*\z").Index].TrimEnd();
+        string left = code[..WordStart(code.AsSpan())].TrimEnd();
         return left.EndsWith('.') || left.EndsWith("|>", StringComparison.Ordinal) ? Receiver(left, types) : "";
     }
 
@@ -301,9 +485,9 @@ public static partial class Editing
     // Inspect only a bare name at the start of a slot. CodePrefix has already
     // removed comments and quoted delimiters. Skip nested calls and lists so
     // their commas don't start a new output label or change callback arity.
-    private static (bool Label, bool Callback) Slot(string left, CompletionScope scope)
+    private static (bool Label, string? CallOp, int Argument) InspectSlot(ReadOnlySpan<char> left)
     {
-        if (!left.EndsWith('(') && !left.EndsWith(',') && !left.EndsWith('{')) return default;
+        if (left.Length == 0 || left[^1] is not ('(' or ',' or '{')) return default;
         int depth = 0, argument = 0;
         for (int i = left.Length - 1; i >= 0; i--)
         {
@@ -313,15 +497,67 @@ public static partial class Editing
             if (c is not ('(' or '[' or '{')) continue;
             if (depth > 0) { depth--; continue; }
             if (c == '[') return default;
-            var before = left.AsSpan(0, i).TrimEnd();
+            var before = left[..i].TrimEnd();
             int start = before.Length;
             while (start > 0 && (char.IsAsciiLetterOrDigit(before[start - 1]) || before[start - 1] == '_')) start--;
             var op = before[start..];
-            if (c == '{') return (op is "in" or "out", false);
+            if (c == '{') return (op is "in" or "out", null, 0);
             if (before[..start].TrimEnd().EndsWith("|>", StringComparison.Ordinal)) argument++;
-            return (false, scope.IsCallback(op.ToString(), argument));
+            return (false, op.ToString(), argument);
         }
         return default;
+    }
+
+    private static bool EndsWithPipeMember(ReadOnlySpan<char> left)
+    {
+        if (left.Length == 0 || left[^1] != '.') return false;
+        var span = left[..^1].TrimEnd();
+        int end = span.Length;
+        while (end > 0 && IsWordChar(span[end - 1])) end--;
+        if (end == span.Length || !(char.IsAsciiLetter(span[end]) || span[end] == '_')) return false;
+        return span[..end].TrimEnd().EndsWith("|>", StringComparison.Ordinal);
+    }
+
+    private static bool EndsWithWordBeforeColon(ReadOnlySpan<char> left)
+    {
+        if (left.Length == 0 || left[^1] != ':') return false;
+        var span = left[..^1].TrimEnd();
+        return span.Length > 0 && IsWordChar(span[^1]);
+    }
+
+    private static bool IsParameterOrInputAnnotation(ReadOnlySpan<char> left)
+    {
+        if (left.Length == 0 || left[^1] != ':') return false;
+        var span = left[..^1].TrimEnd();
+        int end = span.Length;
+        while (end > 0 && IsWordChar(span[end - 1])) end--;
+        if (end == span.Length || !(char.IsAsciiLetter(span[end]) || span[end] == '_')) return false;
+        var before = span[..end].TrimEnd();
+        if (before.Length == 0 || before[^1] is not ('(' or ',' or '{')) return false;
+        int lastParen = left.LastIndexOf('(');
+        int lastBrace = left.LastIndexOf('{');
+        if (lastParen > lastBrace) return true;
+        if (lastBrace < 0) return false;
+        // Match \bin\s*\{[^}]*$
+        if (left[(lastBrace + 1)..].Contains('}')) return false;
+        var beforeBrace = left[..lastBrace].TrimEnd();
+        return beforeBrace.EndsWith("in", StringComparison.Ordinal) &&
+            (beforeBrace.Length == 2 || !IsWordChar(beforeBrace[^3]));
+    }
+
+    private static string[] FilterPrefix(IReadOnlyList<string> items, string word)
+    {
+        if (word.Length == 0)
+        {
+            var copy = new string[items.Count];
+            for (int i = 0; i < items.Count; i++) copy[i] = items[i];
+            return copy;
+        }
+        var matches = new List<string>();
+        for (int i = 0; i < items.Count; i++)
+            if (items[i].StartsWith(word, StringComparison.OrdinalIgnoreCase))
+                matches.Add(items[i]);
+        return matches.ToArray();
     }
 
     public static string[] CompleteWithReceiver(string prefix, IEnumerable<string>? extra,
@@ -332,64 +568,139 @@ public static partial class Editing
         receiver = "";
         callback = false;
         if (CodePrefix(prefix) is not string code) return [];
-        string word = Regex.Match(code, @"\w*\z").Value;
-        string left = code[..(code.Length - word.Length)].TrimEnd();
-        IEnumerable<string> candidates;
+        int wordStart = WordStart(code.AsSpan());
+        string word = wordStart == code.Length ? "" : code[wordStart..];
+        string left = code[..wordStart].TrimEnd();
+        var leftSpan = left.AsSpan();
         // Here the parser would usually treat the name as a callable. Only
         // axis members can start a directional pipe stage (p |> p.x |> 60).
-        if (Regex.IsMatch(left, @"\|>\s*[A-Za-z_]\w*\s*\.$"))
-            candidates = ["x → Vector", "y → Vector", "z → Vector"];
-        else if (left.EndsWith('.'))
+        if (EndsWithPipeMember(leftSpan))
+            return FilterPrefix(["x → Vector", "y → Vector", "z → Vector"], word);
+        if (leftSpan.Length > 0 && leftSpan[^1] == '.')
         {
             string type = receiver = Receiver(left, types, out _, module);
-            if (type != "" && !Members.ContainsKey(type)) return [];
-            candidates = (Members.TryGetValue(type, out var names) ? names : string.Join(" ", Members.Values))
-                .Split(' ').Distinct().Select(m => m + " → " + MemberType(m, type));
+            if (type.Length != 0 && !MemberCompletions.ContainsKey(type)) return [];
+            var pool = type.Length != 0 ? MemberCompletions[type] : AllMemberCompletions;
+            return FilterPrefix(pool, word);
         }
-        else if (left.EndsWith(':') && Regex.IsMatch(left, @"[(,{]\s*[A-Za-z_]\w*\s*:$")
-            && (left.LastIndexOf('(') > left.LastIndexOf('{') || Regex.IsMatch(left, @"\bin\s*\{[^}]*$")))
-            candidates = SlgTypes.Names;
-        else if (left.EndsWith(':') && !Regex.IsMatch(left, @"\w\s*:$"))
-            candidates = ["X → Vector", "Y → Vector", "Z → Vector"];
+        if (IsParameterOrInputAnnotation(leftSpan))
+            return FilterPrefix(SlgTypes.Names, word);
+        if (leftSpan.Length > 0 && leftSpan[^1] == ':' && !EndsWithWordBeforeColon(leftSpan))
+            return FilterPrefix(["X → Vector", "Y → Vector", "Z → Vector"], word);
+
+        var slot = InspectSlot(leftSpan);
+        if (slot.Label) return [];
+
+        bool pipe = leftSpan.EndsWith("|>", StringComparison.Ordinal);
+        string kind = "";
+        int rank = 0;
+        string receiverType = "";
+        CompletionScope scope;
+        if (pipe)
+        {
+            // Reuse one probe parse for both lexical scope and receiver inference.
+            var probeRoot = ProbeExpression(left);
+            scope = context = MayHaveLocalBindings(code.AsSpan(0, wordStart))
+                ? ScopeAt(probeRoot, module)
+                : module?.Exports ?? EmptyScope;
+            receiverType = receiver = Receiver(probeRoot, types, out kind, module, out rank);
+        }
         else
         {
             // Keep a final newline so the probe starts a new expression after
             // a binding instead of joining the caret to the previous token.
-            var scope = context = ScopeAt(code[..(code.Length - word.Length)], module);
-            var slot = Slot(left, scope);
-            if (slot.Label) return [];
-            callback = slot.Callback;
-            var locals = scope.Symbols.Keys;
-            bool pipe = left.EndsWith("|>", StringComparison.Ordinal);
-            string kind = "";
-            int rank = 0;
-            string type = receiver = pipe ? Receiver(left, types, out kind, module, out rank) : "";
-            bool Compatible(Overload candidate)
-            {
-                if (!pipe) return true;
-                if (!SupportsReceiver(candidate, type, kind, rank)) return false;
-                if (candidate.Name is "bounds" or "bounds_all" && type == "Plane") return false;
-                if (candidate.Name == "at" && kind == "Tree") return false;
-                if (rank > 1 && candidate.Name is "sum" or "average" or "min" or "max" or "sort_by" or "join") return false;
-                return candidate.Accepts(type);
-            }
-            // Callbacks on a nested list receive a row, not the leaf.
-            if (rank > 1) receiver = "List";
-            var custom = CustomSignatures(scope).ToArray();
-            var names = custom.Select(s => s.Name).ToHashSet();
-            var functions = custom.Where(s => !pipe || s.Accepts(kind))
-                .Concat(Signatures.Where(s => !scope.IsCustom(s.Name) && Compatible(s)))
-                .Select(s => s.Describe(pipe, type));
-            var values = locals.Concat(extra ?? []).Concat(types?.Keys ?? []).Except(names)
-                .Select(id => types != null && types.TryGetValue(id, out string? hint) && hint.Length > 0 ? id + " → " + hint : id);
-            candidates = pipe ? functions.Concat(values.Where(v => !v.Contains(" → "))) :
-                callback ? functions.Concat(values) : values.Concat(functions);
-            if (!pipe) candidates = candidates.Concat(["origin", "x", "y", "z", "world_xy", "world_yz", "world_zx", "pi",
-                "true", "false", "not", "out"]);
-            if (!pipe && left.Length > 0 && (char.IsAsciiLetterOrDigit(left[^1]) || left[^1] is ')' or ']'))
-                candidates = candidates.Concat(["and", "or"]);
-            if (left.Length == 0 && word == "in") candidates = candidates.Prepend("in { profile: Curve, height: Number }");
+            scope = context = ScopeAt(code[..wordStart], module);
         }
-        return candidates.Where(s => s.StartsWith(word, StringComparison.OrdinalIgnoreCase)).Distinct().ToArray();
+
+        callback = slot.CallOp != null && scope.IsCallback(slot.CallOp, slot.Argument);
+        // Callbacks on a nested list receive a row, not the leaf.
+        if (rank > 1) receiver = "List";
+
+        bool Compatible(Overload candidate)
+        {
+            if (!pipe) return true;
+            if (!SupportsReceiver(candidate, receiverType, kind, rank)) return false;
+            if (candidate.Name is "bounds" or "bounds_all" && receiverType == "Plane") return false;
+            if (candidate.Name == "at" && kind == "Tree") return false;
+            if (rank > 1 && candidate.Name is "sum" or "average" or "min" or "max" or "sort_by" or "join") return false;
+            return candidate.Accepts(receiverType);
+        }
+
+        var results = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Add(string item)
+        {
+            if (seen.Add(item)) results.Add(item);
+        }
+
+        if (left.Length == 0 && word == "in")
+            Add("in { profile: Curve, height: Number }");
+
+        void AddFunctions()
+        {
+            foreach (var (id, choices) in scope.Symbols)
+            {
+                if (choices.Length == 0 || !id.StartsWith(word, StringComparison.OrdinalIgnoreCase)) continue;
+                for (int i = 0; i < choices.Length; i++)
+                {
+                    var overload = MakeCustomOverload(id, choices[i], scope);
+                    if (!pipe || overload.Accepts(kind)) Add(overload.Describe(pipe, receiverType));
+                }
+            }
+            for (int i = 0; i < Signatures.Length; i++)
+            {
+                var sig = Signatures[i];
+                if (!sig.Name.StartsWith(word, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!scope.IsCustom(sig.Name) && Compatible(sig))
+                    Add(sig.Describe(pipe, receiverType));
+            }
+        }
+
+        void AddValues(bool onlyUntyped)
+        {
+            void AddValue(string id)
+            {
+                if (!id.StartsWith(word, StringComparison.OrdinalIgnoreCase)) return;
+                if (scope.Symbols.TryGetValue(id, out var choices) && choices.Length > 0) return;
+                bool hasHint = types != null && types.TryGetValue(id, out string? hint) && hint.Length > 0;
+                if (onlyUntyped && hasHint) return;
+                Add(hasHint ? id + " → " + types![id] : id);
+            }
+            foreach (var id in scope.Symbols.Keys) AddValue(id);
+            if (extra != null)
+                foreach (var id in extra) AddValue(id);
+            if (types != null)
+                foreach (var id in types.Keys) AddValue(id);
+        }
+
+        if (pipe)
+        {
+            AddFunctions();
+            AddValues(onlyUntyped: true);
+        }
+        else if (callback)
+        {
+            AddFunctions();
+            AddValues(onlyUntyped: false);
+        }
+        else
+        {
+            AddValues(onlyUntyped: false);
+            AddFunctions();
+        }
+
+        if (!pipe)
+        {
+            for (int i = 0; i < BuiltinConstants.Length; i++)
+                if (BuiltinConstants[i].StartsWith(word, StringComparison.OrdinalIgnoreCase))
+                    Add(BuiltinConstants[i]);
+            if (left.Length > 0 && (char.IsAsciiLetterOrDigit(left[^1]) || left[^1] is ')' or ']'))
+            {
+                if ("and".StartsWith(word, StringComparison.OrdinalIgnoreCase)) Add("and");
+                if ("or".StartsWith(word, StringComparison.OrdinalIgnoreCase)) Add("or");
+            }
+        }
+
+        return results.ToArray();
     }
 }

@@ -113,8 +113,15 @@ internal static class MeshOps
 
     private static Mesh Create(object[] vertices, object[] faces)
     {
-        if (vertices.Length < 3 || !vertices.All(v => v is Point3d { IsValid: true }))
+        if (vertices.Length < 3)
             throw new ArgumentException("Expected at least three valid mesh vertices (points).");
+        var points = new Point3d[vertices.Length];
+        for (int i = 0; i < vertices.Length; i++)
+        {
+            if (vertices[i] is not Point3d { IsValid: true } pt)
+                throw new ArgumentException("Expected at least three valid mesh vertices (points).");
+            points[i] = pt;
+        }
         var indices = new MeshFace[faces.Length];
         Span<int> ids = stackalloc int[4];
         for (int i = 0; i < faces.Length; i++)
@@ -123,23 +130,23 @@ internal static class MeshOps
                 throw new ArgumentException($"Mesh face {i} needs three or four vertex indices.");
             for (int j = 0; j < face.Length; j++)
             {
-                if (face[j] is not double n || !(n >= 0 && n < vertices.Length && n == Math.Truncate(n)))
-                    throw new ArgumentException($"Mesh face {i} needs integer indices from 0 to {vertices.Length - 1}.");
+                if (face[j] is not double n || !(n >= 0 && n < points.Length && n == Math.Truncate(n)))
+                    throw new ArgumentException($"Mesh face {i} needs integer indices from 0 to {points.Length - 1}.");
                 if (ids[..j].Contains((int)n))
                     throw new ArgumentException($"Mesh face {i} repeats vertex {n}.");
                 ids[j] = (int)n;
             }
-            var a = (Point3d)vertices[ids[0]];
-            var b = (Point3d)vertices[ids[1]];
-            var c = (Point3d)vertices[ids[2]];
-            ValidateFace(i, a, b, c, face.Length == 4 ? (Point3d)vertices[ids[3]] : null);
+            var a = points[ids[0]];
+            var b = points[ids[1]];
+            var c = points[ids[2]];
+            ValidateFace(i, a, b, c, face.Length == 4 ? points[ids[3]] : null);
             indices[i] = face.Length == 3 ? new MeshFace(ids[0], ids[1], ids[2])
                 : new MeshFace(ids[0], ids[1], ids[2], ids[3]);
         }
         return Edit(null, copy =>
         {
             copy.Vertices.UseDoublePrecisionVertices = true;
-            copy.Vertices.AddVertices(vertices.Cast<Point3d>());
+            copy.Vertices.AddVertices(points);
             copy.Faces.AddFaces(indices);
             if (copy.Faces.Count != indices.Length)
                 throw new ArgumentException("Could not add all mesh faces.");
@@ -183,6 +190,11 @@ internal static class MeshOps
     {
         if (args is not [Mesh mesh])
             throw new ArgumentException(faces ? "Expected a mesh for .face_normals." : "Expected a mesh for .normals.");
+        return GeometrySolveCache.MeshNormals(mesh, faces, ComputeNormals);
+    }
+
+    private static object[] ComputeNormals(Mesh mesh, bool faces)
+    {
         int count = faces ? mesh.Faces.Count : mesh.Vertices.Count;
         bool missing = (faces ? mesh.FaceNormals.Count : mesh.Normals.Count) != count;
         using var copy = missing ? mesh.DuplicateMesh() : null;

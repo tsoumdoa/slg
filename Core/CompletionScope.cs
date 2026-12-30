@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Slg;
 
 public static partial class Editing
@@ -5,21 +7,36 @@ public static partial class Editing
     /// <summary>A parsed editor snapshot. Invalid modules still report through draft validation.</summary>
     public sealed class ModuleInfo
     {
+        internal string Source { get; }
         internal Expr? Program { get; }
         internal CompletionScope Exports { get; } = new();
+        internal ImmutableDictionary<string, TypeProbe.Hint>? Env { get; private set; }
 
         public ModuleInfo(string source)
         {
+            Source = source;
             try { Program = Parser.ParseModule(source); }
             catch (FormatException) { return; }
-            for (var node = Program; node is Let binding; node = binding.Body)
+            Initialize(Program);
+        }
+
+        internal ModuleInfo(string source, Expr program)
+        {
+            Source = source;
+            Program = program;
+            Initialize(program);
+        }
+
+        private void Initialize(Expr program)
+        {
+            for (var node = program; node is Let binding; node = binding.Body)
                 Exports.Bind(binding.Id, binding.Value);
             foreach (var key in Exports.Symbols.Keys.Where(k => k.StartsWith('_')).ToArray())
                 Exports.Symbols.Remove(key);
-            // Probe once per editor, under the same bounded abstract interpreter
-            // used for hover. No user function or geometry is executed here.
+            // Probe once per module snapshot, under the same bounded abstract
+            // interpreter used for hover. No user function or geometry runs here.
             var returns = new Dictionary<Lambda, string>(ReferenceEqualityComparer.Instance);
-            new TypeProbe(null, probing: true, declaredReturn: (fn, type) => returns[fn] = type).Analyze(Program);
+            Env = TypeProbe.AnalyzeModule(program, returns);
             Exports.Returns = returns;
         }
     }
@@ -64,14 +81,40 @@ public static partial class Editing
             : op == "overload" || Call.IsCallback(op, index));
     }
 
+    private static bool MayHaveLocalBindings(ReadOnlySpan<char> code)
+    {
+        var trimmed = code.TrimStart();
+        if (trimmed.StartsWith("in", StringComparison.Ordinal) &&
+            trimmed.Length > 2 && !IsWordChar(trimmed[2]) &&
+            trimmed[2..].TrimStart().StartsWith("{", StringComparison.Ordinal))
+            return true;
+        for (int i = 0; i < code.Length; i++)
+        {
+            char c = code[i];
+            if (c == '-' && i + 1 < code.Length && code[i + 1] == '>') return true;
+            if (c == '=')
+            {
+                bool prevOp = i > 0 && code[i - 1] is '=' or '!' or '<' or '>';
+                bool nextEq = i + 1 < code.Length && code[i + 1] == '=';
+                if (!prevOp && !nextEq) return true;
+            }
+        }
+        return false;
+    }
+
     // Follow the path to the synthetic caret. Only bindings enclosing that
     // path are visible, including all parameters of a multi-argument lambda.
     private static CompletionScope ScopeAt(string code, ModuleInfo? module)
     {
-        if (!code.Contains('=') && !code.Contains("->") && !code.AsSpan().TrimStart().StartsWith("in"))
+        if (!MayHaveLocalBindings(code.AsSpan()))
             return module?.Exports ?? EmptyScope;
+        return ScopeAt(ProbeExpression(code), module);
+    }
+
+    private static CompletionScope ScopeAt(Expr? root, ModuleInfo? module)
+    {
         var scope = new CompletionScope(module);
-        if (ProbeExpression(code) is not Expr root) return scope;
+        if (root is null) return scope;
         var bindings = new List<(string Name, Expr? Value)>();
         bool Find(Expr expr)
         {

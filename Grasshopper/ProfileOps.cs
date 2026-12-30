@@ -35,11 +35,13 @@ internal static class ProfileOps
             double tolerance = Geometry.Tolerance(args.ElementAtOrDefault(2), meter);
             if (args[0] is Rectangle3d r && 2 * radius >= Math.Min(r.Width, r.Height))
                 throw new ArgumentException("Use a fillet radius below half the shorter rectangle side.");
-            using var curve = Geometry.CopyCurve(args[0]);
-            var rounded = Curve.CreateFilletCornersCurve(curve, radius, tolerance, Math.PI / 180);
-            if (rounded is { IsValid: true }) return rounded;
-            rounded?.Dispose();
-            throw new ArgumentException("Could not fillet corners. Check for kinks or try a smaller radius.");
+            return Geometry.WithCurve(args[0], curve =>
+            {
+                var rounded = Curve.CreateFilletCornersCurve(curve, radius, tolerance, Math.PI / 180);
+                if (rounded is { IsValid: true }) return rounded;
+                rounded?.Dispose();
+                throw new ArgumentException("Could not fillet corners. Check for kinks or try a smaller radius.");
+            });
         });
 
         lib["join_curves"] = (Raw)(args => args.Length is 1 or 2
@@ -51,24 +53,26 @@ internal static class ProfileOps
     {
         if (distance == 0 || !double.IsFinite(distance))
             throw new ArgumentException("Offset distance must be finite and nonzero.");
-        using var curve = Geometry.CopyCurve(profile);
-        Plane plane = supplied ?? (profile switch
+        return Geometry.WithCurve(profile, curve =>
         {
-            Circle circle => circle.Plane,
-            Arc arc => arc.Plane,
-            Ellipse ellipse => ellipse.Plane,
-            Rectangle3d rectangle => rectangle.Plane,
-            _ when curve.IsLinear(tolerance) => Plane.WorldXY,
-            _ when curve.TryGetPlane(out var detected, tolerance) => detected,
-            _ => throw new ArgumentException("Offset requires a planar profile.")
+            Plane plane = supplied ?? (profile switch
+            {
+                Circle circle => circle.Plane,
+                Arc arc => arc.Plane,
+                Ellipse ellipse => ellipse.Plane,
+                Rectangle3d rectangle => rectangle.Plane,
+                _ when curve.IsLinear(tolerance) => Plane.WorldXY,
+                _ when curve.TryGetPlane(out var detected, tolerance) => detected,
+                _ => throw new ArgumentException("Offset requires a planar profile.")
+            });
+            // Only the orientation matters. Work through the start point so elevated
+            // XY profiles can use world_xy without being projected onto the ground.
+            plane.Origin = curve.PointAtStart;
+            if (!plane.IsValid || !curve.IsInPlane(plane, tolerance))
+                throw new ArgumentException("Expected a plane parallel to the profile. For tilted lines supply an explicit plane.");
+            return Checked(curve.Offset(plane, distance, tolerance, CurveOffsetCornerStyle.Sharp),
+                "Offset failed. Check distance, tolerance and self-intersections.");
         });
-        // Only the orientation matters. Work through the start point so elevated
-        // XY profiles can use world_xy without being projected onto the ground.
-        plane.Origin = curve.PointAtStart;
-        if (!plane.IsValid || !curve.IsInPlane(plane, tolerance))
-            throw new ArgumentException("Expected a plane parallel to the profile. For tilted lines supply an explicit plane.");
-        return Checked(curve.Offset(plane, distance, tolerance, CurveOffsetCornerStyle.Sharp),
-            "Offset failed. Check distance, tolerance and self-intersections.");
     }
 
     private static object Join(object profiles, double tolerance)
@@ -80,22 +84,18 @@ internal static class ProfileOps
         if (items.All(x => x is object[])) return items.Select(x => (object)Join(x, tolerance)).ToArray();
         if (items.Any(x => x is object[] or Tree))
             throw new ArgumentException("Expected uniform lists of profiles for join_curves.");
-        var curves = new List<Curve>(items.Length);
-        try
-        {
-            foreach (var item in items) curves.Add(Geometry.CopyCurve(item));
-            return Checked(Curve.JoinCurves(curves, tolerance), "Could not join the supplied profiles.");
-        }
-        finally
-        {
-            foreach (var curve in curves) curve.Dispose();
-        }
+        return Geometry.WithCurves(items, curves =>
+            Checked(Curve.JoinCurves(curves, tolerance), "Could not join the supplied profiles."));
     }
 
     private static object[] Checked(Curve[]? curves, string message)
     {
         if (curves is { Length: > 0 } && curves.All(c => c is { IsValid: true }))
-            return curves.Cast<object>().ToArray();
+        {
+            var result = new object[curves.Length];
+            for (int i = 0; i < curves.Length; i++) result[i] = curves[i];
+            return result;
+        }
         if (curves != null) foreach (var curve in curves) curve?.Dispose();
         throw new ArgumentException(message);
     }

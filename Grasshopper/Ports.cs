@@ -104,6 +104,7 @@ public sealed partial class BlockComponent
             foreach (var param in Params.Output)
                 if (outputMoves.TryGetValue(param.NickName, out var site)) param.NickName = site.Id;
         source = plan.Script.SavedSource;
+        solveCache.Clear();
         compiled = null;
         SetPorts(plan.AllInputs, plan.AllOutputs, false);
         // Finalize access before expiring the solution so the graph never
@@ -200,6 +201,7 @@ public sealed partial class BlockComponent
         errorSite = null;
         preview = null;
         compact = reader.ItemExists("SlgCompact") && reader.GetBoolean("SlgCompact");
+        solveCache.Clear();
         compiled = null;
         module = "";
         // GH restores parameter IDs, wires and persistent values by index.

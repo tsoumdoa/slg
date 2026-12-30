@@ -54,12 +54,16 @@ public sealed record Call(Expr Target, Expr[] Args) : Expr
     internal bool IsCallback(int i) => Target is Name op && IsCallback(op.Id, i);
     public static bool IsCallback(string operation, int i) => operation switch
     {
+        "min_by" or "max_by" or "sum_by" or "tabulate" => i == 1,
+        "grid" => i == 2,
+        "filter_map" => i is 1 or 2,
         "map" or "flat_map" or "group_by" or "pairwise" or "filter" or "sort_by" or "partition" or "indices" or "branches" or "map_index" or "filter_index"
             or "map_branches" or "filter_branches" or "repath" => i == 1,
         "longest" or "shortest" or "cycle" or "strict" or "match_parent" or "fold" or "scan" => i == 2,
         _ => false
     };
     internal bool IsPipe { get; init; }
+    internal bool IsCache { get; init; }
 }
 
 public sealed record OutputRename(Name Site, string From)

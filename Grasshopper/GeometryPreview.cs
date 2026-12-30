@@ -181,9 +181,15 @@ internal sealed class GeometryPreview
     private GeometryPreview(Sketch sketch)
     {
         truncated = sketch.Truncated;
-        var pts = sketch.Paths.SelectMany(p => p.Points);
-        var min = new Point3d(pts.Min(p => p.X), pts.Min(p => p.Y), pts.Min(p => p.Z));
-        var size = new Point3d(pts.Max(p => p.X), pts.Max(p => p.Y), pts.Max(p => p.Z)) - min;
+        var min = sketch.Paths[0].Points[0];
+        var max = min;
+        foreach (var (_, points) in sketch.Paths)
+            foreach (var p in points)
+            {
+                min = new(Math.Min(min.X, p.X), Math.Min(min.Y, p.Y), Math.Min(min.Z, p.Z));
+                max = new(Math.Max(max.X, p.X), Math.Max(max.Y, p.Y), Math.Max(max.Z, p.Z));
+            }
+        var size = max - min;
         double span = Math.Max(size.X, Math.Max(size.Y, size.Z));
         if (!double.IsFinite(span)) return;
         if (span == 0) span = 1;
@@ -198,11 +204,22 @@ internal sealed class GeometryPreview
             if (size.X <= flat) return new((float)p.Y, (float)-p.Z);
             return new((float)(.8 * p.X + .6 * p.Y), (float)(.3 * p.X - .4 * p.Y - .8660254 * p.Z));
         }
-        foreach (var (ink, line) in sketch.Paths) paths.Add((ink, Array.ConvertAll(line, Project)));
-        var projected = paths.SelectMany(p => p.Points);
-        float left = projected.Min(p => p.X), top = projected.Min(p => p.Y);
-        width = projected.Max(p => p.X) - left;
-        height = projected.Max(p => p.Y) - top;
+        float left = float.MaxValue, top = float.MaxValue, right = float.MinValue, bottom = float.MinValue;
+        foreach (var (ink, line) in sketch.Paths)
+        {
+            var projected = new PointF[line.Length];
+            for (int i = 0; i < line.Length; i++)
+            {
+                var p = projected[i] = Project(line[i]);
+                left = Math.Min(left, p.X);
+                right = Math.Max(right, p.X);
+                top = Math.Min(top, p.Y);
+                bottom = Math.Max(bottom, p.Y);
+            }
+            paths.Add((ink, projected));
+        }
+        width = right - left;
+        height = bottom - top;
         foreach (var (_, line) in paths)
             for (int i = 0; i < line.Length; i++)
                 line[i] = new(line[i].X - left - width / 2, line[i].Y - top - height / 2);
@@ -227,10 +244,11 @@ internal sealed class GeometryPreview
             g.TranslateTransform(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
             g.ScaleTransform(scale, scale);
             using var pen = new Pen(Ink[0], 1.05f / scale) { LineJoin = LineJoin.Round };
+            int previous = 0;
             foreach (var (ink, line) in paths)
             {
                 if (line.Length < 2) continue;
-                pen.Color = Ink[ink];
+                if (previous != ink) pen.Color = Ink[previous = ink];
                 g.DrawLines(pen, line);
             }
             float r = 1.9f / scale;

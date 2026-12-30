@@ -32,26 +32,59 @@ internal static class QueryOps
                 var delta = c.Plane.ClosestPoint(point) - c.Center;
                 result = delta.IsZero ? c.PointAt(0) : c.Center + c.Radius * VectorOps.Unit(delta);
                 break;
+            case Arc arc: result = ClosestArc(arc, point); break;
             case Sphere s:
                 result = s.Center + s.Radius * (point == s.Center ? s.EquatorialPlane.XAxis : VectorOps.Unit(point - s.Center));
                 break;
             case Mesh m: result = m.ClosestPoint(point); break;
             case Brep b: result = b.ClosestPoint(point); break;
             case BrepFace face:
-                // Surface.ClosestPoint ignores trims.
-                using (var patch = face.DuplicateFace(false))
+                if (face.IsSurface)
+                {
+                    result = face.ClosestPoint(point, out double fu, out double fv) ? face.PointAt(fu, fv) : Point3d.Unset;
+                }
+                else if (GeometrySolveCache.TryGetOrCreateTrimmedFacePatch(face, out var cachedPatch))
+                {
+                    result = cachedPatch?.ClosestPoint(point) ?? Point3d.Unset;
+                }
+                else
+                {
+                    // Surface.ClosestPoint ignores trims.
+                    using var patch = face.DuplicateFace(false);
                     result = patch?.ClosestPoint(point) ?? Point3d.Unset;
+                }
                 break;
             case Surface surface:
                 result = surface.ClosestPoint(point, out double u, out double v) ? surface.PointAt(u, v) : Point3d.Unset;
                 break;
-            case Curve or Arc or Ellipse:
-                result = (Point3d)Geometry.WithCurve(target, curve =>
+            case Curve or Ellipse:
+                result = Geometry.WithCurve(target, curve =>
                     curve.ClosestPoint(point, out double t) ? curve.PointAt(t) : Point3d.Unset);
                 break;
             default: throw new ArgumentException("Expected a curve, plane, sphere, mesh, Brep or surface.");
         }
         return result.IsValid ? result : throw new ArgumentException("Could not find a closest point.");
+    }
+
+    private static Point3d ClosestArc(Arc arc, Point3d point)
+    {
+        var plane = arc.Plane;
+        if (!plane.Origin.IsValid || !plane.XAxis.IsValid || !plane.YAxis.IsValid
+            || !(arc.Radius > 0 && double.IsFinite(arc.Radius))
+            || !double.IsFinite(arc.StartAngle) || !double.IsFinite(arc.EndAngle))
+            return Point3d.Unset;
+        var delta = plane.ClosestPoint(point) - arc.Center;
+        if (delta.IsZero) return arc.StartPoint;
+        double angle = Math.Atan2(delta * plane.YAxis, delta * plane.XAxis);
+        double start = arc.StartAngle;
+        double span = arc.Angle;
+        if (span < 0) { start = arc.EndAngle; span = -span; }
+        double offset = (angle - start) % Math.Tau;
+        if (offset < 0) offset += Math.Tau;
+        if (offset <= span) return arc.PointAt(start + offset);
+        var startPoint = arc.StartPoint;
+        var endPoint = arc.EndPoint;
+        return point.DistanceToSquared(startPoint) <= point.DistanceToSquared(endPoint) ? startPoint : endPoint;
     }
 
     private static object Intersections(object first, object second, double tolerance)
@@ -61,7 +94,7 @@ internal static class QueryOps
         {
             using var events = Intersection.CurveCurve(left, right, tolerance, tolerance)
                 ?? throw new ArgumentException("Curve intersection failed.");
-            var points = new List<object>();
+            var points = new List<object>(events.Count);
             foreach (var hit in events)
             {
                 points.Add(hit.PointA);
@@ -109,7 +142,8 @@ internal static class QueryOps
         Circle c => Samples(c.Circumference, step, true, t => c.PointAt(Math.Tau * t)),
         Arc a => Samples(a.Length, step, a.IsCircle, t => a.PointAt(a.AngleDomain.ParameterAt(t))),
         _ => Geometry.WithCurve(profile, curve =>
-            Samples(curve.GetLength(), step, curve.IsClosed, curve.PointAt, curve))
+            Samples(GeometrySolveCache.Length(curve, static c => c.GetLength()), step,
+                GeometrySolveCache.IsClosed(curve, static c => c.IsClosed), curve.PointAt, curve))
     };
 
     private static object[] Samples(double length, double step, bool closed, Func<double, Point3d> at,
@@ -131,7 +165,9 @@ internal static class QueryOps
         if (curve != null)
         {
             if (result.Length == 1) return [curve.PointAtStart];
-            parameters = curve.NormalizedLengthParameters(Enumerable.Range(0, result.Length).Select(Fraction).ToArray(), 0);
+            var fractions = new double[result.Length];
+            for (int i = 0; i < fractions.Length; i++) fractions[i] = Fraction(i);
+            parameters = curve.NormalizedLengthParameters(fractions, 0);
             if (parameters?.Length != result.Length)
                 throw new ArgumentException("Could not divide the curve by length.");
         }

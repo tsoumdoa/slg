@@ -297,6 +297,7 @@ public sealed partial class BlockComponent
                 caption = warning;
                 captionInk = palette.Warning.Accent;
             }
+            else if (owner.performanceCaption != null) caption = owner.performanceCaption;
             if (available >= 20) g.DrawString(scrub == null ? caption : $"{scrub.Value}   ↔   Esc cancels",
                 scrub == null ? ui : bold, scrub == null ? captionInk : amber,
                 new RectangleF(box.Left + 54, box.Top, available, Header), fmt);

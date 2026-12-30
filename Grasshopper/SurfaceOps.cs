@@ -30,7 +30,7 @@ internal static class SurfaceOps
                     throw new ArgumentException("Planar boundaries must be closed. Join open segments first.");
                 return Build(loops, curves =>
                 {
-                    if (curves.Any(c => !c.IsClosed || !c.IsPlanar(tolerance)))
+                    if (curves.Any(c => !GeometrySolveCache.IsClosed(c, static curve => curve.IsClosed) || !c.IsPlanar(tolerance)))
                         throw new ArgumentException("Expected closed planar boundaries.");
                     return Brep.CreatePlanarBreps(curves, tolerance);
                 }, "Planar region failed. Check coplanarity, loop crossings and tolerance.");
@@ -40,10 +40,9 @@ internal static class SurfaceOps
             ? Match(a, 1, row =>
             {
                 double tolerance = Geometry.Tolerance(row.ElementAtOrDefault(2), meter);
-                using var rail = Geometry.CopyCurve(row[0]);
-                return Build(((Group)row[1]).Items,
+                return Geometry.WithCurve(row[0], rail => Build(((Group)row[1]).Items,
                     curves => Brep.CreateFromSweep(rail, curves, false, tolerance),
-                    "Sweep failed. Check section placement and order along the rail.");
+                    "Sweep failed. Check section placement and order along the rail."));
             }) : throw new ArgumentException("Expected sweep(rail, sections[, tolerance])."));
 
         lib["subdivide_uv"] = (Native)(a => a is [var shape, double u, double v]
@@ -87,24 +86,20 @@ internal static class SurfaceOps
         return Shapes.Lift(operation, packed);
     }
 
-    private static object[] Build(object[] profiles, Func<Curve[], Brep[]> create, string error)
-    {
-        var curves = new Curve[profiles.Length];
-        try
+    private static object[] Build(object[] profiles, Func<Curve[], Brep[]> create, string error) =>
+        Geometry.WithCurves(profiles, curves =>
         {
-            for (int i = 0; i < profiles.Length; i++) curves[i] = Geometry.CopyCurve(profiles[i]);
             var result = create(curves);
             if (result is { Length: > 0 } && result.All(b => b is { IsValid: true }))
-                return result.Cast<object>().ToArray();
+            {
+                var boxed = new object[result.Length];
+                for (int i = 0; i < result.Length; i++) boxed[i] = result[i];
+                return boxed;
+            }
             if (result != null)
                 foreach (var piece in result) piece?.Dispose();
             throw new ArgumentException(error);
-        }
-        finally
-        {
-            foreach (var curve in curves) curve?.Dispose();
-        }
-    }
+        });
 
     private static object[] Subdivide(object shape, double u, double v)
     {

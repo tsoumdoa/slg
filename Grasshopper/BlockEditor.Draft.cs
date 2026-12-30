@@ -30,6 +30,8 @@ internal sealed partial class BlockEditor
         }
     }
 
+    private static readonly Regex ShiftLineRegex = new(@"(?<!lib: )\bLine (\d+), column ", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
     private string DescribeChanges(PortPlan ports)
     {
         static string Describe(string[] active, string[] previous, string[] kept, string kind)
@@ -44,8 +46,11 @@ internal sealed partial class BlockEditor
         if (input.Length > 0) return input;
         var output = Describe(ports.Outputs, outputNames, ports.KeptOutputs, "outputs");
         if (output.Length > 0) return output;
-        var added = ports.Inputs.Except(inputNames).ToArray();
-        return added.Length > 0 ? $"New input · {string.Join(", ", added)}" : "";
+        List<string>? added = null;
+        for (int i = 0; i < ports.Inputs.Length; i++)
+            if (Array.IndexOf(inputNames, ports.Inputs[i]) < 0)
+                (added ??= []).Add(ports.Inputs[i]);
+        return added != null ? $"New input · {string.Join(", ", added)}" : "";
     }
 
     internal void RestoreDraft(string text)
@@ -56,7 +61,7 @@ internal sealed partial class BlockEditor
 
     // The title is a saved source line, but it lives outside RichEdit.
     private static string ShiftLines(string text, int offset) => offset == 0 ? text :
-        Regex.Replace(text, @"(?<!lib: )\bLine (\d+), column ", m =>
+        ShiftLineRegex.Replace(text, m =>
             $"Line {Math.Max(1, int.Parse(m.Groups[1].Value) + offset)}, column ");
 
     internal void ReportSavedError(string message) =>

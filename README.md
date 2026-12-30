@@ -122,6 +122,38 @@ After a pipe, signature help leaves out the argument supplied by the pipe. For e
 
 For a filter, try `points |> filter(p -> p.z > cutoff) |> sort_by(p -> p.x)`.
 
+### Reusing work while dragging sliders
+
+Grasshopper automatically reuses eligible top-level bindings and output expressions when their dependencies stay equal. Keep the expensive part on its own line. Here only the last step depends on the height slider.
+
+```slg
+in { count: Number, height: Number }
+basePoints = tabulate(count, i -> point(i * 10mm, sin(i) * 1m))
+basePoints |> move(:Z * (height * 1mm))
+```
+
+Inside a callback, use `cache { ... }` to reuse an expression across calls. For example, `values |> map(v -> v - cache { average(values) })` computes the same average for each item. Moving the average to a top-level binding is usually faster because each cache lookup compares its dependencies.
+
+Each block keeps one result per eligible site, with a shared limit of 250,000 value nodes. Numbers, strings, analytic geometry such as points and planes, and eligible lists and trees can be reused. Mutable curves, Breps, surfaces and meshes are excluded from reuse across solves. Repeated geometry queries such as face area can still share work within one solve. Editing the script, changing the module or changing units invalidates results. Cache entries are never saved in the definition.
+
+For C# integrations, call `Script.RunCached(inputs, library, cache)` with a separate `SolveCache` per block and pure host functions. Clear the cache if external state changes. `Run` and `RunOutputs` evaluate normally. See [headless benchmarks](docs/Benchmarks.md).
+
+### Fast collection operations
+
+```slg
+pts = tabulate(100, i -> point(i, i * i))
+highest = pts |> max_by(p -> p.y)
+nearest = pts |> min_by(p -> p.x)
+total = pts |> sum_by(p -> p.y)
+heights = pts |> filter_map(p -> p.x > 50, p -> p.y)
+rows = grid(4, 8, (r, c) -> point(c * 1m, r * 1m))
+out { highest, nearest, total, heights, rows }
+```
+
+`min_by` and `max_by` scan once and return the first item on a tie. Empty branches stay empty. Use `sort_by` when you need the full order. `filter_map` tests each item and immediately maps each match. `tabulate` and `grid` start indexing at zero. A grid returns nested rows.
+
+Right-click **SLG tools → Show solve time** for the latest block time in the header. This includes output conversion and optional panel preview generation. Downstream components and viewport drawing are outside that measurement. Editing hints and diagnostics take priority.
+
 ## Reading geometry and piping operations
 
 Dots read properties. A pipe passes its left side as the first argument, so `frame.center |> move(z)` means `move(frame.center, z)`. Both work on lists and trees. Operations return new geometry for preview without baking. Try [Lifted frame](examples/frame.slg).

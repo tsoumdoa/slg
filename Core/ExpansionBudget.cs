@@ -8,6 +8,7 @@ public static class ExpansionBudget
 {
     // Zero means outside evaluation. An exhausted allowance must stay active.
     [ThreadStatic] private static long remainingPlusOne;
+    internal static long Remaining => remainingPlusOne - 1;
     internal const long Limit = 2_000_000;
 
     internal static Scope Enter()

@@ -9,7 +9,7 @@ public sealed class Parser
     internal readonly record struct Token(string Text, int Line, int Column, int Position = 0);
     internal static readonly Regex Lexeme = new(
         """\G(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|[ \t]+|\r\n?|\n|//[^\r\n]*|[A-Za-z_][A-Za-z_0-9]*|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[A-Za-z]*|\|>|->|==|!=|<=|>=|[-+*/%(),;.=<>{}:\[\]])""",
-        RegexOptions.CultureInvariant);
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private readonly List<Token> tokens = [];
     private readonly bool module;
@@ -22,6 +22,7 @@ public sealed class Parser
         this.module = module;
         ArgumentNullException.ThrowIfNull(source);
         int line = 1, start = 0, pos = 0;
+        var matches = Lexeme.EnumerateMatches(source.AsSpan());
         while (pos < source.Length)
         {
             var remaining = source.AsSpan(pos);
@@ -34,12 +35,12 @@ public sealed class Parser
                 _ => null
             };
             if (suggestion != null) throw Error(new("", line, pos - start + 1), suggestion);
-            var match = Lexeme.Match(source, pos);
-            if (!match.Success && source[pos] == '"')
+            bool found = matches.MoveNext() && matches.Current.Index == pos;
+            if (!found && source[pos] == '"')
                 throw Error(new("\"", line, pos - start + 1), "Unterminated text literal. Close it with a double quote");
-            if (!match.Success)
+            if (!found)
                 throw Error(new(source[pos].ToString(), line, pos - start + 1), $"Unexpected character '{source[pos]}'");
-            string text = match.Value;
+            var text = remaining[..matches.Current.Length];
             if (text[0] is '\n' or '\r')
             {
                 line++;
@@ -47,7 +48,7 @@ public sealed class Parser
             }
             else if (text[0] is not (' ' or '\t') && !text.StartsWith("//", StringComparison.Ordinal))
             {
-                tokens.Add(new(text, line, pos - start + 1, pos));
+                tokens.Add(new(text.ToString(), line, pos - start + 1, pos));
                 if (tokens.Count > 16384)
                     throw Error(tokens[^1], "Too many tokens");
             }
@@ -265,6 +266,22 @@ public sealed class Parser
         return Bind(bindings, result);
     }
 
+    // Represent cache { ... } as an immediately invoked zero-arg lambda call
+    // so hints, inference, completion, name checks and port edits stay transparent.
+    private Expr CacheBlock()
+    {
+        var bindings = ReadBindings(new HashSet<string>(StringComparer.Ordinal));
+        if (Current.Position >= syntheticStart && Take("}"))
+            return new Call(new Lambda([], Bind(bindings, new Number(0))), []) { IsCache = true };
+        if (Current.Text is "" or "}") throw Error(Current, "End the cache block with a result expression");
+        if (Current.Text is "in" or "out" && tokens[index + 1].Text == "{")
+            throw Error(Current, "Port declarations belong at script level. End the cache block with a result expression");
+        var result = Expression();
+        Take(";");
+        if (!Take("}")) throw Error(Current, "Expected '}' after the cache expression");
+        return new Call(new Lambda([], Bind(bindings, result)), []) { IsCache = true };
+    }
+
     private Outputs ReadOutputs()
     {
         index += 2;
@@ -469,6 +486,11 @@ public sealed class Parser
             index++;
             try { return new Text(JsonSerializer.Deserialize<string>(token.Text)!); }
             catch (JsonException) { throw Error(token, @"Invalid text escape. Use \n, \t, \"" or \\"); }
+        }
+        if (token.Text == "cache" && tokens[index + 1].Text == "{")
+        {
+            index += 2;
+            return CacheBlock();
         }
         if (Identifier(token.Text)) return Located(tokens[index++]);
         if (token.Text.Length == 0 || !(char.IsAsciiDigit(token.Text[0]) || token.Text[0] == '.'))
