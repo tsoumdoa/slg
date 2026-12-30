@@ -22,6 +22,7 @@ try {
     }
 } finally { $modal.Dispose() }
 $canvas = [Grasshopper.GUI.Canvas.GH_Canvas]::new()
+$canvas.Size = [Drawing.Size]::new(900,600)
 $editor = Invoke-EditorMethod $block 'CreateEditor'
 try {
     $editor.TopLevel = $false
@@ -61,6 +62,27 @@ try {
     $code.Select(8,0)
     Invoke-EditorMethod $editor 'CanvasSelect' @([Drawing.PointF]::new(43.2, 9), $true, $false)
     if ($code.SelectionStart -ne 2 -or $code.SelectionLength -ne 6) { throw 'Shift-click ignored keyboard caret' }
+    # Send Shift+Right to this hidden RichEdit only, restoring the calling
+    # thread's keyboard state even on failure.
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class SelectionProbe {
+    [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] state);
+    [DllImport("user32.dll")] static extern bool SetKeyboardState(byte[] state);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr h, int msg, IntPtr key, IntPtr flags);
+    public static void ShiftRight(IntPtr handle) {
+        var original = new byte[256];
+        var keys = new byte[256];
+        keys[0x10] = keys[0xa0] = 0x80;
+        if (!GetKeyboardState(original) || !SetKeyboardState(keys)) throw new InvalidOperationException();
+        try { SendMessageW(handle, 0x100, (IntPtr)0x27, (IntPtr)1); }
+        finally { SetKeyboardState(original); }
+    }
+}
+'@
+    [SelectionProbe]::ShiftRight($code.Handle)
+    if ($code.SelectionStart -ne 3 -or $code.SelectionLength -ne 5) { throw 'Shift+Right extended the wrong end of the backward drag' }
     $code.Select($code.TextLength,0)
     if ((Read-InlineProperty 'FirstRow') -ne 2) { throw 'Caret did not follow keyboard edit' }
     Invoke-EditorMethod $editor 'CanvasSelect' @([Drawing.PointF]::new(30, -9), $true, $false)
@@ -82,5 +104,15 @@ try {
     }
     $code.Undo()
     if ((Read-InlineProperty 'RowTotal') -ne 4 -or (Read-InlineProperty 'Dirty')) { throw 'Bad row state after undo' }
+    Invoke-EditorMethod $editor 'AnchorToCode' @([Drawing.Rectangle]::new(800,550,440,84), 2.0)
+    $code.Select($code.TextLength,0)
+    if ((Read-InlineProperty 'FirstRow') -ne 3 -or (Read-InlineProperty 'FirstColumn') -lt 20) {
+        throw 'Caret left the canvas at the bottom right edge'
+    }
+    $code.Text = '1'
+    $code.SelectAll()
+    $code.SelectedText = '123456789'
+    $code.Undo()
+    if ($code.Text -cne '1' -or (Read-InlineProperty 'FirstColumn')) { throw 'Undo hid the restored line' }
     Write-Output 'Inline spacing, shift-click, upward selection, draft cache and undo passed'
 } finally { $editor.Dispose(); $canvas.Dispose() }

@@ -60,6 +60,7 @@ Connect the solid, an existing Brep or a mesh to **geometry** in [face-picker.sl
 ```slg
 ordered = geometry
   |> explode()
+  |> tree()
   |> sort_by(f -> f.area)
 kept = ordered
   |> filter(f -> f.area >= minArea * 1m * 1m)
@@ -77,7 +78,9 @@ out {
 - Sort order is ascending. The extremes above refer to the original faces. Use `take(kept, 1)` and `take(reverse(kept), 1)` for empty-safe filtered extremes. To keep the smaller faces, change `>=` to `<=`.
 - A normal is a unit vector. Compare `f.normal.z` to 0.9 for upward-facing surfaces, `abs(f.normal.z)` to 0.1 with `<` for near-vertical walls, or `dot(f.normal, unit(direction)) >= cos(15deg)` for a 15-degree cone around a vector input. Mesh winding determines the sign. A curved face is sampled at one representative interior location. Use `normal_at(f, u, v)` for a specific normalized UV on a trimmed surface.
 - `kept |> bounds()` returns one world box per face. `kept |> bounds_all()` combines the group, independently per tree branch. Both accept a plane, e.g. `bounds_all(kept, world_yz)`. A flat face can have a zero-thickness box. No matches produce an empty selection.
-- For several input geometries, use `geometry |> explode() |> tree()` before sorting to put each source's faces on a separate branch. Use `flatten()` instead for one global ranking.
+- The `tree()` step after `explode()` gives each source its own branch of faces. Keep it even for a single mesh or Brep on a path such as `{0;0}`. Use `flatten()` instead for one global ranking.
+
+When a tree contains list-valued items, `paths`, `branch`, `item_at`, `branches` and `map_branches` use the same addresses. For example, `zip(tree([1, 2]), [3, 4])` stores two pairs on `{0}`. Use `tree()` explicitly to turn each pair into a separate branch. This expansion also happens when sending nested lists to Grasshopper outputs.
 
 ## Preserve the address
 

@@ -2,6 +2,7 @@
 in { geometry: Geo, minArea: Number, minZ: Number }
 ordered = geometry
   |> explode()
+  |> tree()
   |> sort_by(f -> f.area)
 cutoff = minArea * 1m * 1m
 kept = ordered

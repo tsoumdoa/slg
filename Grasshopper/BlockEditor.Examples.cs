@@ -41,7 +41,8 @@ internal sealed partial class BlockEditor
                 exampleInsertion = example;
         }
         if (item == "out" && !choicePipe && !choiceMember && !choiceCallback &&
-            Prefix[..(Prefix.Length - Word(Prefix).Length)].Split('\n')[^1].Trim().Length == 0)
+            Prefix[..(Prefix.Length - Word(Prefix).Length)].Split('\n')[^1].Trim().Length == 0 &&
+            !Regex.IsMatch(Source[code.SelectionStart..], @"^\w*\s*\{"))
             exampleInsertion = example = "out { result: 1 }";
         if (call && exampleInsertion == null)
         {

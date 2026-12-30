@@ -48,7 +48,7 @@ internal sealed partial class BlockEditor
         if (choiceLegend is not { IsDisposed: false } legend || !choices.Visible) return;
         bool selected = choices.SelectedIndex >= 0;
         string preview = selected ? (exampleInsertion ?? ChoiceName()).ReplaceLineEndings(" ") : "newline";
-        string tab = snippetSession != null && !explicitChoice ? "next field" : choiceCallback ? "function" : "name";
+        string tab = !explicitChoice && SelectedField().Session != null ? "next field" : choiceCallback ? "function" : "name";
         string keys = selected
             ? $"↑↓ select  ·  Tab {tab}  ·  F1 help  ·  Esc"
             : "↑↓ select  ·  Esc close";

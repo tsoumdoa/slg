@@ -73,6 +73,14 @@ internal sealed class DiagnosticTextBox : RichTextBox
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr wParam, ref Point location);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+    // WinForms Select sorts the endpoints. EM_SETSEL keeps the active end
+    // of a backward drag so subsequent Shift+Arrow extends from the caret.
+    internal void SelectFrom(int anchor, int caret) =>
+        SendMessageW(Handle, 0x00B1, anchor, caret);
+
     internal Point ScrollPosition
     {
         get
@@ -196,9 +204,14 @@ internal sealed class DiagnosticTextBox : RichTextBox
 
     private void PasteText()
     {
-        var format = DataFormats.GetFormat(DataFormats.UnicodeText);
-        if (!ReadOnly && CanPaste(format)) Paste(format);
+        if (ReadOnly) return;
+        string text;
+        try { text = Clipboard.GetText(TextDataFormat.UnicodeText); }
+        catch (System.Runtime.InteropServices.ExternalException) { return; }
+        if (text.Length != 0) InsertPlainText(text);
     }
+
+    private void InsertPlainText(string text) => SelectedText = PanelSyntax.EditorText(text);
 
     protected override bool ProcessCmdKey(ref Message m, Keys keyData)
     {

@@ -54,4 +54,8 @@ foreach ($check in $checks) {
     if ($answer -isnot [bool] -or !$answer) { throw $check }
 }
 Assert-MeshFailure ($quad + 'set_vertex(m, 4, origin)') 'zero-based vertex index'
+Assert-MeshFailure ($quad + 'set_vertex(m, 1, origin)') 'face 0 is degenerate'
+$tris = 'm = mesh(rec(4,3).corners, [[0,1,2],[0,2,3]]); '
+Assert-MeshFailure ($tris + 'set_vertex(m, 2, point(2,0))') 'face 0 is degenerate'
+Assert-MeshFailure ($tris + 'set_vertex(m, 2, point(0,2))') 'face 1 is degenerate'
 Write-Output 'Native mesh construction, normals, immutable edits and reconstruction passed'

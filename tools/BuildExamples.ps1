@@ -24,7 +24,7 @@ function Test-ExampleArchive($path, $sources, $expected) {
     $archive = [GH_IO.Serialization.GH_Archive]::new()
     if (!$archive.ReadFromFile($path)) { throw "Failed to read $path" }
     $objects = $archive.GetRootNode.FindChunk('Definition').FindChunk('DefinitionObjects')
-    if ($objects.GetInt32('ObjectCount') -ne $sources.Count) { throw 'Block count mismatch' }
+    Test-ExampleViewers $objects ([IO.Path]::GetFileNameWithoutExtension($path)) $sources.Count
 
     # Resolve each archived wire's proxy GUID to a real upstream GH data tree.
     # This exercises the component's conversions without opening a Rhino document.
@@ -113,7 +113,8 @@ foreach ($name in 'canopies', 'terraces', 'braces', 'frame', 'local-axes', 'cond
         $source
     }
     $sources = @($sources)
-    $archive = New-ExampleArchive $name $sources.Count
+    $archive = New-ExampleArchive $name ($sources.Count + @($exampleOutputs[$name]).Count)
+    $blocks = @()
     $objects = $archive.GetRootNode.FindChunk('Definition').FindChunk('DefinitionObjects')
     $upstream = [Collections.Generic.Dictionary[string,object]]::new()
     $left = 45
@@ -142,11 +143,13 @@ foreach ($name in 'canopies', 'terraces', 'braces', 'frame', 'local-axes', 'cond
             if ($port.NickName -cne 'lib') { $port.AddSource($upstream[$port.NickName]) }
         }
         foreach ($port in $block.Params.Output) { $upstream.Add($port.NickName, $port) }
+        $blocks += $block
         $entry = $objects.CreateChunk('Object', $i)
         $entry.SetGuid('GUID', $block.ComponentGuid)
         $entry.SetString('Name', $block.Name)
         if (!$block.Write($entry.CreateChunk('Container'))) { throw "Failed to serialize block $i" }
     }
+    Add-ExampleViewers $objects $name $blocks
     $path = Join-Path $folder "$name.gh"
     if (!$archive.WriteToFile($path, $true, $false)) { throw "Failed to write $path" }
     Test-ExampleArchive $path $sources $expected
@@ -163,7 +166,7 @@ $panel.UserText = $rules
 $panel.Attributes.Pivot = [Drawing.PointF]::new(35,250)
 $panel.Attributes.Bounds = [Drawing.RectangleF]::new(35,250,610,225)
 $panel.Attributes.PerformLayout()
-$archive = New-ExampleArchive 'workshop' 4
+$archive = New-ExampleArchive 'workshop' 5
 $objects = $archive.GetRootNode.FindChunk('Definition').FindChunk('DefinitionObjects')
 $parts = @($panel)
 $upstream = @{}
@@ -192,11 +195,13 @@ foreach ($i in 0..3) {
     $entry.SetString('Name',$parts[$i].Name)
     if (!$parts[$i].Write($entry.CreateChunk('Container'))) { throw "Workshop write $i" }
 }
+Add-ExampleViewers $objects 'workshop' @($parts[3])
 $path = Join-Path $folder 'workshop.gh'
 if (!$archive.WriteToFile($path,$true,$false)) { throw "Workshop archive write" }
 $archive = [GH_IO.Serialization.GH_Archive]::new()
 if (!$archive.ReadFromFile($path)) { throw 'Workshop archive read' }
 $objects = $archive.GetRootNode.FindChunk('Definition').FindChunk('DefinitionObjects')
+Test-ExampleViewers $objects 'workshop' 4
 $wires = @{}
 foreach ($i in 0..3) {
     $reader = $objects.FindChunk('Object',$i).FindChunk('Container')
@@ -230,5 +235,5 @@ foreach ($i in 0..3) {
 }
 if ([Math]::Abs($schedule['total'] - 3.69) -gt 1e-9 -or $results['rails'].Branches['1'].Count -ne 0 -or
     $results['tags'].Branches['0'].Count -ne 3 -or $results['tags'].Branches['2'].Count -ne 2) { throw 'Workshop result changed' }
-Write-Output "$path verified (3 blocks, 1 Panel, 5 wires, 5 rails)"
+Write-Output "$path verified (3 blocks, 1 Panel, 1 viewer, 6 wires, 5 rails)"
 & "$PSScriptRoot/SliderExamples.ps1" -Rhino $Rhino -OutputDirectory $folder

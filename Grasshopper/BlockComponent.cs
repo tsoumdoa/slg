@@ -39,7 +39,8 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
     private void InterruptEditor()
     {
         if (inline is not { } editor) return;
-        if (editor.Dirty) interrupted = new(source, editor.Source);
+        // An external change (e.g. document undo) must not rebase an open draft.
+        if (editor.Dirty) interrupted = new(editor.OriginalSource, editor.Source);
         editor.Dispose();
     }
 
@@ -198,7 +199,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
         }
         catch (Exception ex)
         {
-            var rows = source.ReplaceLineEndings("\n").Split('\n');
+            var rows = PanelSyntax.DisplayLines(source).Split('\n');
             if (CodeDiagnostic.Locate(ex.Message, rows) is { } site)
             {
                 // The canvas expands tabs to four cells. Convert once at solve time.
@@ -364,7 +365,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
         using var editor = CreateEditor();
         if (interrupted is { } recovery && recovery.Original == source)
         {
-            var title = source.ReplaceLineEndings("\n");
+            var title = PanelSyntax.DisplayLines(source);
             int end = title.IndexOf('\n');
             editor.RestoreDraft((end >= 0 && PanelSyntax.IsTitle(title.AsSpan(0, end)) ? title[..(end + 1)] : "") + recovery.Draft);
         }
@@ -397,7 +398,6 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
         editor.PrepareInline();
         inline = editor;
         var document = canvas.Document;
-        string original = source;
         void Position()
         {
             var attributes = (BlockAttributes)Attributes;
@@ -428,7 +428,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
         };
         editor.Finish = apply =>
         {
-            if (apply && (source != original || document != OnPingDocument()))
+            if (apply && (source != editor.OriginalSource || document != OnPingDocument()))
                 throw new InvalidOperationException("Block changed. Copy the draft, cancel and reopen.");
             if (apply)
             {

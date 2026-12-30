@@ -39,6 +39,17 @@ function New-CodePanel($name,$left,$y) {
     $c.Attributes.PerformLayout()
     return $c
 }
+function Get-SelectionBranch($outputs) {
+    $branch=@{}
+    foreach ($entry in $outputs.GetEnumerator()) {
+        $tree=$entry.Value
+        if ($tree -isnot [Slg.Tree] -or ($tree.Branches.Keys -join ',') -cne '0') {
+            throw "Expected one branch at {0} for $($entry.Key)"
+        }
+        $branch[$entry.Key]=$tree.Branches['0']
+    }
+    return $branch
+}
 foreach ($mode in 'mesh','solid') {
     $meshMode=$mode -eq 'mesh'
     $name=if ($meshMode) { 'mesh-faces' } else { 'slider-faces' }
@@ -66,7 +77,7 @@ foreach ($mode in 'mesh','solid') {
         }
     }
     $objects=$controls+@($shapeBlock,$picker)
-    $archive=New-ExampleArchive $name $objects.Count
+    $archive=New-ExampleArchive $name ($objects.Count+1)
     $list=$archive.GetRootNode.FindChunk('Definition').FindChunk('DefinitionObjects')
     for ($i=0;$i -lt $objects.Count;$i++) {
         $part=$objects[$i]
@@ -75,12 +86,14 @@ foreach ($mode in 'mesh','solid') {
         $entry.SetString('Name',$part.Name)
         if (!$part.Write($entry.CreateChunk('Container'))) { throw "Write $i" }
     }
+    Add-ExampleViewers $list $name @($picker)
     $path=Join-Path $folder "$name.gh"
     if (!$archive.WriteToFile($path,$true,$false)) { throw 'Write example' }
     $archive=[GH_IO.Serialization.GH_Archive]::new()
     if (!$archive.ReadFromFile($path)) { throw 'Read example' }
     $list=$archive.GetRootNode.FindChunk('Definition').FindChunk('DefinitionObjects')
     $values=[Collections.Generic.Dictionary[string,object]]::new()
+    Test-ExampleViewers $list $name $objects.Count
     $programs=@()
     for ($i=0;$i -lt $objects.Count;$i++) {
         $part=[Activator]::CreateInstance($objects[$i].GetType())
@@ -103,7 +116,7 @@ foreach ($mode in 'mesh','solid') {
     $lib=[Slg.Geometry]::Library(1000)
     $expected=if ($meshMode) { '4000,3000,1000,5,0.9' } else { '4000,2500,250,3000,5,0.9' }
     if (($values.Values -join ',') -ne $expected) { throw "Slider defaults $($values.Values -join ',')" }
-    Write-Output "$path verified ($($controls.Count) sliders, 2 blocks, $($controls.Count+1) wires, kernel execution requires -Native)"
+    Write-Output "$path verified ($($controls.Count) sliders, 2 blocks, 1 viewer, $($controls.Count+2) wires, kernel execution requires -Native)"
     if ($meshMode) {
         $points=$programs[0]
         $source=[IO.File]::ReadAllText("$PSScriptRoot/../examples/slider-mesh.slg")
@@ -111,11 +124,19 @@ foreach ($mode in 'mesh','solid') {
         if ($box.X.Length -ne 4000 -or $box.Y.Length -ne 3000 -or $box.Z.Length -ne 1000) { throw 'Mesh extents changed' }
         if ($Native) {
             $values['geometry']=$points.RunOutputs($values,$lib)['R']
-            $selected=$programs[1].RunOutputs($values,$lib)
+            $selected=Get-SelectionBranch ($programs[1].RunOutputs($values,$lib))
             if ($selected['kept'].Length -ne 1 -or [Math]::Abs($selected['areas'][0]-6) -gt 0.001) { throw 'Mesh selection changed' }
             $values['minZ']=0.8
-            $both=$programs[1].RunOutputs($values,$lib)
-            if ($both['kept'].Length -ne 2 -or $both['combined'].Z.Length -ne 1000) { throw 'Mesh group box changed' }
+            $both=Get-SelectionBranch ($programs[1].RunOutputs($values,$lib))
+            if ($both['kept'].Length -ne 2 -or $both['combined'][0].Z.Length -ne 1000) { throw 'Mesh group box changed' }
+            $values['geometry']=[Slg.Script]::Compile('with_paths([[0,0],[3,7]], [[geometry],[geometry,geometry]])').Run($values,$lib)
+            $sparse=$programs[1].RunOutputs($values,$lib)
+            if (($sparse['areas'].Branches.Keys -join ',') -cne '0;0;0,3;7;0,3;7;1') { throw 'Lost source mesh paths' }
+            foreach ($row in $sparse['areas'].Branches.Values) {
+                if ($row.Length -ne 2 -or [Math]::Abs($row[0]-6) -gt 0.001 -or $row[1] -le $row[0]) {
+                    throw 'Expected two area-ranked faces per mesh'
+                }
+            }
         }
         continue
     }
@@ -123,15 +144,15 @@ foreach ($mode in 'mesh','solid') {
     if ($outline.Area -ne 10000000) { throw 'Dimensions changed' }
     # Run the same selection program on analytic box faces in a fresh process.
     $values['geometry']=[Slg.Script]::Compile('box(4m, 2.5m, 3m)').Run($null,$lib)
-    $selected=$programs[1].RunOutputs($values,$lib)
+    $selected=Get-SelectionBranch ($programs[1].RunOutputs($values,$lib))
     if ($selected['kept'].Length -ne 1 -or $selected['areas'][0] -ne 10 -or
-        $selected['smallest'].Area -ne 7500000 -or $selected['largest'].Area -ne 12000000 -or
-        $selected['combined'].Center.Z -ne 3000) { throw 'Unexpected box selection' }
+        $selected['smallest'][0].Area -ne 7500000 -or $selected['largest'][0].Area -ne 12000000 -or
+        $selected['combined'][0].Center.Z -ne 3000) { throw 'Unexpected box selection' }
     $values['minZ']=-1.0
-    $all=$programs[1].RunOutputs($values,$lib)
-    if ($all['boxes'].Length -ne 6 -or $all['combined'].Z.Length -ne 3000) { throw 'Lost box faces' }
+    $all=Get-SelectionBranch ($programs[1].RunOutputs($values,$lib))
+    if ($all['boxes'].Length -ne 6 -or $all['combined'][0].Z.Length -ne 3000) { throw 'Lost box faces' }
     $values['minArea']=20.0
-    $none=$programs[1].RunOutputs($values,$lib)
+    $none=Get-SelectionBranch ($programs[1].RunOutputs($values,$lib))
     if ($none['combined'].Length -ne 0) { throw 'Expected an empty selection' }
     $values['minArea']=5.0
     $values['minZ']=0.9
@@ -140,7 +161,7 @@ foreach ($mode in 'mesh','solid') {
         foreach ($r in 0.0,250.0) {
             $values['radius']=$r
             $values['geometry']=$programs[0].RunOutputs($values,$lib)['solid']
-            $selected=$programs[1].RunOutputs($values,$lib)
+            $selected=Get-SelectionBranch ($programs[1].RunOutputs($values,$lib))
             $area=10-(4-[Math]::PI)*$r*$r/1000000
             if ($selected['kept'].Length -ne 1 -or [Math]::Abs($selected['areas'][0]-$area) -gt 0.001) {
                 throw "Unexpected top face for radius $r"

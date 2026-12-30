@@ -82,16 +82,13 @@ public static class TreeAccess
         Add("zip", 2, args => Combine(args, true));
         Add("map_index", 2, args => Indexed(args, false));
         Add("filter_index", 2, args => Indexed(args, true));
-        Add("map_branches", 2, args => (args[0] as Tree ?? Shapes.ToTree(args[0])).MapBranches(
+        Add("map_branches", 2, args => AsTree(args[0]).MapBranches(
             (path, items) => Items(invoke(args[1], [items, Address(path)]))));
         Add("filter_branches", 2, args => new Tree(Branches(args[0]).Where(b =>
             Predicate(invoke(args[1], [b.Value, Address(b.Key)]), "filter_branches"))));
         Add("item_at", 3, args =>
         {
-            var branches = Branches(args[0]);
-            var key = PathKey(args[1]);
-            if (!branches.TryGetValue(key, out var items))
-                throw new ArgumentException($"Missing branch {{{key}}}.");
+            var (key, items) = ExactBranch(args[0], args[1]);
             int index = Index(args[2]);
             return index < items.Length ? items[index] :
                 throw new ArgumentException($"Index {index} outside branch {{{key}}} of length {items.Length}.");
@@ -106,7 +103,7 @@ public static class TreeAccess
         });
         Add("repath", 2, args => new Tree(Branches(args[0]).Select(b =>
             KeyValuePair.Create(OutputPath(invoke(args[1], [Address(b.Key)])), b.Value))));
-        Add("simplify", 1, args => Simplify(args[0] as Tree ?? Shapes.ToTree(args[0])));
+        Add("simplify", 1, args => Simplify(AsTree(args[0])));
     }
 
     // Binary list operations broadcast a plain list to every branch, but
@@ -144,8 +141,20 @@ public static class TreeAccess
 
     private static object[] Items(object value) => value as object[] ?? [value];
 
-    private static IReadOnlyDictionary<string, object[]> Branches(object value) =>
-        (value as Tree ?? Shapes.ToTree(value)).Branches;
+    // Existing addresses are authoritative. A list stored as an item (e.g. a
+    // zipped pair) becomes a child path only on explicit tree() conversion or
+    // host output. Plain lists still acquire addresses by normal conversion.
+    internal static Tree AsTree(object value) => value as Tree ?? Shapes.ToTree(value);
+
+    private static IReadOnlyDictionary<string, object[]> Branches(object value) => AsTree(value).Branches;
+
+    internal static (string Path, object[] Items) ExactBranch(object value, object path)
+    {
+        var key = PathKey(path);
+        if (!Branches(value).TryGetValue(key, out var items))
+            throw new ArgumentException($"Missing branch {{{key}}}.");
+        return (key, items);
+    }
 
     private static bool Predicate(object value, string function) => value is bool b ? b
         : throw new ArgumentException($"{function} expects a boolean predicate.");

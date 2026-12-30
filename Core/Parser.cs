@@ -203,11 +203,34 @@ public sealed class Parser
             if (!defined.Add(name.Text)) throw Error(name, $"Duplicate binding '{name.Text}'");
             index += 2;
             if (Current.Text is "" or ";" or "}") throw Error(Current, $"Expected a value after '{name.Text} ='");
-            bindings.Add((name, Expression()));
+            bindings.Add((name, BindingValue()));
             if (!Take(";") && Current.Text is not ("" or "}") && Current.Line == tokens[index - 1].Line)
                 throw Error(Current, "Expected a newline or ';' after binding");
         }
         return bindings;
+    }
+
+    // Try multiline prefix negation first. If it swallowed the required
+    // result, the newline ended a bare predicate binding instead. Remember
+    // that decision so nested lambda blocks never retry the same split.
+    private HashSet<int>? predicateAliases;
+    private Expr BindingValue()
+    {
+        if (Current.Text != "not") return Expression();
+        var next = tokens[index + 1];
+        if (next.Line == Current.Line || next.Text is "" or "}" or ";" or "|>") return Expression();
+        int start = index;
+        bool declaration = Identifier(next.Text) && (tokens[index + 2].Text == "=" ||
+            next.Text == "out" && tokens[index + 2].Text == "{");
+        if (!declaration && predicateAliases?.Contains(start) != true)
+        {
+            var prefix = Expression();
+            var end = Current.Text == ";" ? tokens[index + 1].Text : Current.Text;
+            if (depth == 0 ? module || end != "" : end != "}") return prefix;
+            (predicateAliases ??= []).Add(start);
+            index = start;
+        }
+        return Located(tokens[index++]);
     }
 
     private Expr Bind(List<(Token Name, Expr Value)> bindings, Expr result)
@@ -351,7 +374,12 @@ public sealed class Parser
         // A bare "not" in map(items, not) is the same first-class predicate.
         else if (Current.Text == "not" && tokens[index + 1].Text is not ("" or ")" or "]" or "}" or "," or ";" or "|>"))
             left = new Call(Located(tokens[index++]), [Expression(4)]);
-        else if (Take("-")) left = new Call(Located(tokens[index - 1], "neg"), [Expression(8)]);
+        else if (Take("-"))
+        {
+            // The operator must not resolve a user binding named "neg".
+            var minus = tokens[index - 1];
+            left = new Call(Located(minus, "-u"), [Expression(8)]) { Site = Located(minus) };
+        }
         else if (Take("+")) left = Expression(8);
         else left = Postfix(Atom());
 

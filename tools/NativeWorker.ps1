@@ -1,5 +1,5 @@
 # Private worker. Run NativeSmoke.ps1 to enforce the initialization timeout.
-param([Parameter(Mandatory)][string]$Rhino)
+param([Parameter(Mandatory)][string]$Rhino,[string]$Definitions)
 $ErrorActionPreference = 'Stop'
 $sys = "$Rhino/System"
 $env:PATH = "$sys;$env:PATH"
@@ -17,6 +17,8 @@ try {
     & "$PSScriptRoot/ReferenceSmoke.ps1" -Rhino $Rhino -Native
     & "$PSScriptRoot/NativeCatalog.ps1"
     & "$PSScriptRoot/NativeGuide.ps1"
+    & "$PSScriptRoot/NativeDraft.ps1"
+    if ($Definitions) { & "$PSScriptRoot/NativeExamples.ps1" -Definitions $Definitions }
 } finally {
     $core.Dispose()
 }

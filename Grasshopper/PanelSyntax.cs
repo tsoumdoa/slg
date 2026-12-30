@@ -11,6 +11,15 @@ internal static class PanelSyntax
         return line.StartsWith("//") && !line.StartsWith("/// ");
     }
 
+    // RichEdit converts U+2029 to a paragraph break and U+2028 to a soft
+    // break. Make them visible before loading or pasting. In an SLG string
+    // the JSON escape retains its value, and a comment stays on one line.
+    internal static string EditorText(string text) =>
+        text.Replace("\u2028", @"\u2028").Replace("\u2029", @"\u2029");
+
+    internal static string DisplayLines(string text) =>
+        EditorText(text).Replace("\r\n", "\n").Replace('\r', '\n');
+
     internal const float Row = 15, Cell = 6.6f;
     internal static readonly Color[] Colors =
     [

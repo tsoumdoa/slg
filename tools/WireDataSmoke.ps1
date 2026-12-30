@@ -56,6 +56,9 @@ Assert-WireValue (New-WireBlock 'in { v: Tree }; len(branch(v, [0]))' @()) 0.0 '
 Assert-WireValue (New-WireBlock 'type_of(v)' @(4)) 'Number' 'Number'
 $sparse = New-WireBlock 'in { v: List }; v' @(4) @(0,1)
 Invoke-Solver $sparse -expectedError 'expects List, received Tree' | Out-Null
+Invoke-Solver (New-WireBlock 'in { v: Number }; v' @('bad')) -expectedError "Input 'v'{0}[0] expects Number" | Out-Null
+Invoke-Solver (New-WireBlock 'in { v: Number }; v' @(1,'bad')) -expectedError "Input 'v'{0}[1] expects Number" | Out-Null
+Invoke-Solver (New-WireBlock 'in { v: Number }; v' @(1,'bad') @(2,7)) -expectedError "Input 'v'{2;7}[1] expects Number" | Out-Null
 
 Assert-WireValue (New-WireBlock 'if(true, 1, v)' @(1,$null)) 1.0 ''
 Assert-WireValue (New-WireBlock 'in { v: Number }; if(false, v, 2)' @($null)) 2.0 ''

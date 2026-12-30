@@ -22,6 +22,8 @@ public sealed partial class Script
             }
             switch (expr)
             {
+                case Name { Id: "if" or "and" or "or" } n when !scope.Contains(n.Id):
+                    throw new FormatException(Runtime.BareConditional(n));
                 case Name n when !scope.Contains(n.Id) && !known.Contains(n.Id)
                     && (library || callable || n.Id.StartsWith('.')) && !n.Id.StartsWith(':'):
                     var message = Runtime.UnknownMessage(n, known.Concat(scope));
@@ -29,7 +31,8 @@ public sealed partial class Script
                         message += " Define the function above or supply it through lib.";
                     throw new FormatException(message);
                 case Call call:
-                    Check(call.Target, scope, library, true);
+                    if (call.Target is not Name { Id: "if" or "and" or "or" })
+                        Check(call.Target, scope, library, true);
                     bool builtin = call.Target is Name target && !scope.Contains(target.Id);
                     if (builtin && call.Target is Name { Id: "rec" } rec && call.Args.Length is not (2 or 3))
                         throw new FormatException($"{rec.Location}: Use rec(width, height) or rec(plane, width, height).");

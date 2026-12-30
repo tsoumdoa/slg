@@ -98,7 +98,7 @@ public sealed partial class BlockComponent
             if (!ReferenceEquals(owner.source, sourceCache))
             {
                 sourceCache = owner.source;
-                source = sourceCache.TrimEnd().ReplaceLineEndings("\n").Replace("\t", "    ").Split('\n');
+                source = PanelSyntax.DisplayLines(sourceCache).TrimEnd().Replace("\t", "    ").Split('\n');
                 previewLimit = 0;
             }
             bool caption = PanelSyntax.IsTitle(source[0]);
@@ -289,15 +289,18 @@ public sealed partial class BlockComponent
             g.SetClip(m_innerBounds, System.Drawing.Drawing2D.CombineMode.Intersect);
             var cache = preview ? null : DraftLines.For(draft!, count);
             int start = draft?.Start ?? 0, endSelection = draft?.End ?? 0;
+            int startRow = draft?.RowOf(start) ?? 0, endRow = draft?.RowOf(endSelection) ?? 0;
             for (int i = 0; i < count; i++)
             {
                 int row = first + i;
                 float lineY = top + i * Row;
                 var line = preview ? lines[i] : cache!.Get(draft!, i, row, offset, VisibleColumns);
-                if (draft != null && start != endSelection)
+                if (draft != null && start != endSelection && row >= startRow && row <= endRow)
                 {
                     int left = Math.Max(0, draft.Column(row, start) - offset);
                     int right = draft.Column(row, endSelection) - offset;
+                    // A newline occupies one selection cell even on an empty line.
+                    if (row < endRow) right++;
                     if (right > left) g.FillRectangle(palette.Selection, x + 30 + left * Cell, lineY, (right - left) * Cell, Row);
                 }
                 if (scrub is { } active && i == active.RowIndex)

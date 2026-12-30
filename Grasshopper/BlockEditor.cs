@@ -18,10 +18,12 @@ internal sealed partial class BlockEditor : Form
     public Action<bool>? Finish { get; set; }
 
     public string Source => code.Text;
+    internal string OriginalSource { get; }
 
     public BlockEditor(string source, Func<Script, PortPlan> plan, string[] names,
         IReadOnlyDictionary<string, string>? types, string module, string[] inputNames, string[] outputNames, bool inline = false)
     {
+        OriginalSource = source;
         this.names = names;
         this.inputNames = inputNames;
         this.outputNames = outputNames;
@@ -44,7 +46,7 @@ internal sealed partial class BlockEditor : Form
             AcceptsTab = true, WordWrap = false, DetectUrls = false,
             BorderStyle = BorderStyle.None, AccessibleName = "SLG script", Font = codeFont = new Font("Consolas", 12),
             ForeColor = Color.FromArgb(239, 234, 221), BackColor = Color.FromArgb(37, 36, 33),
-            ScrollBars = RichTextBoxScrollBars.None, Text = source
+            ScrollBars = RichTextBoxScrollBars.None, Text = PanelSyntax.EditorText(source)
         };
         if (inline) code.UseCanvas();
         status = new Label { AutoEllipsis = true };
@@ -207,8 +209,9 @@ internal sealed partial class BlockEditor : Form
         }
         code.Mark(diagnosticOffset, location?.Length ?? 0);
         error = ShiftLines(message, firstLine);
-        compactError = System.Text.RegularExpressions.Regex.Replace(error,
-            @"^Line (\d+), column \d+:\s*", "L$1 · ");
+        var correction = System.Text.RegularExpressions.Regex.Match(error, @"Did you mean '([^']+)'\?");
+        compactError = correction.Success ? $"{correction.Groups[1].Value}?" :
+            System.Text.RegularExpressions.Regex.Replace(error, @"^Line (\d+), column \d+:\s*", "L$1 · ");
         ShowHint();
     }
 

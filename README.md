@@ -13,6 +13,8 @@ This produces four uncapped surfaces. The last three radii are all 200 mm. The p
 
 ## Try it
 
+For the beta, open Rhino’s **PackageManager**, enable pre-releases and install **slg**. Restart Rhino. Download the [release ZIP](https://github.com/tsoumdoa/slg/releases/tag/v0.0.1-beta.2) for the 15 example definitions. If you used PackageManager, skip steps 1 and 2 to avoid duplicate plug-ins.
+
 1. Build below or download the Windows artifact from a successful Actions run. Unblock a downloaded ZIP in Windows Properties before extracting it.
 2. Open Grasshopper's **File → Special Folders → Components Folder**. Close Rhino. Put **Slg.Grasshopper.gha** and **Slg.Core.dll** together in an SLG subfolder there, then reopen Rhino.
 3. Search for **SLG Block** under **Maths → Script**. Wire R to a Panel. The starter script should return 1, 4, 9.
@@ -42,7 +44,7 @@ Start with [sliders, faces and tree addresses](docs/Inputs.md). Type `rec(width,
 
 ## Wired examples
 
-The local Windows package includes fourteen Grasshopper definitions, including the single-block [Lifted frame](examples/frame.slg). Open one with SLG installed and zoom to the geometry in Rhino. The [rail workshop](docs/Workshop.md) includes three blocks and a shared Panel. Each other linked example also runs as a single block.
+The local Windows package includes fifteen Grasshopper definitions, including the single-block [Lifted frame](examples/frame.slg). Open a modeling example with SLG installed and use Zoom Extents in Rhino. The separate Geometry parameters control viewport preview. The parent-match example displays numeric results in a Panel. The [rail workshop](docs/Workshop.md) includes three blocks and a shared Panel. Each other linked example also runs as a single block.
 
 | Example | What to check |
 | --- | --- |
@@ -66,7 +68,7 @@ In Canopies, edit the middle block and type `pads.` to see rectangle members. Tr
 
 Try [landings.slg](examples/landings.slg) for a four-block example that turns floor heights into geometry. The [functional guide](docs/Functional.md) walks through local bindings, accumulators, list pairing and grouping.
 
-## Editing blocks in v0.0.1-beta.1
+## Editing blocks in v0.0.1-beta.2
 
 SLG blocks never draw in Rhino viewports, even with Preview enabled. Right-click **Show output in Rhino** and choose an output to add a separate wired Geometry parameter. You can undo this in Grasshopper. For styling, wire Custom Preview yourself. The optional wireframe inside the canvas panel is independent.
 
@@ -274,7 +276,7 @@ pwsh -NoProfile -File tools/BuildExamples.ps1
 pwsh -NoProfile -File tools/Coverage.ps1
 ```
 
-PanelSmoke includes the host and v0.1 migration checks. EditorSmoke runs SolverSmoke using real components and trees with a test implementation of Grasshopper data access. BuildExamples creates and reads back fourteen definitions in `artifacts/Examples`. The two slider definitions are checked for wiring and parameters. Their native operations need Rhino. None of these starts Rhino or installs SLG.
+PanelSmoke includes the host and v0.1 migration checks. EditorSmoke runs SolverSmoke using real components and trees with a test implementation of Grasshopper data access. BuildExamples creates and reads back fifteen definitions in `artifacts/Examples`. The two slider definitions are checked for wiring and parameters. Their native operations need Rhino. None of these starts Rhino or installs SLG.
 
 To run the optional kernel checks, use `pwsh -NoProfile -File tools/NativeSmoke.ps1` with licensed Rhino 8. This starts an isolated, time-limited RhinoCore worker. A startup timeout leaves those operations unverified.
 

@@ -34,7 +34,7 @@ public class RuntimeReuseTests
     }
 
     [Fact]
-    public void BranchLookupMaterializesNestedItemsAndKeepsFlatEmptyPaths()
+    public void ExplicitTreeMaterializesNestedItemsAndKeepsFlatEmptyPaths()
     {
         var tree = new Tree(new Dictionary<string, object[]>
         {
@@ -42,9 +42,9 @@ public class RuntimeReuseTests
             ["3;9"] = []
         });
         var inputs = new Dictionary<string, object> { ["data"] = tree };
-        Assert.Equal(42d, Script.Compile("branch(data, [2,5,1]) |> first()").Run(inputs));
+        Assert.Equal(42d, Script.Compile("branch(tree(data), [2,5,1]) |> first()").Run(inputs));
         Assert.Equal(0d, Script.Compile("branch(data, [3,9]) |> len()").Run(inputs));
-        Assert.Throws<InvalidOperationException>(() => Script.Compile("branch(data, [2,5])").Run(inputs));
+        Assert.Throws<InvalidOperationException>(() => Script.Compile("branch(tree(data), [2,5])").Run(inputs));
         inputs["data"] = new Tree(new Dictionary<string, object[]> { ["3;9"] = [] });
         Assert.Equal(0d, Script.Compile("branch(data, [3,9]) |> len()").Run(inputs));
         Assert.Throws<InvalidOperationException>(() => Script.Compile("branch(data, [3,9,0])").Run(inputs));

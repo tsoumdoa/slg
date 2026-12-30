@@ -27,8 +27,39 @@ try {
         Invoke-EditorMethod $block 'EditInline' @($canvas,$body.Location)
         $editor=$canvas.Controls | Where-Object {$_.GetType().Name -eq 'BlockEditor'}
         if (!$editor.Source.EndsWith('.center') -or !$editor.GetType().GetProperty('Dirty',36).GetValue($editor)) {throw 'Interrupted draft lost'}
+        # A second interruption after an external edit must not silently adopt
+        # the changed block as the baseline of the old draft.
+        Invoke-EditorMethod $block 'ApplySource' @("// Revised`n2")
+        Invoke-EditorMethod $editor 'ApplyCode'
+        if ($editor.IsDisposed -or $hint.GetValue($editor) -notmatch 'Block changed') {throw 'Missing source conflict'}
+        Invoke-EditorMethod $block 'InterruptEditor'
+        $attr.PerformLayout()
+        Invoke-EditorMethod $block 'EditInline' @($canvas,$body.Location)
+        $editor=$canvas.Controls | Where-Object {$_.GetType().Name -eq 'BlockEditor'}
+        if ($editor.Source -cne '2' -or $editor.GetType().GetProperty('Dirty',36).GetValue($editor)) {throw 'Stale draft rebased after source conflict'}
         $editor.Finish.Invoke($false)
     }
+    # A selection containing just a newline must paint a cell after the
+    # text. Compare to the same background pixel without a selection.
+    $block=New-SolverBlock "a = 1`na"
+    $attr=$block.Attributes
+    $attr.Pivot=[Drawing.PointF]::new(200,150)
+    $attr.PerformLayout()
+    $body=$attr.GetType().GetProperty('CodeBounds',36).GetValue($attr)
+    Invoke-EditorMethod $block 'EditInline' @($canvas,$body.Location)
+    $editor=$canvas.Controls | Where-Object {$_.GetType().Name -eq 'BlockEditor'}
+    $code=$editor.Controls | Where-Object {$_ -is [Windows.Forms.RichTextBox]}
+    $bitmap=[Drawing.Bitmap]::new(120,45)
+    $graphics=[Drawing.Graphics]::FromImage($bitmap)
+    try {
+        $graphics.TranslateTransform(-$body.Left,-$body.Top)
+        $colors=foreach ($length in 0,1) {
+            $code.Select(5,$length)
+            Invoke-EditorMethod $attr 'Render' @($canvas,$graphics,[Grasshopper.GUI.Canvas.GH_CanvasChannel]::Objects)
+            $bitmap.GetPixel(66,12).ToArgb()
+        }
+        if ($colors[0] -eq $colors[1]) {throw 'Invisible newline selection'}
+    } finally { $graphics.Dispose(); $bitmap.Dispose(); $editor.Dispose() }
     $b=New-SolverBlock 'width'
     $b.Params.Input[0].AddSource($first.Params.Output[0])
     Invoke-EditorMethod $b 'ApplySource' @('1')

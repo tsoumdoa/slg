@@ -2,7 +2,8 @@
 # and a Release build. Only the short-lived worker loads RhinoCore.
 param(
     [string]$Rhino = 'C:/Program Files/Rhino 8',
-    [ValidateRange(1, 600)][int]$TimeoutSeconds = 120
+    [ValidateRange(1, 600)][int]$TimeoutSeconds = 120,
+    [string]$Definitions
 )
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows -or ![Environment]::Is64BitProcess) { throw 'Use 64-bit PowerShell 7 on Windows.' }
@@ -19,6 +20,10 @@ $start.RedirectStandardOutput = $true
 $start.RedirectStandardError = $true
 foreach ($arg in '-NoProfile', '-NonInteractive', '-STA', '-File', "$PSScriptRoot/NativeWorker.ps1", '-Rhino', $install) {
     $start.ArgumentList.Add($arg)
+}
+if ($Definitions) {
+    $start.ArgumentList.Add('-Definitions')
+    $start.ArgumentList.Add((Resolve-Path $Definitions).Path)
 }
 $worker = [Diagnostics.Process]::Start($start)
 try {

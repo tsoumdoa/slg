@@ -25,7 +25,16 @@ try {
     if ($LASTEXITCODE) { throw 'CLI format idempotency' }
     $result = $formatted | dotnet $Cli run | ConvertFrom-Json
     if ($LASTEXITCODE -or ($result.R -join ',') -ne '0,1,4,9') { throw 'CLI stdin run' }
+    $comment = "1  // estimate$([char]0x2028)+ 10"
+    $formatted = $comment | dotnet $Cli format
+    if ($LASTEXITCODE -or $formatted -cne $comment) { throw 'CLI changed a Unicode separator in a comment' }
+    $comment | dotnet $Cli format --check
+    if ($LASTEXITCODE) { throw 'CLI check disagrees on Unicode comment formatting' }
+    $result = $formatted | dotnet $Cli run | ConvertFrom-Json
+    if ($LASTEXITCODE -or $result.R -ne 1) { throw 'CLI executed comment text after formatting' }
     foreach ($case in @(
+        @{ command = 'check'; text = 'f = if; f(true, 1, 2)'; error = 'Use a lambda' }
+        @{ command = 'run'; text = 'map([true], if)'; error = 'Use a lambda' }
         @{ command = 'format'; options = @('--check'); text = '1+2'; error = 'Formatting differs' }
         @{ command = 'check'; text = '1 +'; error = 'Line \d+, column' }
         @{ command = 'run'; text = 'out { good: 1, bad: n -> n }'; error = 'function' }

@@ -96,6 +96,8 @@ public sealed partial class Script
             }
             switch (expr)
             {
+                case Name { Id: "if" or "and" or "or" } n when !scope.Contains(n.Id):
+                    throw new FormatException(Runtime.BareConditional(n));
                 case Name n when !n.Id.StartsWith(':') && !n.Id.StartsWith('.') && !scope.Contains(n.Id)
                     && (!known.Contains(n.Id) || receiver && n.Id == "plane"
                         || !callback && n.Id is "offset" or "mesh"):
@@ -235,6 +237,7 @@ internal sealed class Runtime
                 };
             });
         }
+        globals["-u"] = globals["neg"];
         foreach (var mode in Modes)
             Register(mode, 3, a => Shapes.Lift(row => Invoke(a[2], row), [a[0], a[1]], mode));
 
@@ -246,17 +249,11 @@ internal sealed class Runtime
         });
         Register("paths", 1, a =>
         {
-            var branches = Materialize(a[0]).Branches;
+            var branches = TreeAccess.AsTree(a[0]).Branches;
             ExpansionBudget.Reserve(branches.Count);
             return branches.Keys.Select(path => (object)TreeAccess.Address(path)).ToArray();
         });
-        Register("branch", 2, a =>
-        {
-            var indices = a[1] as object[] ?? [a[1]];
-            var path = string.Join(";", indices.Select(Count));
-            return Materialize(a[0]).Branches.TryGetValue(path, out var branch)
-                ? branch : throw new InvalidOperationException($"Missing branch {{{path}}}.");
-        });
+        Register("branch", 2, a => TreeAccess.ExactBranch(a[0], a[1]).Items);
         Register("at", 2, a =>
         {
             if (a[0] is Tree) throw new InvalidOperationException("at expects a list. Use branch or item_at for trees.");
@@ -265,7 +262,7 @@ internal sealed class Runtime
             return i < list.Length ? list[i] : throw new InvalidOperationException($"Index {i} outside list of length {list.Length}.");
         });
         Register("tree", 1, a => Shapes.ToTree(a[0]));
-        Register("branches", 2, a => EachBranch(Materialize(a[0]), b => Invoke(a[1], [b])));
+        Register("branches", 2, a => EachBranch(TreeAccess.AsTree(a[0]), b => Invoke(a[1], [b])));
         Register("graft", 1, a => Shapes.ToTree(EachBranch(Materialize(a[0]),
             b =>
             {
@@ -432,7 +429,17 @@ internal sealed class Runtime
                 return $" expects List, received Tree. Use branch({port.Id}, [0, 0]) to select a path or flatten({port.Id}) to combine all paths. Remove the List guard first.";
             return SlgTypes.Score(actual, port.Type!) < 0 ? $" expects {port.Type}, received {actual}." : null;
         }
-        if (Check(value, 0) is string problem) throw Located($"{port.Site.Location}: Input '{port.Id}'{problem}");
+        if (Check(value, 0) is string problem)
+        {
+            // A flat list or scalar on a wire represents the sole branch {0}.
+            // Keep explicit tree paths and nested programmatic inputs intact.
+            if (port.Type is not ("List" or "Tree") && value is not Tree)
+            {
+                if (value is not object[] list) problem = "{0}[0]" + problem;
+                else if (!list.Any(v => v is Tree or object[])) problem = "{0}" + problem;
+            }
+            throw Located($"{port.Site.Location}: Input '{port.Id}'{problem}");
+        }
         return value;
     });
 
@@ -558,8 +565,13 @@ internal sealed class Runtime
         return Located(UnknownMessage(name, Names.Concat(env.Keys)));
     }
 
+    internal static string BareConditional(Name name) =>
+        $"{name.Location}: '{name.Id}' cannot be passed as a value. Use a lambda such as " +
+        (name.Id == "if" ? "flag -> if(flag, 1, 0)." : $"(a, b) -> a {name.Id} b.");
+
     internal static string UnknownMessage(Name name, IEnumerable<string> available)
     {
+        if (name.Id is "if" or "and" or "or") return BareConditional(name);
         bool member = name.Id.StartsWith('.');
         var candidates = available
             .Where(k => k.StartsWith('.') == member && k.Length > 0 &&

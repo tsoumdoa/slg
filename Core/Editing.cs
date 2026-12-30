@@ -211,6 +211,10 @@ public static partial class Editing
             if (custom) receiver = kind;
             int provided = commas + (pipe ? 1 : 0) + (code.Length > i + 1 ? 1 : 0);
             var matching = signatures.Where(s => s.Accepts(receiver) && s.Arity >= provided).ToArray();
+            // A trailing comma can exceed every arity. Keep the known
+            // receiver constraint when showing the closest valid signatures.
+            if (matching.Length == 0 && custom && receiver.Length != 0)
+                matching = signatures.Where(s => s.Accepts(receiver)).ToArray();
             if (!custom && name == "move" && matching.Length > 1 && firstArg.Length > 0)
             {
                 // After a pipe, the first explicit argument selects axis vs XYZ

@@ -66,6 +66,8 @@ foreach ($inline in $true,$false) {
         Assert-Slot 'depth * 1mm'
         Send-EditorKey Tab
         if($box.Text -cne 'rec(w, depth * 1mm)' -or $box.SelectionStart -ne $box.TextLength){throw 'Tab stop after a resized field'}
+        Start-Example 'ou { shape: 1 }' 'out' 2
+        if ($box.Text -cne 'out { shape: 1 }') {throw 'Completion duplicated an output block'}
         Start-Example 'ou' 'out'
         Assert-Slot 'result'
         $box.SelectedText='width'
@@ -90,7 +92,11 @@ foreach ($inline in $true,$false) {
         Start-Example 'out { shape: cir(42) }' 'circle(radius' 16
         if($box.Text -cne 'out { shape: circle(42) }'){throw "Existing args changed: $($box.Text)"}
         Start-Example 'rec'
+        $hint=$editor.GetType().GetProperty('HeaderHint',36)
+        $box.Select($box.Text.IndexOf('2m'),0)
+        if ($hint.GetValue($editor) -notlike '2/2*') {throw 'Snippet hint did not follow the caret'}
         $box.Select(0,0)
+        if ($hint.GetValue($editor) -match 'Tab next') {throw 'Snippet hint persisted outside the call'}
         if(Invoke-EditorMethod $editor 'NavigateSnippet' @([Windows.Forms.Keys]::Tab)){throw 'Navigation escaped the snippet'}
         $slots=$editor.GetType().GetMethod('ArgumentSlots',40).Invoke($null,@('f("a,b", [1,2], (a,b) -> g(a,b), {x, y})',0))
         if($slots.Count -ne 4){throw "Incorrect field count $($slots.Count)"}

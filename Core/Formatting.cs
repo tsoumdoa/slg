@@ -14,8 +14,10 @@ public static partial class Editing
     public static string Format(string source)
     {
         Parser.Parse(source);
-        var tokens = Parser.Lexeme.Matches(source.ReplaceLineEndings("\n"))
-            .Select(m => m.Value).Where(t => t[0] is not (' ' or '\t')).ToArray();
+        // Normalize only lexer newline tokens. Unicode separators inside
+        // comments and strings belong to those tokens and must stay there.
+        var tokens = Parser.Lexeme.Matches(source)
+            .Select(m => m.Value[0] == '\r' ? "\n" : m.Value).Where(t => t[0] is not (' ' or '\t')).ToArray();
 
         // Expand the enclosing argument list, list or output record when one of
         // its expressions has a pipeline. Leave short calls on a single line.
@@ -79,7 +81,7 @@ public static partial class Editing
             newlines = 0;
             if (comment)
             {
-                output.Append(token.TrimEnd());
+                output.Append(token.TrimEnd(' ', '\t'));
                 continue;
             }
             if (pipe)

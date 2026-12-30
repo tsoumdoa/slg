@@ -63,6 +63,7 @@ internal sealed partial class BlockEditor
             RefreshHeader(null, EventArgs.Empty);
         };
         status.TextChanged += RefreshHeader;
+        code.SelectionChanged += RefreshHeader;
         header.TextChanged += RefreshHeader;
         choices.VisibleChanged += RefreshHeader;
         LayoutPanel();

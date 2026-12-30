@@ -16,6 +16,15 @@ internal static class MeshOps
                 {
                     if (!copy.Vertices.SetVertex((int)i, p))
                         throw new ArgumentException($"Could not change vertex {i}.");
+                    // Rhino accepts collinear faces as valid. Check the stored
+                    // positions, since a single-precision mesh may round p.
+                    var points = copy.Vertices;
+                    foreach (int index in points.GetVertexFaces((int)i) ?? [])
+                    {
+                        var face = copy.Faces[index];
+                        ValidateFace(index, points.Point3dAt(face.A), points.Point3dAt(face.B),
+                            points.Point3dAt(face.C), face.IsQuad ? points.Point3dAt(face.D) : null);
+                    }
                 }),
             _ => throw new ArgumentException("Expected set_vertex(mesh, zero-based vertex index, point).")
         });
@@ -121,10 +130,7 @@ internal static class MeshOps
             var a = (Point3d)vertices[ids[0]];
             var b = (Point3d)vertices[ids[1]];
             var c = (Point3d)vertices[ids[2]];
-            var d = face.Length == 4 ? (Point3d)vertices[ids[3]] : c;
-            var normal = Vector3d.CrossProduct(c - a, d - b);
-            if (!normal.IsValid || normal.IsZero)
-                throw new ArgumentException($"Mesh face {i} is degenerate. Check point positions and winding.");
+            ValidateFace(i, a, b, c, face.Length == 4 ? (Point3d)vertices[ids[3]] : null);
             indices[i] = face.Length == 3 ? new MeshFace(ids[0], ids[1], ids[2])
                 : new MeshFace(ids[0], ids[1], ids[2], ids[3]);
         }
@@ -136,6 +142,13 @@ internal static class MeshOps
             if (copy.Faces.Count != indices.Length)
                 throw new ArgumentException("Could not add all mesh faces.");
         });
+    }
+
+    private static void ValidateFace(int i, Point3d a, Point3d b, Point3d c, Point3d? d)
+    {
+        var normal = Vector3d.CrossProduct(c - a, (d ?? c) - b);
+        if (!normal.IsValid || normal.IsZero || (d.HasValue && (a == b || b == c || c == d || d == a)))
+            throw new ArgumentException($"Mesh face {i} is degenerate. Check point positions and winding.");
     }
 
     private static Mesh Edit(Mesh? original, Action<Mesh> change)

@@ -65,7 +65,7 @@ try
     if (command == "format")
     {
         var formatted = Editing.Format(source);
-        if (verify && formatted != source.ReplaceLineEndings("\n").TrimEnd('\n'))
+        if (verify && formatted != source.Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd('\n'))
             throw new FormatException("Formatting differs. Run format without --check to see the result.");
         if (!verify) Console.Write(formatted + "\n");
         return 0;

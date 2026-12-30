@@ -10,7 +10,9 @@ internal sealed partial class BlockEditor
     private string composition = "";
     internal bool HasError => composition.Length == 0 && error.Length > 0 && !choices.Visible;
     internal bool HasPortWarning => portChange.Length > 0 && !HasError && !choices.Visible;
-    internal string CompactHint => HasError ? activeSignature ?? compactError : InlineHint;
+    internal string CompactHint => HasError ? activeSignature ?? compactError :
+        !choices.Visible && composition.Length == 0 && SelectedField() is ({ } session, int index)
+            ? $"{index + 1}/{session.Slots.Count} · Tab" : InlineHint;
     internal string InlineHint
     {
         get
@@ -19,11 +21,11 @@ internal sealed partial class BlockEditor
             if (choices.Visible)
             {
                 if (choices.SelectedIndex < 0) return "↑↓ select · Enter newline";
-                if (snippetSession != null && !explicitChoice) return "Enter insert · Tab next field";
+                if (!explicitChoice && SelectedField().Session != null) return "Enter insert · Tab next field";
                 return exampleInsertion == null ? "Enter or Tab · insert" : "Enter example · Tab name";
             }
             if (error.Length > 0) return activeSignature == null ? error : $"{error} · {activeSignature}";
-            if (snippetSession is { } session) return $"{session.Index + 1}/{session.Slots.Count} · Tab next · Shift+Tab back · Enter finish";
+            if (SelectedField() is ({ } session, int index)) return $"{index + 1}/{session.Slots.Count} · Tab next · Shift+Tab back · Enter finish";
             return portChange.Length > 0 ? portChange : activeSignature ?? "";
         }
     }

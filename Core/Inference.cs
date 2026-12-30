@@ -20,7 +20,8 @@ public static partial class Editing
         Action<Expr, int, string>? observe = null, Action<Lambda, string>? declaredReturn = null)
     {
         internal const string Cursor = "__slg_completion_receiver__";
-        private readonly record struct Hint(string Type, Func<Hint[], Hint>? Apply = null, Lambda? Declaration = null, string Shape = "", int Nested = 0)
+        private enum Literal : byte { Unknown, True, False, EmptyList }
+        private readonly record struct Hint(string Type, Func<Hint[], Hint>? Apply = null, Lambda? Declaration = null, string Shape = "", int Nested = 0, Literal Known = default)
         {
             // A tree contributes its branch list when lifting or mapping.
             public int Rank => Shape is "List" or "Tree" ? Nested + 1 : 0;
@@ -120,6 +121,7 @@ public static partial class Editing
                 env = env.SetItem(binding.Id, local);
                 node = binding.Body;
             }
+            if (!target && node is Name { Id: "if" or "and" or "or" } special && !env.ContainsKey(special.Id)) return "";
             var result = Infer(node, env);
             if (!target && node is Name or Call) observe?.Invoke(node, 0, result.Display);
             return result;
@@ -143,12 +145,14 @@ public static partial class Editing
                             "origin" => "Point", "x" or "y" or "z" or ":X" or ":Y" or ":Z" => "Vector",
                             "world_xy" or "world_yz" or "world_zx" => "Plane",
                             "pi" or "meter" => "Number",
-                            "true" or "false" => "Boolean",
+                            "true" => new Hint("Boolean", Known: Literal.True),
+                            "false" => new Hint("Boolean", Known: Literal.False),
                             _ => new Hint("", args => Invoke(name.Id, args), Shape: Signatures.Any(s => s.Name == name.Id) ? "Function" : "")
                         };
                     case Items items:
                         var children = items.Values.Select(item => Visit(item, env)).ToArray();
-                        if (children.Length == 0 || children.Any(t => t.Rank != children[0].Rank || t.Shape == "Tree"))
+                        if (children.Length == 0) return new Hint("", Shape: "List", Known: Literal.EmptyList);
+                        if (children.Any(t => t.Rank != children[0].Rank || t.Shape == "Tree"))
                             return new Hint("", Shape: "List");
                         // A literal empty branch does not contradict the other branches'
                         // leaf type. An unknown expression still prevents a guess.
@@ -183,7 +187,9 @@ public static partial class Editing
                         // An uncalled local function can contain the active caret.
                         if (probing && (declaredReturn != null || lambda.Types.Any(t => t != null)))
                         {
-                            var result = Apply(Enumerable.Repeat(new Hint(""), lambda.Parameters.Length).ToArray());
+                            int required = lambda.Parameters.Length;
+                            while (required > 0 && lambda.Defaults[required - 1] != null) required--;
+                            var result = Apply(Enumerable.Repeat(new Hint(""), required).ToArray());
                             if (result.Type != "") declaredReturn?.Invoke(lambda, result.Display);
                         }
                         return new Hint("", Apply, lambda, "Function");
@@ -221,6 +227,18 @@ public static partial class Editing
                 ReceiverRank = first.Rank;
                 return "";
             }
+            if (name == "if" && args.Length == 3)
+            {
+                var yes = args[1];
+                var no = args[2];
+                if (first.Known == Literal.True) return yes;
+                if (first.Known == Literal.False) return no;
+                // Matching function shapes do not imply matching closures. Keep
+                // the callable only when both paths reference the same value.
+                if (yes.Type != no.Type || yes.Shape != no.Shape || yes.Rank != no.Rank) return "";
+                if (!ReferenceEquals(yes.Apply, no.Apply)) return new Hint(yes.Type, Shape: yes.Shape, Nested: yes.Nested);
+                return yes with { Known = yes.Known == no.Known ? yes.Known : default };
+            }
             if (name == "overload")
                 return new Hint("", supplied =>
                 {
@@ -251,6 +269,8 @@ public static partial class Editing
             }
             if (name is "filter" or "sort_by" or "group_by" or "indices" or "partition" && args.Length == 2)
                 args[1].Apply?.Invoke([first.Item]); // Visit a cursor inside a predicate/key.
+            if (first.Known == Literal.EmptyList && args.Length == 1 &&
+                name is "first" or "last" or "average" or "min" or "max") return first;
             if (name is "first" or "last" or "at")
                 return first.Shape == "Tree" && name != "at" ? first.Item with { Shape = "Tree" } : first.Item;
             // Converting an ordinary list to a tree consumes nested levels as
@@ -303,7 +323,7 @@ public static partial class Editing
             }
             if (name is "map" or "branches" && args.Length == 2)
             {
-                var input = name == "branches" ? new Hint(a, Shape: "List") : first.Item;
+                var input = name == "branches" ? AsTree(first) with { Shape = "List" } : first.Item;
                 var mapped = args[1].Apply?.Invoke([input]) ?? new Hint("");
                 return name == "branches" ? mapped with { Shape = "Tree" }
                     : mapped.Wrapped(first.Shape == "Tree" ? "Tree" : "List");
@@ -320,7 +340,6 @@ public static partial class Editing
             }
             Hint result = name switch
             {
-                "if" when args.Length == 3 && b == args[2].Type && args[1].Shape == args[2].Shape && args[1].Rank == args[2].Rank => args[1],
                 "is_type" or "not" or "and" or "or" or "any" or "all" or "contains" => "Boolean",
                 "type_of" or "text" or "upper" or "lower" or "join" or "split" => "Text",
                 "range" or "series" or "indices" or "number" or "min" or "max" or "round" or "clamp"
@@ -342,6 +361,7 @@ public static partial class Editing
                 "mesh" or "set_vertex" or "triangulate" or "flip_mesh" => "Mesh",
                 "len" or "sum" or "average" or "paths" => "Number",
                 "==" or "!=" or ">" or "<" or ">=" or "<=" => "Boolean",
+                "+" when a == "Text" && b == "Text" => "Text",
                 "+" when (a,b) is ("Point", "Vector") or ("Vector", "Point") => "Point",
                 "-" when a == "Point" && b == "Vector" => "Point",
                 "-" when a == "Point" && b == "Point" => "Vector",
@@ -350,7 +370,7 @@ public static partial class Editing
                 "/" when a == "Vector" && b == "Number" => "Vector",
                 "+" or "-" or "*" or "/" or "%" when a == "Number" && b == "Number" => "Number",
                 "drop" or "distinct" or "mask" or "dispatch" or "partition"
-                    or "neg" or "move" or "rotate" or "lerp" or "transform" or "filter" or "sort_by" or "tree" or "reverse" or "take" or "chunk"
+                    or "-u" or "neg" or "move" or "rotate" or "lerp" or "transform" or "filter" or "sort_by" or "tree" or "reverse" or "take" or "chunk"
                     or "graft" or "flatten" => first,
                 _ => ""
             };
@@ -360,7 +380,7 @@ public static partial class Editing
             string shape = name switch
             {
                 "tree" or "graft" or "branches" => "Tree",
-                "range" when first.Shape == "Tree" => "Tree",
+                "range" or "series" or "join" when args.Any(h => h.Shape == "Tree") => "Tree",
                 "flatten" or "paths" or "range" or "series" => "List",
                 "sum" or "average" or "len" or "any" or "all" or "join"
                     or "polyline" or "mesh" or "bounds_all" => first.Shape == "Tree" ? "Tree" : "",
@@ -376,7 +396,7 @@ public static partial class Editing
             {
                 "chunk" or "partition" or "dispatch" => Math.Max(1, first.Rank),
                 "paths" => 1,
-                "range" => first.Rank,
+                "range" or "series" => args.Max(h => h.Rank),
                 "len" or "sum" or "average" or "any" or "all" or "join" => 0,
                 "subdivide_uv" => first.Rank + 1,
                 "split_curve" or "offset" or "intersections" or "divide" or "divide_length"
@@ -384,7 +404,7 @@ public static partial class Editing
                 "tree" or "graft" or "flatten" or "indices" or "mesh" or "bounds_all" => 0,
                 _ => Math.Max(0, args.Max(h => h.Rank) - 1)
             };
-            return result with { Shape = shape, Nested = nested };
+            return result with { Shape = shape, Nested = nested, Known = default };
         }
     }
 }

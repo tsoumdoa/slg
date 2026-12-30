@@ -107,8 +107,22 @@ internal sealed partial class BlockEditor
     {
         if (rowCount == 0 || placing || IsDisposed) return;
         int row = RowOf(index), col = Column(row, index);
-        FirstRow = Math.Clamp(FirstRow, Math.Max(0, row - rowCount + 1), row);
-        FirstColumn = Math.Clamp(FirstColumn, Math.Max(0, col - columns + 1), col);
+        int visibleRows = rowCount, visibleColumns = columns;
+        // A growing panel may extend past the canvas. Scroll the draft within
+        // the visible area without moving the block or panning the document.
+        if (grid > 0 && Parent is { } canvas)
+        {
+            float right = (canvas.ClientSize.Width - Left) / grid;
+            float bottom = (canvas.ClientSize.Height - Top) / grid;
+            visibleColumns = Math.Clamp((int)((right - 32) / PanelSyntax.Cell), 1, columns);
+            visibleRows = Math.Clamp((int)((bottom - originY) / PanelSyntax.Row), 1, rowCount);
+        }
+        // Undo can replace a scrolled draft with a much shorter one and
+        // leave its caret at EOF. Reveal the entire line when it fits.
+        if (rows[row].Length < visibleColumns && Column(row, starts[row] + rows[row].Length) < visibleColumns)
+            FirstColumn = 0;
+        FirstRow = Math.Clamp(FirstRow, Math.Max(0, row - visibleRows + 1), Math.Min(row, Math.Max(0, rows.Length - visibleRows)));
+        FirstColumn = Math.Clamp(FirstColumn, Math.Max(0, col - visibleColumns + 1), col);
         Parent?.Invalidate(Bounds);
     }
 
@@ -172,7 +186,7 @@ internal sealed partial class BlockEditor
         // SelectionStart always reports the lower endpoint. During a backwards
         // drag we need to follow the moving endpoint only, never the anchor.
         selectingOnCanvas = true;
-        try { code.Select(Math.Min(anchor, index), Math.Abs(index - anchor)); }
+        try { code.SelectFrom(anchor, index); }
         finally { selectingOnCanvas = false; }
         Follow(index);
     }

@@ -88,18 +88,28 @@ internal sealed partial class BlockEditor
         return true;
     }
 
+    // Read the live selection for both labels and navigation. Do not drop
+    // fields on temporary selection changes during a RichEdit replacement.
+    private (Snippet? Session, int Index) SelectedField()
+    {
+        if (snippetSession == null) return (null, -1);
+        int start = code.SelectionStart, end = start + code.SelectionLength;
+        for (var session = snippetSession; session != null; session = session.Parent)
+        {
+            int index = session.Slots.FindIndex(slot => start >= slot.Start && end <= slot.Start + slot.Length);
+            if (index >= 0) return (session, index);
+        }
+        return (null, -1);
+    }
+
     private bool NavigateSnippet(Keys key)
     {
         if (snippetSession == null) return false;
         if (key is not (Keys.Tab or (Keys.Shift | Keys.Tab) or Keys.Enter or Keys.Escape)) return false;
-        while (snippetSession != null)
-        {
-            int index = snippetSession.Slots.FindIndex(slot => code.SelectionStart >= slot.Start &&
-                code.SelectionStart + code.SelectionLength <= slot.Start + slot.Length);
-            if (index >= 0) { snippetSession.Index = index; break; }
-            snippetSession = snippetSession.Parent;
-        }
-        if (snippetSession is not { } session) return false;
+        var (session, index) = SelectedField();
+        snippetSession = session;
+        if (session == null) return false;
+        session.Index = index;
         if (key == Keys.Escape && choices.Visible) return false;
         if (choices.Visible && (key == Keys.Tab && explicitChoice || key == Keys.Enter && choices.SelectedIndex >= 0)) return false;
         HideChoices();
