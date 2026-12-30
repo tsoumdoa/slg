@@ -1,0 +1,18 @@
+// Helix | table lamp
+in { layers: Number, twist: Number, waist: Number }
+pitch = 12mm
+height = layers * pitch
+span = r -> interval(-r, r)
+fin = i -> {
+  t = i / (layers - 1)
+  w = (118 - waist * sin(t * 180deg)) * 1mm
+  frame = world_xy
+    |> rotate(t * twist * 1deg)
+    |> move(:Z, 22mm + i * pitch)
+  box(frame, span(w), span(w * 0.64), interval(0, 5mm))
+}
+fins = range(layers)
+  |> map(fin)
+diffuser = cylinder(point(0, 0, 16mm), 36mm, height)
+base = cylinder(86mm, 16mm)
+out { fins, diffuser, base }

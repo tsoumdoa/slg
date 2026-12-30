@@ -31,8 +31,17 @@ public static class Bench {
     b.Attributes.PerformLayout();
     return b;
  }
- public static void Run(string face){
+ public static void Run(string face,string helix){
     var lib=Slg.Geometry.Library(1000);
+    var lamp=Slg.Script.Compile(helix);
+    var inputs=new Dictionary<string,object>{{"layers",28d},{"twist",155d},{"waist",35d}};
+    Measure("Helix compile",()=>Slg.Script.Compile(helix),50);
+    Measure("Helix run unchanged",()=>lamp.RunOutputs(inputs,lib),30);
+    int tick=0;
+    Measure("Helix run changing twist",()=>{
+        inputs["twist"]=(double)(tick++ % 270);
+        lamp.RunOutputs(inputs,lib);
+    },30);
     var s=Slg.Script.Compile("width * 2");
     var values=new Dictionary<string,object>{{"width",42d}};
     Measure("Library",()=>Slg.Geometry.Library(1000));
@@ -98,4 +107,4 @@ public static class Bench {
 }
 "@
 Add-Type -TypeDefinition $code -CompilerOptions @('/optimize+','/nowarn:1701,1702') -ReferencedAssemblies ($refs + (Get-ChildItem "$PSHOME/ref/*.dll").FullName + @([Drawing.Graphics].Assembly.Location,[Windows.Forms.Control].Assembly.Location,[Windows.Forms.Keys].Assembly.Location,"$PSHOME/System.Windows.Forms.Primitives.dll","$PSHOME/System.Private.Windows.Core.dll","$PSHOME/System.Private.Windows.GdiPlus.dll"))
-[Bench]::Run([IO.File]::ReadAllText("$root/examples/face-picker.slg"))
+[Bench]::Run([IO.File]::ReadAllText("$root/examples/face-picker.slg"),[IO.File]::ReadAllText("$root/examples/helix.slg"))

@@ -25,6 +25,7 @@ function New-ExampleArchive($name, $count) {
 # Keep previews on ordinary GH parameters, so a user can hide any one result.
 # The numeric tree example uses a Panel to show values and addresses instead.
 $exampleOutputs = @{
+    helix='fins','diffuser','base'
     canopies='pads','posts','discs'
     terraces='beds','plants'
     braces='braces','low','high'

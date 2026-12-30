@@ -28,6 +28,11 @@ function New-CodePanel($name,$left,$y) {
     $c.CreateAttributes()
     $code=[IO.File]::ReadAllText("$PSScriptRoot/../examples/$name.slg").TrimEnd()
     [void]$c.GetType().GetMethod('ApplySource',36).Invoke($c,@($code))
+    if ($name -eq 'helix') {
+        $c.GetType().GetField('codeWidth',36).SetValue($c,[single]420)
+        $c.GetType().GetField('codeHeight',36).SetValue($c,[single]290)
+        $c.Attributes.ExpireLayout()
+    }
     if ($name -eq 'face-picker') {
         $c.GetType().GetField('codeWidth',36).SetValue($c,[single]340)
         $c.GetType().GetField('codeHeight',36).SetValue($c,[single]260)
@@ -50,6 +55,52 @@ function Get-SelectionBranch($outputs) {
     }
     return $branch
 }
+function Write-Helix {
+    $controls=@(
+        New-Control layers 8 48 28 0 28 125
+        New-Control twist -270 270 155 0 28 178
+        New-Control waist 0 54 35 0 28 231
+    )
+    $lamp=New-CodePanel helix 245 205
+    $values=[Collections.Generic.Dictionary[string,object]]::new()
+    for ($i=0;$i -lt $controls.Count;$i++) {
+        $slider=$controls[$i]
+        $port=$lamp.Params.Input[$i]
+        if ($port.NickName -cne $slider.NickName) { throw 'Helix input order changed' }
+        $port.AddSource($slider)
+        $values.Add($slider.NickName,[double]$slider.CurrentValue)
+    }
+    $parts=$controls+@($lamp)
+    $archive=New-ExampleArchive helix ($parts.Count+3)
+    $list=$archive.GetRootNode.FindChunk('Definition').FindChunk('DefinitionObjects')
+    for ($i=0;$i -lt $parts.Count;$i++) {
+        $part=$parts[$i]
+        $entry=$list.CreateChunk('Object',$i)
+        $entry.SetGuid('GUID',$part.ComponentGuid)
+        $entry.SetString('Name',$part.Name)
+        if (!$part.Write($entry.CreateChunk('Container'))) { throw "Write Helix object $i" }
+    }
+    Add-ExampleViewers $list helix @($lamp)
+    $path=Join-Path $folder 'helix.gh'
+    if (!$archive.WriteToFile($path,$true,$false)) { throw 'Write Helix' }
+    $read=[GH_IO.Serialization.GH_Archive]::new()
+    if (!$read.ReadFromFile($path)) { throw 'Read Helix' }
+    $list=$read.GetRootNode.FindChunk('Definition').FindChunk('DefinitionObjects')
+    Test-ExampleViewers $list helix $parts.Count
+    $reader=$list.FindChunk('Object',3).FindChunk('Container')
+    $script=[Slg.Script]::Compile($reader.GetString('SlgSource'))
+    $lib=[Slg.Geometry]::Library(1000)
+    foreach ($angle in 155,43,-270) {
+        $values['twist']=[double]$angle
+        $out=$script.RunOutputs($values,$lib)
+        $top=$out['fins'][-1]
+        if ($out['fins'].Length -ne 28 -or $top.Plane.Origin.Z -ne 346 -or
+            [Math]::Abs($top.Plane.XAxis.X-[Math]::Cos($angle*[Math]::PI/180)) -gt 1e-9 -or
+            $out['diffuser'].Radius -ne 36 -or $out['base'].Radius -ne 86) { throw "Helix failed at $angle degrees" }
+    }
+    Write-Output "$path verified (3 sliders, 28 fins, 3 viewers)"
+}
+Write-Helix
 foreach ($mode in 'mesh','solid') {
     $meshMode=$mode -eq 'mesh'
     $name=if ($meshMode) { 'mesh-faces' } else { 'slider-faces' }

@@ -50,6 +50,7 @@ The local Windows package includes fifteen Grasshopper definitions, including th
 | --- | --- |
 | [Workshop](docs/Workshop.md) | Change the shared end gap from 5 to 10 mm. Five rails totaling 3690 mm become four totaling 3350 mm. |
 | [Slider profile](examples/slider-profile.slg) | Open slider-faces.gh for a filleted extrusion and a downstream area and normal filter. |
+| [Helix lamp](examples/helix.gh) · [source](examples/helix.slg) | Use the current development build for bare outputs. Drag twist from 155° to 43° to relax the spiral. Layers controls height and waist narrows the middle. The fins intersect the diffuser in this concept model. |
 | [Mesh selector](examples/slider-mesh.slg) | Open mesh-faces.gh and lower minZ to 0.8 to include the sloping face. |
 | [Nearest parent](examples/parent-match.slg) | Sparse branches inherit factors by address, with one exact override. |
 | [Attractor](examples/attractor.slg) | Project seven anchors onto a sloping rail. The ties total about 13.333 m. |
@@ -278,7 +279,9 @@ pwsh -NoProfile -File tools/BuildExamples.ps1
 pwsh -NoProfile -File tools/Coverage.ps1
 ```
 
-PanelSmoke includes the host and v0.1 migration checks. EditorSmoke runs SolverSmoke using real components and trees with a test implementation of Grasshopper data access. BuildExamples creates and reads back fifteen definitions in `artifacts/Examples`. The two slider definitions are checked for wiring and parameters. Their native operations need Rhino. None of these starts Rhino or installs SLG.
+PanelSmoke includes the host and v0.1 migration checks. EditorSmoke runs SolverSmoke using real components and trees with a test implementation of Grasshopper data access. BuildExamples creates and reads back sixteen definitions in `artifacts/Examples`. Helix checks three twist angles. The Brep and mesh examples need Rhino for native operations. None of these starts Rhino or installs SLG.
+
+Run `pwsh -NoProfile -File tools/Performance.ps1` after a Release build to compare compilation, repeated evaluation and changing the Helix twist. The warm measurements report median batch time per operation and managed allocations on the calling thread. The Helix timings exclude Grasshopper scheduling, data conversion and Rhino viewport drawing.
 
 To run the optional kernel checks, use `pwsh -NoProfile -File tools/NativeSmoke.ps1` with licensed Rhino 8. This starts an isolated, time-limited RhinoCore worker. A startup timeout leaves those operations unverified.
 
