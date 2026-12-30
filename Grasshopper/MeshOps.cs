@@ -18,13 +18,8 @@ internal static class MeshOps
                         throw new ArgumentException($"Could not change vertex {i}.");
                     // Rhino accepts collinear faces as valid. Check the stored
                     // positions, since a single-precision mesh may round p.
-                    var points = copy.Vertices;
-                    foreach (int index in points.GetVertexFaces((int)i) ?? [])
-                    {
-                        var face = copy.Faces[index];
-                        ValidateFace(index, points.Point3dAt(face.A), points.Point3dAt(face.B),
-                            points.Point3dAt(face.C), face.IsQuad ? points.Point3dAt(face.D) : null);
-                    }
+                    foreach (int index in copy.Vertices.GetVertexFaces((int)i) ?? [])
+                        ValidateFace(copy, index);
                 }),
             _ => throw new ArgumentException("Expected set_vertex(mesh, zero-based vertex index, point).")
         });
@@ -32,6 +27,9 @@ internal static class MeshOps
         {
             if (copy.Faces.QuadCount > 0 && !copy.Faces.ConvertQuadsToTriangles())
                 throw new ArgumentException("Could not triangulate the mesh.");
+            // A nonzero quad normal does not guarantee both triangles have area.
+            int count = copy.Faces.Count;
+            for (int i = 0; i < count; i++) ValidateFace(copy, i);
         }) : throw new ArgumentException("Expected triangulate(mesh)."));
         lib["flip_mesh"] = (Native)(args => args is [Mesh mesh]
             ? Edit(mesh, copy => copy.Flip(true, true, true))
@@ -63,25 +61,29 @@ internal static class MeshOps
 
     private static Tree AlignFaces(Tree vertices, Tree faces)
     {
-        // Empty lists and flat faces stay at their vertex path even when a
-        // sibling mesh has multiple faces. Child indices arrive in numeric order.
+        // A face row can coincide with a second mesh's vertex path. Resolve
+        // descendants first. If that mesh already has child rows, the row at
+        // its own path must belong to its parent. Otherwise keep an exact match.
         var aligned = new Dictionary<string, object[]>();
-        var children = new Dictionary<string, List<object>>();
-        foreach (var (path, indices) in faces.Branches)
+        var children = new Dictionary<string, Stack<object>>();
+        foreach (var (path, indices) in faces.Branches.Reverse())
         {
-            if (vertices.Branches.ContainsKey(path))
+            bool nested = children.ContainsKey(path);
+            if (!nested && vertices.Branches.ContainsKey(path))
             {
                 aligned.Add(path, indices);
                 continue;
             }
             int split = path.LastIndexOf(';');
             if (split < 0 || !vertices.Branches.ContainsKey(path[..split]) || !indices.All(i => i is double))
+            {
+                if (nested)
+                    throw new InvalidOperationException($"Tree path mismatch. Mesh {{{path}}} has both a face branch and nested faces. Use one layout per mesh.");
                 throw new InvalidOperationException($"Tree path mismatch. Face branch {{{path}}} needs matching vertices at the same path or its direct parent.");
+            }
             string parent = path[..split];
-            if (faces.Branches.ContainsKey(parent))
-                throw new InvalidOperationException($"Tree path mismatch. Mesh {{{parent}}} has both a face branch and nested face {{{path}}}. Use one layout per mesh.");
-            if (!children.TryGetValue(parent, out var rows)) children.Add(parent, rows = []);
-            rows.Add(indices);
+            if (!children.TryGetValue(parent, out var rows)) children.Add(parent, rows = new());
+            rows.Push(indices); // ToArray restores numeric face order.
         }
         foreach (var (parent, rows) in children) aligned.Add(parent, rows.ToArray());
         return new Tree(aligned);
@@ -142,6 +144,14 @@ internal static class MeshOps
             if (copy.Faces.Count != indices.Length)
                 throw new ArgumentException("Could not add all mesh faces.");
         });
+    }
+
+    private static void ValidateFace(Mesh mesh, int index)
+    {
+        var points = mesh.Vertices;
+        var face = mesh.Faces[index];
+        ValidateFace(index, points.Point3dAt(face.A), points.Point3dAt(face.B),
+            points.Point3dAt(face.C), face.IsQuad ? points.Point3dAt(face.D) : null);
     }
 
     private static void ValidateFace(int i, Point3d a, Point3d b, Point3d c, Point3d? d)

@@ -109,6 +109,15 @@ public static class SelectionProbe {
     if ((Read-InlineProperty 'FirstRow') -ne 3 -or (Read-InlineProperty 'FirstColumn') -lt 20) {
         throw 'Caret left the canvas at the bottom right edge'
     }
+    # A four-line panel fits only one row above the bottom edge at this zoom.
+    Invoke-EditorMethod $editor 'SetGrid' @(4, 28, [single]6, 0)
+    if (!(Read-InlineProperty 'CanScrollRows')) { throw 'Clipped rows cannot be reached by wheel' }
+    Invoke-EditorMethod $editor 'ScrollRows' @(3)
+    if ((Read-InlineProperty 'FirstRow') -ne 3) { throw 'Scrolling down at EOF jumped up' }
+    Invoke-EditorMethod $editor 'ScrollRows' @(-3)
+    if (Read-InlineProperty 'FirstRow') { throw 'Wheel could not reach the first row' }
+    Invoke-EditorMethod $editor 'ScrollRows' @(3)
+    if ((Read-InlineProperty 'FirstRow') -ne 3) { throw 'Wheel could not reach the last row' }
     $code.Text = '1'
     $code.SelectAll()
     $code.SelectedText = '123456789'

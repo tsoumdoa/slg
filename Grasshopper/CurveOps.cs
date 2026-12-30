@@ -29,7 +29,7 @@ internal static class CurveOps
         {
             Brep b => Area(AreaMassProperties.Compute(b)),
             BrepFace face => FaceArea(face),
-            Surface s => Area(AreaMassProperties.Compute(s)),
+            Surface s => SurfaceArea(s),
             Mesh m => Area(AreaMassProperties.Compute(m)), _ => null
         });
         Extend(lib, ".vertices", item => item switch
@@ -107,6 +107,15 @@ internal static class CurveOps
         // The underlying surface includes material removed by trimming.
         using var part = face.DuplicateFace(false) ?? throw new ArgumentException("Invalid face.");
         return Area(AreaMassProperties.Compute(part));
+    }
+
+    private static double SurfaceArea(Surface surface)
+    {
+        // Rhino can return null for valid multi-span extrusions, including
+        // rectangular walls. The Brep overload integrates those spans.
+        if (AreaMassProperties.Compute(surface) is { } properties) return Area(properties);
+        using var brep = Brep.CreateFromSurface(surface);
+        return Area(brep == null ? null : AreaMassProperties.Compute(brep));
     }
 
     private static double Area(AreaMassProperties? properties)

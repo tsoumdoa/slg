@@ -8,7 +8,11 @@ internal sealed partial class BlockEditor
     private int[] starts = [0];
     private string?[] expanded = [null];
     internal bool CodeFocused => code.Focused;
-    internal bool CanScrollRows => rows.Length > rowCount;
+    private int VisibleRows => grid > 0 && rowCount > 0 && Parent is { } canvas
+        ? Math.Clamp((int)(((canvas.ClientSize.Height - Top) / grid - originY) / PanelSyntax.Row), 1, rowCount)
+        : rowCount;
+    internal bool CanScrollRows => rows.Length > VisibleRows;
+    internal bool HasRowsBelow => FirstRow + VisibleRows < rows.Length;
     internal int LongestRowColumns { get; private set; }
     internal Action? DraftChanged { get; set; }
     private int rowCount, columns, anchor;
@@ -107,15 +111,13 @@ internal sealed partial class BlockEditor
     {
         if (rowCount == 0 || placing || IsDisposed) return;
         int row = RowOf(index), col = Column(row, index);
-        int visibleRows = rowCount, visibleColumns = columns;
+        int visibleRows = VisibleRows, visibleColumns = columns;
         // A growing panel may extend past the canvas. Scroll the draft within
         // the visible area without moving the block or panning the document.
         if (grid > 0 && Parent is { } canvas)
         {
             float right = (canvas.ClientSize.Width - Left) / grid;
-            float bottom = (canvas.ClientSize.Height - Top) / grid;
             visibleColumns = Math.Clamp((int)((right - 32) / PanelSyntax.Cell), 1, columns);
-            visibleRows = Math.Clamp((int)((bottom - originY) / PanelSyntax.Row), 1, rowCount);
         }
         // Undo can replace a scrolled draft with a much shorter one and
         // leave its caret at EOF. Reveal the entire line when it fits.
@@ -130,7 +132,7 @@ internal sealed partial class BlockEditor
     {
         ClearCanvasTip();
         HideChoices();
-        int next = Math.Clamp(FirstRow + delta, 0, Math.Max(0, rows.Length - rowCount));
+        int next = Math.Clamp(FirstRow + delta, 0, Math.Max(0, rows.Length - VisibleRows));
         if (next == FirstRow) return;
         FirstRow = next;
         Parent?.Invalidate(Bounds);

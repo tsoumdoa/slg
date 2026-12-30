@@ -13,7 +13,7 @@ This produces four uncapped surfaces. The last three radii are all 200 mm. The p
 
 ## Try it
 
-For the beta, open Rhino’s **PackageManager**, enable pre-releases and install **slg**. Restart Rhino. Download the [release ZIP](https://github.com/tsoumdoa/slg/releases/tag/v0.0.1-beta.2) for the 15 example definitions. If you used PackageManager, skip steps 1 and 2 to avoid duplicate plug-ins.
+For the beta, open Rhino’s **PackageManager**, enable pre-releases and install **slg**. Restart Rhino. Download the [release ZIP](https://github.com/tsoumdoa/slg/releases/tag/v0.0.1-beta.3) for the 15 example definitions. If you used PackageManager, skip steps 1 and 2 to avoid duplicate plug-ins.
 
 1. Build below or download the Windows artifact from a successful Actions run. Unblock a downloaded ZIP in Windows Properties before extracting it.
 2. Open Grasshopper's **File → Special Folders → Components Folder**. Close Rhino. Put **Slg.Grasshopper.gha** and **Slg.Core.dll** together in an SLG subfolder there, then reopen Rhino.
@@ -68,9 +68,11 @@ In Canopies, edit the middle block and type `pads.` to see rectangle members. Tr
 
 Try [landings.slg](examples/landings.slg) for a four-block example that turns floor heights into geometry. The [functional guide](docs/Functional.md) walks through local bindings, accumulators, list pairing and grouping.
 
-## Editing blocks in v0.0.1-beta.2
+## Editing blocks in v0.0.1-beta.3
 
 SLG blocks never draw in Rhino viewports, even with Preview enabled. Right-click **Show output in Rhino** and choose an output to add a separate wired Geometry parameter. You can undo this in Grasshopper. For styling, wire Custom Preview yourself. The optional wireframe inside the canvas panel is independent.
+
+Use **+ In** and **+ Out** in the expanded header to add a typed or untyped input or an output expression. Double-click a socket label to rename or remove it. The same controls are available under **Inputs and outputs** on the component menu. Changes update the source and can be undone. Finish editing the script first.
 
 Use `in { profile: Curve, height: Number }` on the first code line to declare sockets. Run with Ctrl+Enter and connect the wires. To rename a connected input, change its declaration to `rise: Number from height` and update its uses to `rise`. Run once to transfer the socket and remove the rename clause. See [input guards and renames](docs/Inputs.md#declare-and-rename-inputs).
 
@@ -82,9 +84,9 @@ Hover a name or move the caret onto it for its inferred type. **F1** opens the s
 
 Start a script with a `//` comment to title the panel. Drag the lower-right corner to resize. Right-click **Fit panel to code** to restore automatic sizing. The header minus and plus collapse and expand while keeping the sockets available. Automatic previews show up to 12 rows and 96 characters per row. Resize to see more.
 
-Double-click a line to edit it in place. Opening a panel keeps its frame and text in place. Auto-sized panels grow from their top-left corner when you type more code. Manually sized and collapsed panels scroll instead. Drag the SLG logo to move the block. Hover over the line numbers or header for details. Below about 42% zoom the overview skips tiny text until the draft changes.
+Double-click a line to edit it in place. Look for the green Run button and the EDIT indicator in the header. A dot marks unsaved changes. Small panels use a green dot that turns amber when edited. Opening a panel keeps its frame and text in place. Auto-sized panels grow from their top-left corner when you type more code. Manually sized and collapsed panels scroll instead. Drag the SLG logo to move the block. Hover over the line numbers or header for details. Below about 42% zoom the overview skips tiny text until the draft changes.
 
-**Format**, **Cancel** and **▶ Run** share the existing header. Clicking outside or pressing Esc closes a clean editor. For changed drafts, choose **Keep editing**, **Discard** or **Run**. A document switch keeps the draft in memory for the next edit of that unchanged block. Only Run writes code into the definition. Right-click **Edit SLG…** for the separate dialog, including the leading title comment.
+**Format**, **Cancel** and **▶ Run** share the existing header. Clicking outside or pressing Esc closes a clean editor. For changed drafts, choose **Keep editing**, **Discard** or **Run**. A document switch keeps the draft in memory for the next edit of that unchanged block. Run commits the script draft. Use the normal Grasshopper Save command to save the definition. Right-click **Edit SLG…** for the separate dialog, including the leading title comment.
 
 On a fresh, unwired starter block, **Insert example** offers slider inputs, rounded extrusion, filtering and parent matching. Amber sockets flag connected or populated parameters no longer referenced. Use `out { area from R: width * height }` to rename an existing result without breaking its wire. Type `from ` to see available names.
 
@@ -92,7 +94,7 @@ On a fresh, unwired starter block, **Insert example** offers slider inputs, roun
 | --- | --- |
 | F2 on the selected block | Open the inline editor when the canvas forwards the key |
 | Enter, click or Ctrl+Tab | Insert the highlighted example and select its first argument. An empty pipe with no highlight keeps Enter as a newline. |
-| Shift+Enter | Insert an indented newline even when suggestions are open |
+| Ctrl+Shift+Enter | Insert an indented newline even when suggestions are open |
 | Ctrl+/ | Toggle line comments. A first-line `/// ` comment stays in the text so it can be uncommented inline |
 | Ctrl+S | Show a draft warning. Run first, then save the definition in Grasshopper |
 | Tab and Shift+Tab inside a snippet | Move through argument placeholders. Tab after the final field or Enter with the list closed moves past the call |
@@ -102,7 +104,7 @@ On a fresh, unwired starter block, **Insert example** offers slider inputs, roun
 | Up / Down or Page Up / Page Down, then Tab | Complete the name, with empty parentheses for calls. A callback slot inserts the bare function |
 | F8 or click an error | Select the underlined token. Shared module errors belong to the connected Panel |
 | Ctrl+Shift+F | Format a valid draft, aligning pipes two spaces inside their enclosing expression |
-| Ctrl+Enter | Format, update sockets and run as one undo event |
+| Shift+Enter or Ctrl+Enter | Format, update sockets and run as one undo event |
 | Esc | Close suggestions, then review or cancel the draft |
 
 A coral wave marks the offending token in the editor and the last runtime failure on the saved panel. Try `circel(origin, 1m)` to see the suggested correction. Syntax errors appear while typing. Runtime checks run on solve. Editing clears stale runtime messages.

@@ -76,7 +76,7 @@ public sealed partial class BlockComponent
         private static readonly string[] Actions = ["Format", "Cancel", "▶ Run"];
         private static readonly string[] ShortActions = ["≡", "×", "▶"];
         internal int HoverAction { get; set; } = -1;
-        private float ActionWidth => Bounds.Width >= 400 ? 49 : 21;
+        private float ActionWidth => Bounds.Width >= 330 ? 49 : 21;
         internal RectangleF HintBounds =>
             new(Bounds.Left + 54, Bounds.Top, Math.Max(0, Bounds.Width - 82 - 3 * ActionWidth), Header);
         internal RectangleF ActionBox(int i) =>
@@ -146,6 +146,9 @@ public sealed partial class BlockComponent
             m_innerBounds = new RectangleF(Pivot.X - w / 2, Pivot.Y - (h + Header + footer) / 2 + Header, w, h);
             if (!draftSize.IsEmpty && !resized && !owner.compact)
                 m_innerBounds.Size = draftSize;
+            for (int i = 0; i < owner.Params.Input.Count - 1; i++)
+                LinkLabel(owner.Params.Input[i], true);
+            foreach (var output in owner.Params.Output) LinkLabel(output, false);
             LayoutInputParams(owner, m_innerBounds);
             LayoutOutputParams(owner, m_innerBounds);
             // Reserve room for complete port labels even when GH abbreviates them.
@@ -155,6 +158,12 @@ public sealed partial class BlockComponent
             Bounds = RectangleF.FromLTRB(body.Left, body.Top - Header, body.Right, body.Bottom + footer);
             toggle = new RectangleF(Bounds.Right - 25, Bounds.Top, 25, Header);
             owner.positionEditor?.Invoke();
+
+            void LinkLabel(IGH_Param port, bool input)
+            {
+                if (port.Attributes is not SocketLabel existing || existing.Parent != this)
+                    port.Attributes = new SocketLabel(port, this, owner, input);
+            }
         }
 
         private static void ExpandPorts(List<IGH_Param> ports, bool input)
@@ -220,23 +229,44 @@ public sealed partial class BlockComponent
             }
             if (!overview) g.DrawString("SLG", bold, state, new RectangleF(box.Left + 26, box.Top, 26, Header), fmt);
             float badge = folded.Length == 0 || scrub != null ? 0 : 60;
+            float controls = 0;
+            if (CanEditPorts && scrub == null)
+            {
+                controls = 2 * AddWidth;
+                g.DrawString("+ In", bold, ivory, AddBox(true), palette.Center);
+                g.DrawString("+ Out", bold, sage, AddBox(false), palette.Center);
+                if (box.Width < 300) badge = 0;
+            }
+            float editMark = 0;
             if (owner.inline is { } editor)
             {
                 badge = ActionWidth * 3;
                 fmt = palette.Center;
                 var labels = ActionWidth < 44 ? ShortActions : Actions;
+                editMark = box.Width - 82 - badge >= 92 ? 36 : 12;
+                float markX = ActionBox(0).Left - editMark;
+                if (editMark > 12)
+                    g.DrawString(editor.Dirty ? "EDIT •" : "EDIT", bold, editor.Dirty ? amber : sage,
+                        new RectangleF(markX, box.Top, editMark, Header), fmt);
+                else g.FillEllipse(editor.Dirty ? amber : sage, markX + 2, box.Top + 9, 5, 5);
                 for (int i = 0; i < 3; i++)
                 {
                     var action = ActionBox(i);
-                    if (HoverAction == i) g.FillRectangle(palette.Selection, action);
-                    g.DrawString(labels[i], i == 2 ? bold : ui, i == 2 ? sage : ivory, action, fmt);
+                    if (i == 2)
+                    {
+                        var fill = action;
+                        fill.Inflate(-1, -3);
+                        g.FillRectangle(HoverAction == i ? ivory : sage, fill);
+                    }
+                    else if (HoverAction == i) g.FillRectangle(palette.Selection, action);
+                    g.DrawString(labels[i], i == 2 ? bold : ui, i == 2 ? paper : ivory, action, fmt);
                 }
                 if (editor.CanScrollRows)
                 {
-                    bool above = editor.FirstRow > 0, below = editor.FirstRow + VisibleRows < editor.RowTotal;
+                    bool above = editor.FirstRow > 0, below = editor.HasRowsBelow;
                     var boxHint = HintBounds;
                     g.DrawString(above && below ? "↕" : above ? "↑" : "↓", bold, sage,
-                        new RectangleF(boxHint.Right - 12, boxHint.Y, 12, boxHint.Height), fmt);
+                        new RectangleF(boxHint.Right - editMark - 12, boxHint.Y, 12, boxHint.Height), fmt);
                     badge += 12;
                 }
                 fmt = palette.Left;
@@ -248,7 +278,7 @@ public sealed partial class BlockComponent
                 DrawFrame();
                 return;
             }
-            float available = Math.Max(0, box.Width - 82 - badge);
+            float available = Math.Max(0, box.Width - 82 - badge - controls - editMark);
             var caption = title;
             var captionInk = ivory;
             if (draft != null)
@@ -269,13 +299,13 @@ public sealed partial class BlockComponent
                 caption = warning;
                 captionInk = palette.Warning.Accent;
             }
-            g.DrawString(scrub == null ? caption : $"{scrub.Value}   ↔   Esc cancels",
+            if (available >= 20) g.DrawString(scrub == null ? caption : $"{scrub.Value}   ↔   Esc cancels",
                 scrub == null ? ui : bold, scrub == null ? captionInk : amber,
                 new RectangleF(box.Left + 54, box.Top, available, Header), fmt);
             if (badge > 0 && owner.positionEditor == null)
             {
                 fmt = palette.Right;
-                g.DrawString(folded, ui, muted, new RectangleF(toggle.Left - badge, box.Top, badge - 4, Header), fmt);
+                g.DrawString(folded, ui, muted, new RectangleF(toggle.Left - badge - controls, box.Top, badge - 4, Header), fmt);
             }
             float tx = toggle.Left + 12, ty = toggle.Top + Header / 2;
             g.DrawLine(glyph, tx - 4, ty, tx + 4, ty);
@@ -378,6 +408,13 @@ public sealed partial class BlockComponent
 
         public override void SetupTooltip(PointF point, GH_TooltipDisplayEventArgs e)
         {
+            if (AddHit(point) is bool input)
+            {
+                e.Title = input ? "Add input" : "Add output";
+                e.Text = input ? "Declare a name and optional type. Double-click a label to rename or remove it."
+                    : "Give the new output a name and an expression. Double-click a label to rename or remove it.";
+                return;
+            }
             if (owner.inline == null && (toggle.Contains(point) || OnGrip(point)))
             {
                 e.Title = OnGrip(point) ? "Resize SLG panel" : owner.compact ? "Expand SLG panel" : "Collapse SLG panel";
@@ -391,6 +428,11 @@ public sealed partial class BlockComponent
         public override GH_ObjectResponse RespondToMouseDown(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
             if (scrub != null) return EndScrub(sender, false);
+            if (e.Button == MouseButtons.Left && sender.Viewport.Zoom * 12 >= 5 && AddHit(e.CanvasLocation) is bool input)
+            {
+                owner.EditPort(sender, input, null);
+                return GH_ObjectResponse.Handled;
+            }
             if (e.Button == MouseButtons.Left && Control.ModifierKeys.HasFlag(Keys.Alt) && BeginScrub(sender, e))
                 return GH_ObjectResponse.Capture;
             if (e.Button == MouseButtons.Left && OnGrip(e.CanvasLocation))
@@ -438,7 +480,8 @@ public sealed partial class BlockComponent
             if (dragStart is not PointF start)
             {
                 if (owner.inline == null && e.Button == MouseButtons.None &&
-                    (toggle.Contains(e.CanvasLocation) || OnGrip(e.CanvasLocation)))
+                    (toggle.Contains(e.CanvasLocation) || OnGrip(e.CanvasLocation) ||
+                        sender.Viewport.Zoom * 12 >= 5 && AddHit(e.CanvasLocation) != null))
                 {
                     Cursor.Current = OnGrip(e.CanvasLocation) ? Cursors.SizeNWSE : Cursors.Hand;
                     return GH_ObjectResponse.Handled;
@@ -493,6 +536,7 @@ public sealed partial class BlockComponent
         public override GH_ObjectResponse RespondToMouseDoubleClick(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
             if (e.Button != MouseButtons.Left) return base.RespondToMouseDoubleClick(sender, e);
+            if (AddHit(e.CanvasLocation) != null || EditLabel(sender, e.CanvasLocation)) return GH_ObjectResponse.Handled;
             if (!toggle.Contains(e.CanvasLocation) && !OnGrip(e.CanvasLocation) && !Control.ModifierKeys.HasFlag(Keys.Alt))
                 owner.EditInline(sender, e.CanvasLocation);
             return GH_ObjectResponse.Handled;

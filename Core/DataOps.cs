@@ -66,9 +66,13 @@ public static class DataOps
             double stop = Num(a.Length == 1 ? a[0] : a[1]);
             double step = a.Length == 3 ? Num(a[2]) : 1;
             if (step == 0) throw new ArgumentException("Step must not be zero.");
-            double n = Math.Max(0, Math.Ceiling((stop - start) / step));
-            // A floating-point quotient can round just above an integer.
-            if (n > 0 && (step > 0 ? start + (n - 1) * step >= stop : start + (n - 1) * step <= stop)) n--;
+            double steps = (stop - start) / step;
+            double n = Math.Max(0, Math.Ceiling(steps));
+            // Unit conversion and division can put a whole step count just above
+            // an integer even when the reconstructed endpoint falls just short.
+            // Allow two representable increments, never snapping a short range to zero.
+            if (n > 1 && steps <= Math.BitIncrement(Math.BitIncrement(n - 1))) n--;
+            else if (n > 0 && (step > 0 ? start + (n - 1) * step >= stop : start + (n - 1) * step <= stop)) n--;
             return Series(start, step, Count(n, 100_000));
         }));
 

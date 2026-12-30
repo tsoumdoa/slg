@@ -97,6 +97,22 @@ internal sealed partial class BlockEditor : Form
     private bool HandleCommand(Keys keyData)
     {
         if (code.Composing) return false;
+        if (keyData is (Keys.Control | Keys.Enter) or (Keys.Shift | Keys.Enter))
+        {
+            ApplyCode();
+            return true;
+        }
+        // An unselected popup promises a newline, even inside a snippet.
+        // Consume the key here so RichEdit cannot dispatch it to the field twice.
+        if (choices.Visible && choices.SelectedIndex < 0)
+        {
+            if (keyData == (Keys.Control | Keys.Tab)) return true;
+            if (keyData == Keys.Enter)
+            {
+                HideChoices();
+                return HandleIndent(keyData, forceNewline: SelectedField().Session != null);
+            }
+        }
         if (NavigateSnippet(keyData)) return true;
         if (keyData == (Keys.Control | Keys.S)) ShowSaveNotice();
         else if (keyData == Keys.F1)
@@ -106,7 +122,6 @@ internal sealed partial class BlockEditor : Form
             LanguageReference.ShowFor(this, query);
         }
         else if (keyData == (Keys.Control | Keys.Space)) Suggest(true);
-        else if (keyData == (Keys.Control | Keys.Enter)) ApplyCode();
         else if (keyData == (Keys.Control | Keys.Shift | Keys.F)) FormatCode();
         else if (keyData == Keys.F8) JumpToDiagnostic();
         else if (choices.Visible && keyData is Keys.Up or Keys.Down or Keys.PageUp or Keys.PageDown)
@@ -116,11 +131,6 @@ internal sealed partial class BlockEditor : Form
             int step = keyData is Keys.PageUp or Keys.PageDown ? Math.Max(1, choices.Height / choices.ItemHeight) : 1;
             if (keyData is Keys.Up or Keys.PageUp) step = -step;
             choices.SelectedIndex = Math.Clamp(choices.SelectedIndex + step, 0, choices.Items.Count - 1);
-        }
-        else if (choices.Visible && keyData == Keys.Enter && choices.SelectedIndex < 0)
-        {
-            HideChoices();
-            return HandleIndent(keyData);
         }
         else if (choices.Visible && (keyData == Keys.Enter || keyData == (Keys.Control | Keys.Tab))) InsertExample();
         else if (choices.Visible && keyData == Keys.Tab && choices.SelectedIndex < 0)
@@ -200,12 +210,14 @@ internal sealed partial class BlockEditor : Form
     internal void ReportError(string message)
     {
         diagnosticOffset = -1;
-        var location = CodeDiagnostic.Locate(message, code.Lines);
+        // RichEdit counts vertical tabs and form feeds as visual breaks.
+        // Parser coordinates count only logical SLG lines.
+        var lines = Source.Split('\n');
+        var location = CodeDiagnostic.Locate(message, lines);
         if (location is { } marker)
         {
-            int first = code.GetFirstCharIndexFromLine(marker.Line - 1);
-            if (first >= 0) diagnosticOffset = first + marker.Column - 1;
-            else if (marker.Line == 1 && code.TextLength == 0) diagnosticOffset = 0;
+            diagnosticOffset = marker.Column - 1;
+            for (int i = 0; i < marker.Line - 1; i++) diagnosticOffset += lines[i].Length + 1;
         }
         code.Mark(diagnosticOffset, location?.Length ?? 0);
         error = ShiftLines(message, firstLine);

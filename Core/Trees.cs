@@ -156,6 +156,47 @@ public static class Shapes
         throw new InvalidOperationException($"Tree path mismatch. One tree has no branch {{{missing}}}.");
     }
 
+    // Finish each branch, including all its nested rows, before the next path.
+    // Synthesizing addresses here could interleave or collide with real children.
+    internal static object[] Flatten(object value)
+    {
+        // Count before allocating so a shared sublist cannot bypass the budget.
+        int count = Walk(value, null);
+        ExpansionBudget.Reserve(count);
+        if (count == 0) return [];
+        var result = new object[count];
+        Walk(value, result);
+        return result;
+
+        static int Walk(object root, object[]? destination)
+        {
+            long remaining = ExpansionBudget.Limit;
+            int index = 0;
+            Visit(root, 0);
+            return index;
+
+            void Visit(object item, int depth)
+            {
+                if (--remaining < 0) throw new InvalidOperationException("Flatten input too large.");
+                if (item is Tree tree)
+                {
+                    CheckDepth(depth);
+                    foreach (var branch in tree.Branches.Values) Visit(branch, depth + 1);
+                }
+                else if (item is object[] items)
+                {
+                    CheckDepth(depth);
+                    foreach (var child in items) Visit(child, depth + 1);
+                }
+                else
+                {
+                    if (destination != null) destination[index] = item;
+                    index++;
+                }
+            }
+        }
+    }
+
     /// <summary>Materialize nested lists at the host boundary without renumbering existing paths.</summary>
     public static Tree ToTree(object value)
     {

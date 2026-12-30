@@ -5,7 +5,7 @@ internal sealed partial class BlockEditor
     private const string IndentStep = "  ";
 
     // Suggestion acceptance, IME and snippet navigation take priority.
-    private bool HandleIndent(Keys keyData)
+    private bool HandleIndent(Keys keyData, bool forceNewline = false)
     {
         if (ActiveControl != code || code.ReadOnly) return false;
         var key = keyData & Keys.KeyCode;
@@ -15,7 +15,8 @@ internal sealed partial class BlockEditor
             || keyData == (Keys.Control | Keys.Shift | Keys.Space)) return true;
 
         bool comment = modifiers == Keys.Control && key is Keys.OemQuestion or Keys.Divide;
-        if (!comment && (key is not (Keys.Tab or Keys.Enter) || modifiers is not (Keys.None or Keys.Shift)))
+        forceNewline |= keyData == (Keys.Control | Keys.Shift | Keys.Enter);
+        if (!comment && !forceNewline && keyData is not (Keys.Enter or Keys.Tab or (Keys.Shift | Keys.Tab)))
             return false;
         int start = code.SelectionStart, length = code.SelectionLength;
         if (key == Keys.Tab && toolbar != 0 && length == 0) return false; // modal focus traversal
@@ -30,7 +31,7 @@ internal sealed partial class BlockEditor
             string token = PanelSyntax.Tokens.Matches(before).LastOrDefault()?.Value ?? "";
             bool opens = token is "(" or "[" or "{";
             bool deepen = opens || token is "=" or "->" or ":" or "|>";
-            if (!deepen && indent.Length == 0 && modifiers == Keys.None) return false;
+            if (!deepen && indent.Length == 0 && !forceNewline) return false;
             string insert = "\n" + indent + (deepen ? IndentStep : "");
             int caret = start + insert.Length;
             if (opens && start + length < text.Length &&

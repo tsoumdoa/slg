@@ -16,7 +16,7 @@ profile
 
 Run with Ctrl+Enter. Wire four sliders with values 4000, 2500, 250 and 3000. Connect the result to a Geometry parameter to preview it. Ctrl+S while editing only displays a reminder. Run before saving your definition.
 
-The popup shows what Enter will insert. If you already typed arguments, completion keeps them. Tab on a highlighted suggestion completes the name only. A function passed to `map` or `pairwise` stays a function, as in `pairwise(line)`. Press Shift+Enter to continue typing on another line.
+The popup shows what Enter will insert. If you already typed arguments, completion keeps them. Tab on a highlighted suggestion completes the name only. A function passed to `map` or `pairwise` stays a function, as in `pairwise(line)`. Press Ctrl+Shift+Enter to force a newline. Shift+Enter or Ctrl+Enter formats and runs the draft.
 
 ## Build a sequence of levels
 

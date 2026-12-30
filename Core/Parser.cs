@@ -6,7 +6,7 @@ namespace Slg;
 
 public sealed class Parser
 {
-    private readonly record struct Token(string Text, int Line, int Column, int Position = 0);
+    internal readonly record struct Token(string Text, int Line, int Column, int Position = 0);
     internal static readonly Regex Lexeme = new(
         """\G(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|[ \t]+|\r\n?|\n|//[^\r\n]*|[A-Za-z_][A-Za-z_0-9]*|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[A-Za-z]*|\|>|->|==|!=|<=|>=|[-+*/%(),;.=<>{}:\[\]])""",
         RegexOptions.CultureInvariant);
@@ -85,6 +85,14 @@ public sealed class Parser
 
     public static Expr Parse(string source) => new Parser(source).Program();
 
+    private int resultStart;
+    internal static (Expr Program, List<Token> Tokens, int ResultStart) ParseForPorts(string source)
+    {
+        var parser = new Parser(source);
+        var program = parser.Program();
+        return (program, parser.tokens, parser.resultStart);
+    }
+
     // Only closers inserted by the editor may stand in for a missing result.
     private int syntheticStart = int.MaxValue;
     internal static Expr ParseProbe(string source, int syntheticStart) =>
@@ -140,6 +148,7 @@ public sealed class Parser
                 throw Error(Current, "Start the expression after in { ... } on a new line");
         }
         var bindings = ReadBindings(defined);
+        resultStart = index;
         Expr result;
         if (module)
         {

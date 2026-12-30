@@ -118,10 +118,12 @@ public sealed partial class Script
                     // while plane(...) and map(points, plane) use the constructor.
                     bool receives = call.IsPipe || call.Target is Name member && member.Id.StartsWith('.');
                     // Offset and mesh are common GH input names predating these functions.
-                    // In a callback position keep the function available as a value.
+                    // Only the built-in owns callback slots. A local or module
+                    // function with the same name can take ordinary wire data.
+                    bool builtin = call.Target is Name op && !scope.Contains(op.Id);
                     for (int i = 0; i < call.Args.Length; i++)
                     {
-                        Visit(call.Args[i], scope, receives && i == 0, call.IsCallback(i));
+                        Visit(call.Args[i], scope, receives && i == 0, builtin && call.IsCallback(i));
                     }
                     break;
                 case Items items:
@@ -241,12 +243,7 @@ internal sealed class Runtime
         foreach (var mode in Modes)
             Register(mode, 3, a => Shapes.Lift(row => Invoke(a[2], row), [a[0], a[1]], mode));
 
-        Register("flatten", 1, a =>
-        {
-            var branches = Materialize(a[0]).Branches;
-            ExpansionBudget.Reserve(branches.Values.Sum(b => (long)b.Length));
-            return branches.Values.SelectMany(b => b).ToArray();
-        });
+        Register("flatten", 1, a => Shapes.Flatten(a[0]));
         Register("paths", 1, a =>
         {
             var branches = TreeAccess.AsTree(a[0]).Branches;

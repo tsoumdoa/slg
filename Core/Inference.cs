@@ -20,22 +20,30 @@ public static partial class Editing
         Action<Expr, int, string>? observe = null, Action<Lambda, string>? declaredReturn = null)
     {
         internal const string Cursor = "__slg_completion_receiver__";
-        private enum Literal : byte { Unknown, True, False, EmptyList }
-        private readonly record struct Hint(string Type, Func<Hint[], Hint>? Apply = null, Lambda? Declaration = null, string Shape = "", int Nested = 0, Literal Known = default)
+        // Usually rank and leaf type suffice. Retain extra item information only
+        // for containers such as List<Tree<T>> or scans with a distinct seed.
+        private sealed record Elements(Hint Item, Hint? Head);
+        private readonly record struct Hint(string Type, Func<Hint[], Hint>? Apply = null, Lambda? Declaration = null,
+            string Shape = "", int Nested = 0, bool? Truth = null, int? Integer = null, int? Length = null, Elements? Items = null)
         {
             // A tree contributes its branch list when lifting or mapping.
             public int Rank => Shape is "List" or "Tree" ? Nested + 1 : 0;
-            public Hint Item => Rank == 0 ? this : new Hint(Type, Shape: Nested == 0 ? "" : "List", Nested: Math.Max(0, Nested - 1));
-            public Hint Wrapped(string shape) => new(Type, Shape: shape, Nested: Rank);
-            public string Display
+            public int? Count => Rank == 0 ? Kind == "" ? null : 1 : Length;
+            public Hint Item => Items?.Item ?? (Rank == 0 ? this :
+                new Hint(Type, Shape: Nested == 0 ? "" : "List", Nested: Math.Max(0, Nested - 1)));
+            public Hint Head => Items?.Head ?? Item;
+            // Branch callbacks return a list of values or one boxed scalar/tree.
+            public Hint AsBranch() => Shape == "List" ? this with { Shape = "Tree" } : Wrapped("Tree", 1);
+            public Hint Wrapped(string shape, int? length = null, Hint? head = null) =>
+                new(Type, Shape: shape, Nested: Rank, Length: length,
+                    Items: head != null || Items != null || Shape is "Tree" or "Function" || Truth != null || Integer != null || Length != null
+                        ? new Elements(this, head) : null);
+
+            public string Display => Describe(8);
+            private string Describe(int depth)
             {
-                get
-                {
-                    if (Rank == 0 || Type == "") return Kind;
-                    var element = Type;
-                    for (int i = 0; i < Math.Min(Nested, 8); i++) element = $"List<{element}>";
-                    return $"{Shape}<{element}>";
-                }
+                if (Rank == 0 || Type == "") return Kind;
+                return depth == 0 ? Type : $"{Shape}<{Item.Describe(depth - 1)}>";
             }
             public string Kind => Shape == "" ? Type : Shape;
             public static implicit operator Hint(string type) => new(type);
@@ -136,6 +144,8 @@ public static partial class Editing
             {
                 switch (node)
                 {
+                    case Number { Unit: "", Value: >= 0 and <= int.MaxValue } n when n.Value == (int)n.Value:
+                        return new Hint("Number", Integer: (int)n.Value);
                     case Number: return "Number";
                     case Text: return "Text";
                     case Name name when env.TryGetValue(name.Id, out var local): return local;
@@ -145,15 +155,16 @@ public static partial class Editing
                             "origin" => "Point", "x" or "y" or "z" or ":X" or ":Y" or ":Z" => "Vector",
                             "world_xy" or "world_yz" or "world_zx" => "Plane",
                             "pi" or "meter" => "Number",
-                            "true" => new Hint("Boolean", Known: Literal.True),
-                            "false" => new Hint("Boolean", Known: Literal.False),
+                            "true" => new Hint("Boolean", Truth: true),
+                            "false" => new Hint("Boolean", Truth: false),
                             _ => new Hint("", args => Invoke(name.Id, args), Shape: Signatures.Any(s => s.Name == name.Id) ? "Function" : "")
                         };
                     case Items items:
                         var children = items.Values.Select(item => Visit(item, env)).ToArray();
-                        if (children.Length == 0) return new Hint("", Shape: "List", Known: Literal.EmptyList);
-                        if (children.Any(t => t.Rank != children[0].Rank || t.Shape == "Tree"))
-                            return new Hint("", Shape: "List");
+                        if (children.Length == 0) return new Hint("", Shape: "List", Length: 0);
+                        if (children.Length == 1) return children[0].Wrapped("List", 1);
+                        if (children.Any(t => t.Rank != children[0].Rank || t.Shape != children[0].Shape))
+                            return new Hint("", Shape: "List", Length: children.Length);
                         // A literal empty branch does not contradict the other branches'
                         // leaf type. An unknown expression still prevents a guess.
                         var child = children.FirstOrDefault(t => t.Type != "", children[0]);
@@ -161,8 +172,7 @@ public static partial class Editing
                         for (int i = 0; i < children.Length; i++)
                             if (children[i].Type != child.Type && items.Values[i] is not Items { Values.Length: 0 })
                                 uniform = false;
-                        return new Hint(uniform ? child.Type : "",
-                            Shape: "List", Nested: child.Rank);
+                        return new Hint(uniform ? child.Type : "", Shape: child.Shape, Nested: child.Nested).Wrapped("List", children.Length);
                     case Lambda lambda:
                         Hint Apply(Hint[] args)
                         {
@@ -231,13 +241,19 @@ public static partial class Editing
             {
                 var yes = args[1];
                 var no = args[2];
-                if (first.Known == Literal.True) return yes;
-                if (first.Known == Literal.False) return no;
+                if (first.Truth == true) return yes;
+                if (first.Truth == false) return no;
                 // Matching function shapes do not imply matching closures. Keep
                 // the callable only when both paths reference the same value.
                 if (yes.Type != no.Type || yes.Shape != no.Shape || yes.Rank != no.Rank) return "";
                 if (!ReferenceEquals(yes.Apply, no.Apply)) return new Hint(yes.Type, Shape: yes.Shape, Nested: yes.Nested);
-                return yes with { Known = yes.Known == no.Known ? yes.Known : default };
+                return yes with
+                {
+                    Truth = yes.Truth == no.Truth ? yes.Truth : null,
+                    Integer = yes.Integer == no.Integer ? yes.Integer : null,
+                    Length = yes.Length == no.Length ? yes.Length : null,
+                    Items = ReferenceEquals(yes.Items, no.Items) ? yes.Items : null
+                };
             }
             if (name == "overload")
                 return new Hint("", supplied =>
@@ -267,16 +283,24 @@ public static partial class Editing
                 return new Hint(Leaf(type), Shape: first.Shape == "Tree" ? "Tree" :
                     rank > 0 ? "List" : "", Nested: Math.Max(0, rank - 1));
             }
+            static int? Added(int? left, int? right) =>
+                left is int m && right is int n && m <= int.MaxValue - n ? m + n : null;
+            int? count = first.Count;
+            string collection = first.Shape == "Tree" ? "Tree" : "List";
+            Hint? predicate = null;
             if (name is "filter" or "sort_by" or "group_by" or "indices" or "partition" && args.Length == 2)
-                args[1].Apply?.Invoke([first.Item]); // Visit a cursor inside a predicate/key.
-            if (first.Known == Literal.EmptyList && args.Length == 1 &&
-                name is "first" or "last" or "average" or "min" or "max") return first;
+                predicate = args[1].Apply?.Invoke([first.Item]); // Visit a cursor inside a predicate/key.
+            if (first.Shape == "List" && count == 0 && args.Length == 1 &&
+                name is "first" or "last" or "average" or "min" or "max") return new Hint("", Shape: "List", Length: 0);
             if (name is "first" or "last" or "at")
-                return first.Shape == "Tree" && name != "at" ? first.Item with { Shape = "Tree" } : first.Item;
+            {
+                var selected = name == "first" || (name == "at" && args.Length == 2 && args[1].Integer == 0) ? first.Head : first.Item;
+                return first.Shape == "Tree" && name != "at" ? selected.AsBranch() : selected;
+            }
             // Converting an ordinary list to a tree consumes nested levels as
             // paths. An existing tree can still hold individual list values.
-            static Hint AsTree(Hint h) => h.Shape == "Tree" ? h : new Hint(h.Type, Shape: "Tree");
-            if (name == "item_at") return AsTree(first).Item;
+            static Hint AsTree(Hint h) => h.Shape == "Tree" ? h : new Hint(h.Type, Shape: "Tree", Length: h.Rank <= 1 ? h.Count : null);
+            if (name == "item_at") return args.Length == 3 && args[2].Integer == 0 ? AsTree(first).Head : AsTree(first).Item;
             if (name is "branch" or "parent_branch") return AsTree(first) with { Shape = "List" };
             if (name == "with_paths" && args.Length == 2)
                 return new Hint(b, Shape: "Tree", Nested: Math.Max(0, args[1].Rank - 2));
@@ -284,36 +308,50 @@ public static partial class Editing
             if (name is "concat" or "zip" && args.Length == 2)
             {
                 var other = args[1];
-                var item = first.Item.Type == other.Item.Type && first.Item.Rank == other.Item.Rank ? first.Item : new Hint("");
-                if (name == "zip") item = item.Wrapped("List");
-                return item.Wrapped(first.Shape == "Tree" || other.Shape == "Tree" ? "Tree" : "List");
+                string shapeName = other.Shape == "Tree" ? "Tree" : collection;
+                var item = first.Item.Type == other.Item.Type && first.Item.Rank == other.Item.Rank && first.Item.Shape == other.Item.Shape
+                    ? new Hint(first.Item.Type, Shape: first.Item.Shape, Nested: first.Item.Nested) : new Hint("");
+                if (name == "zip") return item.Wrapped("List", 2).Wrapped(shapeName, count);
+                if (count == 0) return other.Item.Wrapped(shapeName, other.Count);
+                if (other.Count == 0) return first.Item.Wrapped(shapeName, count);
+                return item.Wrapped(shapeName, Added(count, other.Count), count > 0 ? first.Head : (Hint?)null);
             }
-            if (name == "group_by") return first.Item.Wrapped("List").Wrapped(first.Shape == "Tree" ? "Tree" : "List");
+            if (name == "group_by") return first.Item.Wrapped("List").Wrapped(collection, count == 0 ? 0 : null);
             if (name == "simplify") return AsTree(first);
             if (name is "fold" or "scan" && args.Length == 3)
             {
                 var next = args[2].Apply?.Invoke([args[1], first.Item]) ?? new Hint("");
-                var state = next.Type == args[1].Type && next.Rank == args[1].Rank ? next : new Hint("");
-                if (first.Shape == "Tree") return state.Wrapped("Tree");
-                return name == "scan" ? state.Wrapped("List") : state;
+                var seed = args[1];
+                var same = next.Type == seed.Type && next.Shape == seed.Shape && next.Rank == seed.Rank;
+                var state = count == 0 ? seed : same ? new Hint(next.Type, Shape: next.Shape, Nested: next.Nested) : new Hint("");
+                if (name == "scan") return state.Wrapped(collection, Added(count, 1), seed);
+                // For a nonempty fold the callback can replace the seed. A
+                // second abstract pass checks that its result type stabilizes.
+                if (!same && count > 0)
+                {
+                    var again = count == 1 ? next : args[2].Apply?.Invoke([next, first.Item]) ?? new Hint("");
+                    if (next.Type == again.Type && next.Rank == again.Rank && next.Shape == again.Shape) state = again;
+                }
+                return first.Shape == "Tree" ? state.Wrapped("Tree") : state;
             }
             if (name is "pairwise" or "flat_map" && args.Length == 2)
             {
                 var resultHint = args[1].Apply?.Invoke(name == "pairwise" ? [first.Item, first.Item] : [first.Item]) ?? new Hint("");
-                if (name == "flat_map") resultHint = resultHint.Item;
-                return resultHint.Wrapped(first.Shape == "Tree" ? "Tree" : "List");
+                if (name == "pairwise") return resultHint.Wrapped(collection, count is int size ? Math.Max(0, size - 1) : null);
+                return resultHint.Item.Wrapped(collection, count == 0 || resultHint.Length == 0 ? 0 : null);
             }
             if (name is "map_index" or "filter_index" && args.Length == 2)
             {
                 var mapped = args[1].Apply?.Invoke([first.Item, "Number"]) ?? new Hint("");
-                return (name == "map_index" ? mapped : first.Item).Wrapped(first.Shape == "Tree" ? "Tree" : "List");
+                return name == "map_index" ? mapped.Wrapped(collection, count)
+                    : first.Item.Wrapped(collection, FilterCount(count, mapped.Truth));
             }
             if (name is "map_branches" or "filter_branches" or "repath" && args.Length == 2)
             {
                 var path = new Hint("Number", Shape: "List");
                 var mapped = args[1].Apply?.Invoke(name == "repath" ? [path] : [AsTree(first) with { Shape = "List" }, path])
                     ?? new Hint("");
-                return name == "map_branches" ? mapped with { Shape = "Tree" } : AsTree(first);
+                return name == "map_branches" ? mapped.AsBranch() : AsTree(first);
             }
             if (name == "match_parent" && args.Length is 3 or 4)
             {
@@ -325,8 +363,8 @@ public static partial class Editing
             {
                 var input = name == "branches" ? AsTree(first) with { Shape = "List" } : first.Item;
                 var mapped = args[1].Apply?.Invoke([input]) ?? new Hint("");
-                return name == "branches" ? mapped with { Shape = "Tree" }
-                    : mapped.Wrapped(first.Shape == "Tree" ? "Tree" : "List");
+                return name == "branches" ? mapped.AsBranch()
+                    : mapped.Wrapped(collection, count);
             }
             if (name is "shortest" or "longest" or "cycle" or "strict" && args.Length == 3)
             {
@@ -338,11 +376,26 @@ public static partial class Editing
                 return new Hint(mapped.Type, Shape: first.Shape == "Tree" || args[1].Shape == "Tree" ? "Tree" : "List",
                     Nested: rank - 1 + mapped.Rank);
             }
+            static int? FilterCount(int? n, bool? keep) => keep == false || n == 0 ? 0 : keep == true ? n : null;
+            if (name is "filter" or "indices")
+            {
+                Hint item = name == "indices" ? "Number" : first.Item;
+                return item.Wrapped(collection, FilterCount(count, predicate?.Truth));
+            }
+            if (name is "reverse" or "sort_by" or "distinct")
+                return first.Item.Wrapped(collection, name == "distinct" && count > 1 ? null : count);
+            if (name is "take" or "drop" && args.Length == 2 && args[1].Shape != "Tree")
+            {
+                int? n = args[1].Integer ?? (args[1].Length == 1 ? args[1].Item.Integer : null);
+                int? sliced = count == 0 || (name == "take" && n == 0) ? 0 :
+                    count is int size && n is int limit ? (name == "take" ? Math.Min(size, limit) : Math.Max(0, size - limit)) : null;
+                return first.Item.Wrapped(collection, sliced);
+            }
             Hint result = name switch
             {
                 "is_type" or "not" or "and" or "or" or "any" or "all" or "contains" => "Boolean",
                 "type_of" or "text" or "upper" or "lower" or "join" or "split" => "Text",
-                "range" or "series" or "indices" or "number" or "min" or "max" or "round" or "clamp"
+                "range" or "series" or "number" or "min" or "max" or "round" or "clamp"
                     or "atan2" or "pow" or "abs" or "sin" or "cos" or "tan" or "asin" or "acos" or "atan"
                     or "sqrt" or "floor" or "ceil" or "radians" or "degrees" => "Number",
                 "plane" => "Plane", "interval" => "Interval", "arc" => "Arc", "ellipse" => "Ellipse",
@@ -369,8 +422,8 @@ public static partial class Editing
                 "*" when (a,b) is ("Number", "Vector") or ("Vector", "Number") => "Vector",
                 "/" when a == "Vector" && b == "Number" => "Vector",
                 "+" or "-" or "*" or "/" or "%" when a == "Number" && b == "Number" => "Number",
-                "drop" or "distinct" or "mask" or "dispatch" or "partition"
-                    or "-u" or "neg" or "move" or "rotate" or "lerp" or "transform" or "filter" or "sort_by" or "tree" or "reverse" or "take" or "chunk"
+                "drop" or "mask" or "dispatch" or "partition"
+                    or "-u" or "neg" or "move" or "rotate" or "lerp" or "transform" or "tree" or "take" or "chunk"
                     or "graft" or "flatten" => first,
                 _ => ""
             };
@@ -386,8 +439,8 @@ public static partial class Editing
                     or "polyline" or "mesh" or "bounds_all" => first.Shape == "Tree" ? "Tree" : "",
                 "min" or "max" when args.Length == 1 => first.Shape == "Tree" ? "Tree" : "",
                 _ when args.Any(h => h.Shape == "Tree") => "Tree",
-                "map" or "partition" or "dispatch" or "indices" or "mask" or "take" or "drop" or "chunk"
-                    or "reverse" or "distinct" or "filter" or "sort_by" or "split" or "decompose_plane"
+                "map" or "partition" or "dispatch" or "mask" or "take" or "drop" or "chunk"
+                    or "split" or "decompose_plane"
                     or "split_curve" or "offset" or "join_curves" or "intersections" or "divide" or "divide_length"
                     or "loft" or "planar" or "sweep" or "subdivide_uv" or "union" or "intersection" or "difference" or "explode" => "List",
                 _ => args.Any(h => h.Shape == "List") ? "List" : result.Shape
@@ -401,10 +454,33 @@ public static partial class Editing
                 "subdivide_uv" => first.Rank + 1,
                 "split_curve" or "offset" or "intersections" or "divide" or "divide_length"
                     or "union" or "intersection" or "difference" or "decompose_plane" or "split" or "explode" => args.Max(h => h.Rank),
-                "tree" or "graft" or "flatten" or "indices" or "mesh" or "bounds_all" => 0,
+                "tree" or "graft" or "flatten" or "mesh" or "bounds_all" => 0,
                 _ => Math.Max(0, args.Max(h => h.Rank) - 1)
             };
-            return result with { Shape = shape, Nested = nested, Known = default };
+            int? length = shape == "List" ? name switch
+            {
+                "flatten" when first.Rank <= 1 => count,
+                "contains" when args.Any(arg => arg.Length == 0) => 0,
+                "range" or "series" => SequenceLength(name, args, nested),
+                _ => null
+            } : null;
+            return new Hint(result.Type, Shape: shape, Nested: nested, Length: length);
+        }
+
+        // Only prove lengths for integral, unit-free literals. A lifted range
+        // produces one list per matched row regardless of its inner lengths.
+        private static int? SequenceLength(string name, Hint[] args, int nested)
+        {
+            if (nested > 0)
+            {
+                if (args.Any(arg => arg.Length == 0)) return 0;
+                return args.All(arg => arg.Rank == 0 || arg.Length != null) ? args.Max(arg => arg.Length) : null;
+            }
+            if (name == "series") return args.Length == 3 ? args[2].Integer : null;
+            if (args.Length == 1) return args[0].Integer;
+            if (args.Length is not (2 or 3) || args[0].Integer is not int start || args[1].Integer is not int stop) return null;
+            int? step = args.Length == 2 ? 1 : args[2].Integer;
+            return step is > 0 ? (int)Math.Ceiling(Math.Max(0, stop - start) / (double)step.Value) : null;
         }
     }
 }

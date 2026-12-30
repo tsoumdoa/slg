@@ -1,7 +1,7 @@
 # Default checks run in plain PowerShell. Use -Native only in a Rhino-enabled process.
-param([string]$Rhino = 'C:/Program Files/Rhino 8', [switch]$Native)
+param([string]$Rhino = 'C:/Program Files/Rhino 8', [switch]$Native,
+      [string]$Bin = "$PSScriptRoot/../Grasshopper/bin/Release/net8.0")
 $ErrorActionPreference = 'Stop'
-$bin = "$PSScriptRoot/../Grasshopper/bin/Release/net8.0"
 foreach ($file in "$Rhino/System/RhinoCommon.dll", "$bin/Slg.Core.dll", "$bin/Slg.Grasshopper.gha") {
     if ($file -like '*/RhinoCommon.dll' -and ('Rhino.RhinoApp' -as [type])) { continue }
     [void][Reflection.Assembly]::LoadFrom($file)
@@ -34,6 +34,9 @@ if ($empty.Branches.Count -ne 2 -or $empty.Branches['0'].Length -or $empty.Branc
 Write-Output 'Surface argument checks, profile grouping and empty branches passed'
 
 $checks = @(
+    'abs(extrude(rec(2,3),:Z * 2).area - 20) < 0.00001'
+    'abs(extrude(polyline([origin,point(2,0),point(2,3)]),:Z * 2).area - 10) < 0.00001'
+    'p = fillet(rec(2,3),0.2); abs(extrude(p,:Z * 2).area - 2 * p.length) < 0.00001'
     'abs(first(planar(rec(3,4))).area - 12) < 0.00001'
     'abs(sum(planar([rec(4,4),rec(point(1,1),1,1)]).area) - 15) < 0.00001'
     'a = line(origin,point(0,3)); abs(sum(loft([a,move(a,:X,4)]).area) - 12) < 0.00001'
@@ -47,4 +50,44 @@ if ($Native) {
     }
     Assert-SurfaceFailure 'subdivide_uv(first(planar(circle(3))),2,2)' 'untrimmed'
     Write-Output 'Native loft, sweep, planar holes and UV areas passed'
+
+    # GH_Surface wraps both SLG surfaces and single-face Breps. Test the
+    # actual wire, including its editor hints and the trimmed region's hole.
+    $gh = "$Rhino/Plug-ins/Grasshopper"
+    foreach ($file in "$Rhino/System/Eto.dll", "$gh/GH_IO.dll", "$gh/Grasshopper.dll") {
+        [void][Reflection.Assembly]::LoadFrom($file)
+    }
+    $doc = [Grasshopper.Kernel.GH_Document]::new()
+    try {
+        $source = [Slg.BlockComponent]::new()
+        $sink = [Slg.BlockComponent]::new()
+        $apply = [Slg.BlockComponent].GetMethod('ApplySource',36)
+        foreach ($block in $source,$sink) { $block.CreateAttributes() }
+        [void]$apply.Invoke($source,@(@'
+wall = extrude(rec(2,3),:Z * 2)
+panel = first(flatten(subdivide_uv(extrude(line(origin,point(3,0)),:Z * 2),2,2)))
+ring = first(planar([rec(4,4),rec(point(1,1),1,1)]))
+out { wall: wall, panel: panel, ring: ring }
+'@))
+        [void]$apply.Invoke($sink,@(@'
+in { wall: Surface, panel: Surface, ring: Brep }
+abs(wall.area - 20) < 0.00001 and abs(panel.area - 1.5) < 0.00001 and abs(ring.area - 15) < 0.00001
+'@))
+        foreach ($block in $source,$sink) { [void]$doc.AddObject($block,$false) }
+        foreach ($i in 0..2) { $sink.Params.Input[$i].AddSource($source.Params.Output[$i]) }
+        $doc.Enabled = $true
+        $doc.NewSolution($true)
+        foreach ($block in $source,$sink) {
+            $errors = $block.RuntimeMessages([Grasshopper.Kernel.GH_RuntimeMessageLevel]::Error)
+            if ($errors.Count) { throw "Surface wire failed: $errors" }
+        }
+        $hints = [Slg.BlockComponent].GetMethod('EditorTypes',36).Invoke($sink,@())
+        if ($hints['wall'] -ne 'Surface' -or $hints['panel'] -ne 'Surface' -or $hints['ring'] -ne 'Brep') {
+            throw 'Surface wire editor hints disagree with runtime values'
+        }
+        if ($sink.Params.Output[0].VolatileData.get_FirstItem($true).Value -ne $true) {
+            throw 'Area changed on direct surface or Brep wires'
+        }
+        Write-Output 'Native surface and trimmed Brep wires, areas and editor hints passed'
+    } finally { $doc.Dispose() }
 }

@@ -68,6 +68,9 @@ foreach ($inline in $true,$false) {
         if($box.Text -cne 'rec(w, depth * 1mm)' -or $box.SelectionStart -ne $box.TextLength){throw 'Tab stop after a resized field'}
         Start-Example 'ou { shape: 1 }' 'out' 2
         if ($box.Text -cne 'out { shape: 1 }') {throw 'Completion duplicated an output block'}
+        $outputs = "out // sizes`n  // in mm`n  { width: 10 }"
+        Start-Example $outputs 'out' 2
+        if ($box.Text -cne $outputs) {throw 'Completion duplicated a commented output block'}
         Start-Example 'ou' 'out'
         Assert-Slot 'result'
         $box.SelectedText='width'
@@ -100,6 +103,32 @@ foreach ($inline in $true,$false) {
         if(Invoke-EditorMethod $editor 'NavigateSnippet' @([Windows.Forms.Keys]::Tab)){throw 'Navigation escaped the snippet'}
         $slots=$editor.GetType().GetMethod('ArgumentSlots',40).Invoke($null,@('f("a,b", [1,2], (a,b) -> g(a,b), {x, y})',0))
         if($slots.Count -ne 4){throw "Incorrect field count $($slots.Count)"}
+        foreach ($suffix in 'origin |>', 'origin.') {
+            Start-Example 'rec'
+            Type-Characters $suffix
+            if (!$list.Visible -or $list.SelectedIndex -ne -1) { throw "Expected unselected popup for $suffix" }
+            Send-EditorKey 'Control, Tab'
+            if ($box.Text -cne "rec($suffix, 2m)") { throw "Ctrl+Tab inserted an unselected choice for $suffix" }
+            Send-EditorKey Enter
+            $indent = if ($suffix.EndsWith('>')) { '  ' } else { '' }
+            if ($box.Text -cne "rec($suffix`n$indent, 2m)") { throw "Popup newline lost inside $suffix" }
+            Send-EditorKey Tab
+            Assert-Slot '2m'
+        }
+        # Run takes precedence over both a highlighted proposal and an active field.
+        $editor.Finish = [Action[bool]]{ param($apply) $script:ran = $apply }
+        foreach ($key in 'Control, Enter', 'Shift, Enter') {
+            $script:ran = $null
+            Start-Example 'rec'
+            Type-Characters '1+cir'
+            if (!$list.Visible -or $list.SelectedIndex -lt 0) { throw "Missing highlighted choice before $key" }
+            Send-EditorKey $key
+            if (!$script:ran -or $list.Visible -or $box.Text -cne 'rec(1 + cir, 2m)') { throw "$key did not format and run the draft" }
+            $script:ran = $null
+            $box.Text = '1 +'
+            Send-EditorKey $key
+            if ($null -ne $script:ran -or $box.Text -cne '1 +') { throw "$key applied an invalid draft" }
+        }
     } finally { $editor.Dispose() }
 }
 Write-Output 'Inline and dialog snippet insertion, edited field tracking, reverse Tab, callbacks, existing arguments and undo passed.'

@@ -13,6 +13,7 @@ public static class SlgTypes
     internal const string Profiles = "Line Curve Arc Ellipse Rectangle Circle";
     internal const string Geometry = Profiles + " Plane Point Surface Brep Mesh Box Sphere Cylinder";
     internal static readonly string[] Names = (Geometry + " Vector Number Boolean Text List Tree Function Interval Transform Color Geometry Geo").Split(' ');
+    public static IReadOnlyList<string> GuardNames { get; } = Array.AsReadOnly(Names);
 
     private static readonly HashSet<string> Curves = new(Profiles.Split(' '));
     private static readonly HashSet<string> Shapes = new(Geometry.Split(' '));

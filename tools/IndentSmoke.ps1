@@ -23,7 +23,7 @@ foreach ($inline in $false, $true) {
                 if ($code.Text -cne $expected) { throw "Cannot redo $key" }
             }
         }
-        # Shift+Enter inserts a newline even while the example is highlighted.
+        # Ctrl+Shift+Enter forces a newline even while the example is highlighted.
         $code.Text = '  rec'
         $code.Select($code.TextLength, 0)
         $code.ClearUndo()
@@ -31,7 +31,7 @@ foreach ($inline in $false, $true) {
         Invoke-EditorMethod $editor 'Suggest' @($false)
         if (!$list.Visible) { throw 'Missing automatic suggestions' }
         $msg = [Windows.Forms.Message]::new()
-        if (!$command.Invoke($code, @($msg, ([Windows.Forms.Keys]::Shift -bor [Windows.Forms.Keys]::Enter))) -or $list.Visible -or
+        if (!$command.Invoke($code, @($msg, [Windows.Forms.Keys]'Control, Shift, Enter')) -or $list.Visible -or
             $code.Text -cne "  rec`n  ") { throw 'Automatic menu captured an indented newline' }
         $code.Undo()
         if ($code.Text -cne '  rec') { throw 'Automatic proposal undo failed' }
@@ -54,8 +54,8 @@ foreach ($inline in $false, $true) {
         Test-KeyEdit 'Control, OemQuestion' '  width' 4 0 '  /// width'
         Test-KeyEdit 'Enter' 'out {}' 5 0 "out {`n  `n}"
         Test-KeyEdit 'Enter' '  |> move(:Z)' 13 0 "  |> move(:Z)`n  "
-        Test-KeyEdit 'Shift, Enter' 'width' 5 0 "width`n"
-        Test-KeyEdit 'Shift, Enter' '// {' 4 0 "// {`n"
+        Test-KeyEdit 'Control, Shift, Enter' 'width' 5 0 "width`n"
+        Test-KeyEdit 'Control, Shift, Enter' '// {' 4 0 "// {`n"
         foreach ($key in 'Control, OemMinus','Control, Shift, OemMinus','Control, Shift, Space') {
             Test-KeyEdit $key 'origin' 3 0 'origin'
         }

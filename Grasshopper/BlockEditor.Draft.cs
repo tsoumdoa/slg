@@ -59,7 +59,8 @@ internal sealed partial class BlockEditor
         Regex.Replace(text, @"(?<!lib: )\bLine (\d+), column ", m =>
             $"Line {Math.Max(1, int.Parse(m.Groups[1].Value) + offset)}, column ");
 
-    internal void ReportSavedError(string message) => ReportError(ShiftLines(message, -firstLine));
+    internal void ReportSavedError(string message) =>
+        ReportError(ShiftLines(PanelSyntax.EditorDiagnostic(message, OriginalSource), -firstLine));
 
     internal Func<DialogResult>? ConfirmExit { get; set; }
 
@@ -101,7 +102,7 @@ internal sealed partial class BlockEditor
             -2 => "Drag to move the block",
             0 => "Format   Ctrl+Shift+F",
             1 => "Cancel   Esc",
-            2 => "Run   Ctrl+Enter",
+            2 => "Run   Ctrl+Enter or Shift+Enter",
             _ => InlineHint + "\n" + status.Text + "\n" + header.Text
         };
         if (text == canvasTip) return;

@@ -176,7 +176,7 @@ internal sealed partial class BlockEditor
         }
         ActionButton(format, "Format", "Format   Ctrl+Shift+F");
         ActionButton(cancel, "Cancel", "Discard draft   Esc");
-        ActionButton(run, "▶  Run", "Format and run   Ctrl+Enter");
+        ActionButton(run, "▶  Run", "Format and run   Ctrl+Enter or Shift+Enter");
         format.Click += (_, _) => FormatCode();
         cancel.Click += (_, _) => RequestCancel();
         run.Click += (_, _) => ApplyCode();

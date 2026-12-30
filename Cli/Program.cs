@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Slg;
@@ -23,7 +24,9 @@ if (args is [] or ["--help"] or ["-h"])
 }
 if (args is ["--version"])
 {
-    Console.WriteLine(typeof(Script).Assembly.GetName().Version!.ToString(3));
+    var core = typeof(Script).Assembly;
+    var version = core.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+    Console.WriteLine(version?.Split('+')[0] ?? core.GetName().Version!.ToString(3));
     return 0;
 }
 

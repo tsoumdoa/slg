@@ -137,7 +137,9 @@ public sealed partial class BlockComponent
             if (type == typeof(GH_Circle)) return "Circle";
             if (type == typeof(GH_Rectangle)) return "Rectangle";
             if (type == typeof(GH_Curve)) return "Curve";
-            if (type == typeof(GH_Surface)) return "Surface";
+            // GH_Surface.ScriptVariable() returns a single-face Brep. Direct SLG
+            // surfaces have already been recovered from OriginalValues in Inspect.
+            if (type == typeof(GH_Surface)) return "Brep";
             if (type == typeof(GH_Boolean)) return "Boolean";
             if (type == typeof(GH_Number) || type == typeof(GH_Integer)) return "Number";
             return Geometry.TypeName(type);

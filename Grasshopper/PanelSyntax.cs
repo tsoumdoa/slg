@@ -11,14 +11,30 @@ internal static class PanelSyntax
         return line.StartsWith("//") && !line.StartsWith("/// ");
     }
 
-    // RichEdit converts U+2029 to a paragraph break and U+2028 to a soft
-    // break. Make them visible before loading or pasting. In an SLG string
-    // the JSON escape retains its value, and a comment stays on one line.
+    // RichEdit consumes CR CR LF as a single soft break and truncates at NUL.
+    // Normalize only SLG line endings. JSON escapes keep Unicode separators
+    // inside strings and comments rather than starting new paragraphs.
     internal static string EditorText(string text) =>
-        text.Replace("\u2028", @"\u2028").Replace("\u2029", @"\u2029");
+        NormalizeLines(text).Replace("\0", @"\u0000").Replace("\u2028", @"\u2028").Replace("\u2029", @"\u2029");
 
-    internal static string DisplayLines(string text) =>
-        EditorText(text).Replace("\r\n", "\n").Replace('\r', '\n');
+    private static string NormalizeLines(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
+
+    internal static string DisplayLines(string text) => EditorText(text);
+
+    // Saved diagnostics use parser columns. Escaping a separator adds five
+    // cells before any later token. Library positions belong to another source.
+    internal static string EditorDiagnostic(string message, string source)
+    {
+        if (source.AsSpan().IndexOfAny('\0', '\u2028', '\u2029') < 0) return message;
+        var lines = NormalizeLines(source).Split('\n');
+        return Regex.Replace(message, @"(?<!lib: )\bLine (\d+), column (\d+)", match =>
+        {
+            if (!int.TryParse(match.Groups[1].Value, out int line) || line < 1 || line > lines.Length ||
+                !int.TryParse(match.Groups[2].Value, out int column) || column < 1 || column > lines[line - 1].Length + 1)
+                return match.Value;
+            return $"Line {line}, column {EditorText(lines[line - 1][..(column - 1)]).Length + 1}";
+        });
+    }
 
     internal const float Row = 15, Cell = 6.6f;
     internal static readonly Color[] Colors =

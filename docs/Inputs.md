@@ -1,5 +1,14 @@
 # From sliders to faces and trees
 
+## Edit sockets on the panel
+
+1. On a fresh block, click **+ In**, enter `width`, choose **Number** and click **Add**. Connect a slider set to 12.
+2. Click **+ Out**, name the result `doubleWidth`, and set its expression to `width * 2`. The original R output stays connected. The new output returns 24.
+3. Double-click the **width** label, type `span`, then press Enter. SLG rewrites references to the input, keeps the slider connected and leaves local variables and comments alone.
+4. To remove a socket, double-click its label and choose **Remove**, then **Confirm**. Disconnect wires and clear stored data first. Remove the dependent output before deleting an input it uses. Removing the last named output leaves its expression on R. Every block needs a result.
+
+The component menu **Inputs and outputs** also works on folded panels. Run or cancel a draft first. For an older manual block, run the script once to enable automatic sockets. The shared **lib** socket is permanent. Use Grasshopper Undo to reverse a socket edit.
+
 ## Declare and rename inputs
 
 In an empty editor, type `in` and press Ctrl+Space. Select the input declaration and press Enter to insert the profile example below. F1 opens **Input sockets** from that suggestion.

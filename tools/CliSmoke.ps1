@@ -3,6 +3,9 @@ param([string]$Cli = "$PSScriptRoot/../Cli/bin/Release/net8.0/Slg.Cli.dll")
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $Cli = (Resolve-Path -LiteralPath $Cli).Path
+$project = [xml](Get-Content -Raw "$PSScriptRoot/../Core/Slg.Core.csproj")
+$version = dotnet $Cli --version
+if ($LASTEXITCODE -or $version -cne $project.Project.PropertyGroup.Version) { throw "Unexpected Core version '$version'" }
 $folder = [IO.Directory]::CreateTempSubdirectory('slg-cli-')
 try {
     $source = Join-Path $folder 'block.slg'

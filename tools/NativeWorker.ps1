@@ -13,11 +13,13 @@ try {
         & "$PSScriptRoot/${name}Smoke.ps1" -Rhino $Rhino -Native
     }
     & "$PSScriptRoot/SliderExamples.ps1" -Rhino $Rhino -Native
+    & "$PSScriptRoot/NativeMeshReconstruction.ps1"
     & "$PSScriptRoot/MenuSmoke.ps1" -Rhino $Rhino -Native
     & "$PSScriptRoot/ReferenceSmoke.ps1" -Rhino $Rhino -Native
     & "$PSScriptRoot/NativeCatalog.ps1"
     & "$PSScriptRoot/NativeGuide.ps1"
     & "$PSScriptRoot/NativeDraft.ps1"
+    & "$PSScriptRoot/NativePorts.ps1"
     if ($Definitions) { & "$PSScriptRoot/NativeExamples.ps1" -Definitions $Definitions }
 } finally {
     $core.Dispose()

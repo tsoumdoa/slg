@@ -200,7 +200,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
         catch (Exception ex)
         {
             var rows = PanelSyntax.DisplayLines(source).Split('\n');
-            if (CodeDiagnostic.Locate(ex.Message, rows) is { } site)
+            if (CodeDiagnostic.Locate(PanelSyntax.EditorDiagnostic(ex.Message, source), rows) is { } site)
             {
                 // The canvas expands tabs to four cells. Convert once at solve time.
                 var prefix = rows[site.Line - 1][..(site.Column - 1)];
@@ -246,7 +246,8 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
             if (item is Delegate) throw new InvalidOperationException($"Output '{name}': call the function before returning it.");
             var goo = GH_Convert.ToGoo(item)
                 ?? throw new InvalidOperationException($"Output '{name}': Grasshopper cannot convert {item.GetType().Name}.");
-            if (item is Rhino.Geometry.Sphere or Rhino.Geometry.Cylinder or Rhino.Geometry.Ellipse or string)
+            if (item is Rhino.Geometry.Sphere or Rhino.Geometry.Cylinder or Rhino.Geometry.Ellipse
+                or Rhino.Geometry.Surface or string)
                 OriginalValues.GetValue(goo, _ => item);
             output.Append(goo, path);
         }
@@ -297,7 +298,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
             new($"Input '{name}'{path}[{index}] is null. Remove null items before running SLG.");
     }
 
-    // GH converts analytic shapes to previewable curves/Breps and text to GH_String.
+    // GH converts analytic shapes and surfaces to curves/Breps and text to GH_String.
     // Preserve their exact SLG values on direct wires, while leaving ordinary GH
     // components and their native casts untouched. The keys do not retain old solves.
     private static readonly ConditionalWeakTable<IGH_Goo, object> OriginalValues = new();
@@ -330,6 +331,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
             menu.Items.Add(access);
         }
         AppendUtilities(menu);
+        AppendPortMenu(menu);
         Menu_AppendItem(menu, "Wireframe in panel", (_, _) => ToggleGeometry(), true, showGeometry);
         Menu_AppendItem(menu, "SLG reference…", (_, _) => LanguageReference.ShowFor(Grasshopper.Instances.ActiveCanvas));
         Menu_AppendItem(menu, "Fit panel to code", (_, _) =>
@@ -355,7 +357,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
         // Runtime errors come from the last solve, not a speculative evaluation
         // of a draft. Remove the old diagnostic as soon as the text changes.
         if (RuntimeMessages(GH_RuntimeMessageLevel.Error).FirstOrDefault() is { } message)
-            editor.ReportError(message);
+            editor.ReportSavedError(message);
         return editor;
     }
 

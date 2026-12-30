@@ -15,6 +15,20 @@ public class OverloadTests
         Assert.Empty(Script.Compile("offset = a -> a; offset(1)").InputNames(lib.Keys));
     }
 
+    [Theory]
+    [InlineData("map = (a,b) -> a+b; map(1, mesh)", null, "mesh")]
+    [InlineData("1 |> map(offset)", "map = (a,b) -> a+b", "offset")]
+    [InlineData("apply = map -> map(1, mesh); apply((a,b) -> a+b)", null, "mesh")]
+    [InlineData("fold = (a,b,c) -> a+b+c; fold(1, 0, offset)", null, "offset")]
+    public void ShadowedCallbacksDiscoverDataSockets(string source, string? module, string socket)
+    {
+        var host = new Dictionary<string, object> { [socket] = (Native)(a => a[0]) };
+        var script = Script.Compile(source, module);
+        script.CheckNames(host.Keys);
+        Assert.Equal([socket], script.InputNames(host.Keys));
+        Assert.Equal(5d, script.Run(new Dictionary<string, object> { [socket] = 4d }, host));
+    }
+
     [Fact]
     public void DataSocketsAndFunctionCallbacksCoexist()
     {

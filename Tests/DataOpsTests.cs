@@ -23,6 +23,16 @@ public class DataOpsTests
     public void ListOperations(string code, params int[] expected) =>
         Assert.Equal(expected.Select(i => (object)(double)i), List(code));
 
+    [Theory]
+    [InlineData("range(0.3, 0.9, 0.3)", 2)]
+    [InlineData("range(0.9, 0.3, -0.3)", 2)]
+    [InlineData("range(3mm, 18mm, 3mm)", 5)]
+    [InlineData("range(0.003m, 0.018m, 0.003m)", 5)]
+    [InlineData("range(0.3, 0.900000000001, 0.3)", 3)]
+    [InlineData("range(0, 1e-20, 1)", 1)]
+    public void DecimalRangesExcludeOnlyTheEndpoint(string code, int expected) =>
+        Assert.Equal(expected, List(code).Length);
+
     [Fact]
     public void PredicatesAndFlagsGiveIdenticalPartitions()
     {

@@ -32,6 +32,33 @@ public class InferenceParityTests
     [InlineData("choose(range(0,tree([1,2])))", "Boolean")]
     [InlineData("choose(join([\"a\",\"b\"],tree([\",\"])))", "Boolean")]
     [InlineData("choose(drop([1,2],tree([1])))", "Boolean")]
+    [InlineData("choose(first(map([1], i -> tree([i]))))", "Boolean")]
+    [InlineData("choose(at(map([1], i -> tree([i])), 0))", "Boolean")]
+    [InlineData("choose(first(map([1], i -> [i])))", "Text")]
+    [InlineData("choose(item_at(map(tree([1]), i -> tree([i])), 0, 0))", "Boolean")]
+    [InlineData("choose(item_at(branches(tree([1]), items -> tree(items)), 0, 0))", "Boolean")]
+    [InlineData("choose(first(scan([1], tree([1]), (s,i) -> s)))", "Boolean")]
+    [InlineData("choose(first(range(0)))", "Text")]
+    [InlineData("choose(first(range(3, 3, 2)))", "Text")]
+    [InlineData("choose(last(series(0,1,0)))", "Text")]
+    [InlineData("choose(first(reverse([])))", "Text")]
+    [InlineData("choose(first(take([2],0)))", "Text")]
+    [InlineData("choose(first(drop(2, [1])))", "Text")]
+    [InlineData("choose(first(drop([1,2], 1)))", "Number")]
+    [InlineData("choose(first(drop([1,2], 2)))", "Text")]
+    [InlineData("choose(average(filter([2], n -> false)))", "Text")]
+    [InlineData("choose(max(filter_index([2], (n,i) -> false)))", "Text")]
+    [InlineData("choose(first(indices(range(0), n -> true)))", "Text")]
+    [InlineData("choose(first(map_index(range(0), (n,i) -> n)))", "Text")]
+    [InlineData("choose(first(contains(range(0), 2)))", "Text")]
+    [InlineData("choose(first(flat_map([2], n -> [])))", "Text")]
+    [InlineData("choose(first(pairwise([1], (a,b) -> a+b)))", "Text")]
+    [InlineData("choose(first(branch(filter([1], n -> false), [0])))", "Text")]
+    [InlineData("choose(first(concat([], [1])))", "Number")]
+    [InlineData("choose(first(concat([[2]], [1])))", "Text")]
+    [InlineData("choose(fold([], 0, (s,i) -> i))", "Number")]
+    [InlineData("choose(fold(range([1,2]), 0, (s,i) -> i))", "Text")]
+    [InlineData("choose(first(scan([[1]], 0, (s,i) -> i)))", "Number")]
     public void DraftMatchesRuntimeShapeAndOverload(string expression, string expected)
     {
         var script = Editing.AnalyzeDraft(Choose + $"v = {expression}; v", "", null, out var hints, out _);
@@ -46,6 +73,17 @@ public class InferenceParityTests
             case "Tree<Text>": Assert.All(Assert.IsType<Tree>(value).Branches["0"], v => Assert.IsType<string>(v)); break;
             default: Assert.Fail(expected); break;
         }
+    }
+
+    [Theory]
+    [InlineData("map([1], i -> tree([i]))", "List<Tree<Number>>")]
+    [InlineData("map(tree([1]), i -> tree([i]))", "Tree<Tree<Number>>")]
+    [InlineData("map([1], i -> [i])", "List<List<Number>>")]
+    [InlineData("map([1], i -> map([i], j -> tree([j])))", "List<List<Tree<Number>>>")]
+    public void NestedHintsKeepTreeAndListKindsDistinct(string expression, string expected)
+    {
+        var hints = Editing.InferHints($"v = {expression}; v", null, out _);
+        Assert.Contains(hints, hint => hint.Name == "v" && hint.Type == expected);
     }
 
     [Fact]
