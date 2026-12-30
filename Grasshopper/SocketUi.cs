@@ -11,16 +11,72 @@ public sealed partial class BlockComponent
 
     private sealed partial class BlockAttributes
     {
-        private const float AddWidth = 36;
-        private bool CanEditPorts => owner.PortsAvailable && !owner.compact;
-        private RectangleF AddBox(bool input) =>
-            new(toggle.Left - (input ? 2 : 1) * AddWidth, Bounds.Top, AddWidth, Header);
-
-        private bool? AddHit(PointF p)
+        private const float Lane = 12, ActionZoom = 1.35f;
+        private bool CanEditPorts => owner.PortsAvailable && !owner.compact && scrub == null;
+        private float lastZoom;
+        private int ActionCount(bool input)
         {
-            if (!CanEditPorts || scrub != null || !Bounds.Contains(p) || p.Y >= Bounds.Top + Header) return null;
-            if (AddBox(true).Contains(p)) return true;
-            return AddBox(false).Contains(p) ? false : null;
+            var ports = input ? owner.Params.Input : owner.Params.Output;
+            int n = ports.Count - (input ? 1 : 0);
+            while (n > 0 && owner.IsUnused(ports[n - 1])) n--;
+            return n;
+        }
+
+        private PointF SocketCenter(bool input, int index, bool remove)
+        {
+            var ports = input ? owner.Params.Input : owner.Params.Output;
+            var rect = ports[Math.Min(index, ports.Count - 1)].Attributes.Bounds;
+            float y = remove ? rect.Top + rect.Height / 2 : index == ports.Count ? rect.Bottom : rect.Top;
+            return new(input ? m_innerBounds.Left - 8 : m_innerBounds.Right + 8,
+                Math.Clamp(y, Bounds.Top + Header + 4, Bounds.Bottom - 5));
+        }
+
+        private bool Removable(bool input, int index) => input || owner.Params.Output.Count != 1 ||
+            owner.Params.Output[index].NickName != "R";
+
+        private SocketTarget? SocketHit(PointF point, float zoom = -1)
+        {
+            if (!CanEditPorts || (zoom < 0 ? lastZoom : zoom) < ActionZoom) return null;
+            bool input = point.X < m_innerBounds.Left;
+            if (Math.Abs(point.X - (input ? m_innerBounds.Left - 8 : m_innerBounds.Right + 8)) > 4.5f) return null;
+            int count = ActionCount(input);
+            int total = input ? owner.Params.Input.Count - 1 : owner.Params.Output.Count;
+            for (int i = 0; i <= total; i++)
+            {
+                if (i <= count && Math.Abs(point.Y - SocketCenter(input, i, false).Y) <= 4.5f)
+                    return new(input, i, false);
+                if (i < total && Removable(input, i) && Math.Abs(point.Y - SocketCenter(input, i, true).Y) <= 4.5f)
+                    return new(input, i, true);
+            }
+            return null;
+        }
+
+        private void DrawSocketActions(GH_Canvas canvas, Graphics g, CanvasInk ink)
+        {
+            lastZoom = canvas.Viewport.Zoom;
+            if (lastZoom < ActionZoom || owner.compact || owner.legacy || owner.Locked) return;
+            Draw(true);
+            Draw(false);
+            void Draw(bool input)
+            {
+                int count = ActionCount(input);
+                int total = input ? owner.Params.Input.Count - 1 : owner.Params.Output.Count;
+                for (int i = 0; i <= total; i++)
+                {
+                    if (i <= count)
+                    {
+                        var p = SocketCenter(input, i, false);
+                        g.FillEllipse(ink.Selection, p.X - 4, p.Y - 4, 8, 8);
+                        g.DrawLine(ink.Plus, p.X - 2.2f, p.Y, p.X + 2.2f, p.Y);
+                        g.DrawLine(ink.Plus, p.X, p.Y - 2.2f, p.X, p.Y + 2.2f);
+                    }
+                    if (i < total && Removable(input, i))
+                    {
+                        var p = SocketCenter(input, i, true);
+                        g.DrawLine(ink.Minus, p.X - 2, p.Y, p.X + 2, p.Y);
+                    }
+                }
+            }
         }
 
         private bool EditLabel(GH_Canvas canvas, PointF point)
@@ -30,7 +86,7 @@ public sealed partial class BlockComponent
             foreach (var port in input ? owner.DataInputs : owner.Params.Output)
             {
                 if (!port.Attributes.Bounds.Contains(point)) continue;
-                owner.EditPort(canvas, input, port);
+                owner.RenameLabel(canvas, input, port);
                 return true;
             }
             return false;
@@ -45,14 +101,28 @@ public sealed partial class BlockComponent
         {
             if (!block.PortsAvailable || e.Button != MouseButtons.Left)
                 return base.RespondToMouseDoubleClick(sender, e);
-            block.EditPort(sender, input, Owner);
+            if (Owner != block.Params.Input[^1]) block.RenameLabel(sender, input, Owner);
+            return GH_ObjectResponse.Handled;
+        }
+
+        public override GH_ObjectResponse RespondToMouseUp(GH_Canvas sender, GH_CanvasMouseEvent e)
+        {
+            if (e.Button != MouseButtons.Right || !block.PortsAvailable || Owner == block.Params.Input[^1])
+                return base.RespondToMouseUp(sender, e);
+            var menu = new ContextMenuStrip();
+            block.AppendSocketItems(menu, sender, input, Owner);
+            menu.Items.Add(new ToolStripSeparator());
+            Owner.AppendMenuItems(menu);
+            menu.Closed += (_, _) => menu.Dispose();
+            menu.Show(sender, e.ControlLocation);
             return GH_ObjectResponse.Handled;
         }
 
         public override void SetupTooltip(PointF point, GH_TooltipDisplayEventArgs e)
         {
             base.SetupTooltip(point, e);
-            if (block.PortsAvailable) e.Text += "\nDouble-click to rename or remove.";
+            if (block.PortsAvailable && Owner != block.Params.Input[^1])
+                e.Text += input ? "\nDouble-click to rename. Right-click for type guard and tree access." : "\nDouble-click to rename.";
         }
     }
 
@@ -72,17 +142,19 @@ public sealed partial class BlockComponent
         menu.Items.Add(sockets);
     }
 
-    private void EditPort(GH_Canvas canvas, bool input, IGH_Param? port)
+    private void EditPort(GH_Canvas canvas, bool input, IGH_Param? port, int index = -1)
     {
         if (!PortsAvailable || canvas == null) return;
         string? original = port?.NickName;
         var doc = OnPingDocument();
+        var baseline = source;
         using var prompt = new SocketPrompt(input, original, (name, value) =>
         {
-            if (!PortsAvailable || OnPingDocument() != doc ||
+            if (!PortsAvailable || OnPingDocument() != doc || source != baseline ||
                 port != null && (port.NickName != original || !(input ? Params.Input : Params.Output).Contains(port)))
                 throw new InvalidOperationException("The block changed. Reopen the socket editor.");
-            ChangePort(input, original, name, value);
+            if (index >= 0 && name != null) InsertPort(input, index, name, value);
+            else ChangePort(input, original, name, value);
         });
         prompt.ShowDialog(canvas);
     }

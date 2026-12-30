@@ -3,6 +3,8 @@ $ErrorActionPreference = 'Stop'
 $type = [Slg.BlockComponent]
 $apply = $type.GetMethod('ApplySource',36)
 $change = $type.GetMethod('ChangePort',36)
+$insert = $type.GetMethod('InsertPort',36)
+$setGuard = $type.GetMethod('SetInputGuard',36)
 $source = $type.GetField('source',36)
 $trees = $type.GetField('treeInputs',36)
 $doc = [Grasshopper.Kernel.GH_Document]::new()
@@ -17,9 +19,12 @@ function Edit-Port($b, [bool]$isInput, $old, $new, [string]$expression = '0') {
     [void]$change.Invoke($b,@($isInput,$old,$new,$expression))
 }
 function Assert-Blocked($b, [bool]$isInput, $old, $new, [string]$reason) {
+    Assert-Refused $b { Edit-Port $b $isInput $old $new } $reason
+}
+function Assert-Refused($b, [scriptblock]$action, [string]$reason) {
     $before = $source.GetValue($b)
     $ids = @($b.Params.Input.InstanceGuid) + @($b.Params.Output.InstanceGuid)
-    try { Edit-Port $b $isInput $old $new }
+    try { & $action }
     catch {
         if ($_.Exception.GetBaseException().Message -notmatch $reason) { throw }
         if ($before -cne $source.GetValue($b) -or ($ids -join ',') -ne
@@ -28,7 +33,7 @@ function Assert-Blocked($b, [bool]$isInput, $old, $new, [string]$reason) {
         }
         return
     }
-    throw "Unexpectedly accepted socket edit $old -> $new"
+    throw "Unexpectedly accepted socket edit $action"
 }
 function Assert-Connected([string]$inputName,[string]$outputName) {
     $inlet = $block.Params.Input[0]
@@ -96,12 +101,110 @@ try {
         !$doc.Redo() -or $block.Params.Input.Count -ne 2) { throw 'Removal undo or redo failed' }
     Assert-Connected 'span' 'area'
 
+    # Start with three inferred inputs. Guarding a later one must not drag
+    # it to the beginning, even when the following parameter is still inferred.
+    $ordered = New-PortBlock 'width + height + depth'
+    $observer = New-PortBlock 'v * 2'
+    $observer.Params.Input[0].AddSource($ordered.Params.Output[0])
+    $resultId = $ordered.Params.Output[0].InstanceGuid
+    $originalIds = @($ordered.Params.Input.InstanceGuid)
+    foreach ($i in 0..2) { $ordered.Params.Input[$i].AddSource($up.Params.Output[0]) }
+    [void]$type.GetMethod('ToggleTreeInput',36).Invoke($ordered,@('height'))
+    function Assert-InputOrder([string]$expected,[string]$treeLabel) {
+        if (($ordered.Params.Input.NickName -join ',') -cne $expected -or
+            !$trees.GetValue($ordered).SetEquals([string[]]@($treeLabel))) { throw "Wrong input order or tree flag for $expected" }
+        $existing = @($ordered.Params.Input | Where-Object { $_.InstanceGuid -in $originalIds })
+        if (($existing.InstanceGuid -join ',') -ne ($originalIds -join ',')) { throw 'Existing inputs reordered or replaced' }
+        foreach ($p in $existing[0..2]) {
+            if ($p.SourceCount -ne 1 -or $p.Sources[0].InstanceGuid -ne $up.Params.Output[0].InstanceGuid) { throw 'Lost upstream wire' }
+        }
+    }
+    [void]$setGuard.Invoke($ordered,@('height','Number'))
+    Assert-InputOrder 'width,height,depth,lib' 'height'
+    if ($source.GetValue($ordered) -notmatch 'height\s*:\s*Number') { throw 'Missing guard in source' }
+    if (!$doc.Undo() -or $source.GetValue($ordered) -cne 'width + height + depth') { throw 'Guard undo failed' }
+    Assert-InputOrder 'width,height,depth,lib' 'height'
+    if (!$doc.Redo() -or $source.GetValue($ordered) -notmatch 'height\s*:\s*Number') { throw 'Guard redo failed' }
+    Assert-InputOrder 'width,height,depth,lib' 'height'
+    [void]$setGuard.Invoke($ordered,@('height',$null))
+    if ($source.GetValue($ordered) -match 'height\s*:') { throw 'Guard not removed' }
+    Assert-InputOrder 'width,height,depth,lib' 'height'
+    [void]$apply.Invoke($ordered,@('width + height + depth'))
+    Edit-Port $ordered $true 'height' 'rise'
+    Assert-InputOrder 'width,rise,depth,lib' 'rise'
+    if (!$doc.Undo()) { throw 'Inferred rename undo failed' }
+    Assert-InputOrder 'width,height,depth,lib' 'height'
+    if (!$doc.Redo()) { throw 'Inferred rename redo failed' }
+    Assert-InputOrder 'width,rise,depth,lib' 'rise'
+    [void]$insert.Invoke($ordered,@($true,1,'code','Text'))
+    Assert-InputOrder 'width,code,rise,depth,lib' 'rise'
+    $codeId = $ordered.Params.Input[1].InstanceGuid
+    Assert-Refused $ordered { $insert.Invoke($ordered,@($true,-1,'bad','0')) } 'position'
+    Assert-Refused $ordered { $insert.Invoke($ordered,@($true,5,'bad','0')) } 'position'
+    Assert-Refused $ordered { $insert.Invoke($ordered,@($false,2,'bad','0')) } 'position'
+    Assert-Refused $ordered { $insert.Invoke($ordered,@($true,0,'width','0')) } 'already exists'
+    Assert-Refused $ordered { $setGuard.Invoke($ordered,@('missing','Text')) } 'active input'
+    Assert-Refused $ordered { $setGuard.Invoke($ordered,@('lib','Text')) } 'reserved'
+    Assert-Refused $ordered { $setGuard.Invoke($ordered,@('rise','Curve, other')) } 'input type'
+    if (!$doc.Undo()) { throw 'Indexed input undo failed' }
+    Assert-InputOrder 'width,rise,depth,lib' 'rise'
+    if (!$doc.Redo() -or $ordered.Params.Input[1].InstanceGuid -ne $codeId) { throw 'Indexed input redo failed' }
+    Assert-InputOrder 'width,code,rise,depth,lib' 'rise'
+    [void]$insert.Invoke($ordered,@($false,0,'before','width'))
+    if (($ordered.Params.Output.NickName -join ',') -cne 'before,R' -or
+        $ordered.Params.Output[1].InstanceGuid -ne $resultId -or
+        $observer.Params.Input[0].Sources[0].InstanceGuid -ne $resultId) { throw 'Insertion before R changed wire' }
+    [void]$insert.Invoke($ordered,@($false,1,'between','rise * 3'))
+    if (($ordered.Params.Output.NickName -join ',') -cne 'before,between,R') { throw 'Middle output insertion failed' }
+    if (!$doc.Undo() -or ($ordered.Params.Output.NickName -join ',') -cne 'before,R' -or
+        !$doc.Redo() -or ($ordered.Params.Output.NickName -join ',') -cne 'before,between,R' -or
+        $ordered.Params.Output[2].InstanceGuid -ne $resultId -or
+        $observer.Params.Input[0].Sources[0].InstanceGuid -ne $resultId) { throw 'Output insertion undo/redo lost wire' }
+    # Verify actual GH routing, including the inner gap beside each label.
+    $a = $ordered.Attributes
+    $a.Pivot = [Drawing.PointF]::new(1400,700)
+    $a.ExpireLayout()
+    $a.PerformLayout()
+    $center = $a.GetType().GetMethod('SocketCenter',36)
+    foreach ($side in $true,$false) {
+        $ports = if ($side) { $ordered.Params.Input } else { $ordered.Params.Output }
+        $n = $ports.Count - [int]$side
+        foreach ($index in 0..$n) {
+            $point = $center.Invoke($a,@($side,$index,$false))
+            if ($doc.FindAttribute($point,$false) -ne $a) { throw "Insert hit intercepted at $point" }
+            if ($index -eq $n) {continue}
+            $point = $center.Invoke($a,@($side,$index,$true))
+            if ($doc.FindAttribute($point,$false) -ne $a) { throw "Remove hit intercepted at $point" }
+            $label = $ports[$index].Attributes
+            $rect = $label.Bounds
+            $mid = [Drawing.PointF]::new(($rect.Left+$rect.Width/2),($rect.Top+$rect.Height/2))
+            if ($doc.FindAttribute($mid,$false) -ne $label) { throw "Label hit intercepted at $mid" }
+        }
+    }
+    $history = [GH_IO.Serialization.GH_Archive]::new()
+    $restored = [Slg.BlockComponent]::new()
+    $restored.CreateAttributes()
+    if (!$history.AppendObject($ordered,'Block') -or !$history.ExtractObject($restored,'Block') -or
+        $source.GetValue($restored) -cne $source.GetValue($ordered) -or
+        $source.GetValue($restored) -notmatch 'code\s*:\s*Text' -or !$trees.GetValue($restored).Contains('rise') -or
+        ($restored.Params.Input.InstanceGuid -join ',') -ne ($ordered.Params.Input.InstanceGuid -join ',') -or
+        ($restored.Params.Output.InstanceGuid -join ',') -ne ($ordered.Params.Output.InstanceGuid -join ',')) {
+        throw 'Archive changed inserted sockets, guards or order'
+    }
+    $doc.Enabled = $true
+    $doc.NewSolution($true)
+    if ($observer.Params.Output[0].VolatileData.get_Branch(0)[0].Value -ne 126 -or
+        $ordered.Params.Output[1].VolatileData.get_Branch(0)[0].Value -ne 63) { throw 'Live indexed graph failed' }
+    $doc.Enabled = $false
+    Write-Output 'Native indexed socket insertion and guard editing preserved implicit order, identities, tree flags and wires.'
+
     $spare = New-PortBlock 'in { spare }; out { saved: 1 }'
     $spare.Params.Input[0].SetPersistentData([Grasshopper.Kernel.Types.GH_Number]::new(9))
     $consumer = New-PortBlock 'data'
     $consumer.Params.Input[0].AddSource($spare.Params.Output[0])
     [void]$apply.Invoke($spare,@('2'))
     Assert-Blocked $spare $true 'spare' $null 'stored data'
+    Assert-Refused $spare { $setGuard.Invoke($spare,@('spare','Number')) } 'active input'
     Assert-Blocked $spare $false 'saved' $null 'disconnect'
     $spare.Params.Input[0].PersistentData.Clear()
     Edit-Port $spare $true 'spare' $null
@@ -131,6 +234,8 @@ try {
         $block.Attributes.PerformLayout()
         [void]$type.GetMethod('EditFromKeyboard',36).Invoke($block,@($canvas))
         Assert-Blocked $block $true $null 'extra' 'draft'
+        Assert-Refused $block { $insert.Invoke($block,@($false,0,'firstResult','1')) } 'draft'
+        Assert-Refused $block { $setGuard.Invoke($block,@('span','Text')) } 'draft'
         $type.GetField('inline',36).GetValue($block).Finish.Invoke($false)
     } finally { $canvas.Document = $null; $canvas.Dispose() }
     Write-Output 'Native socket commands passed live solving, undo/redo, Tree access, archive, draft and disconnection safeguards.'

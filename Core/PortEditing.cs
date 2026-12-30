@@ -7,7 +7,14 @@ namespace Slg;
 public static class PortEditing
 {
     public static string Change(string source, bool input, string? oldName, string? newName,
-        string expression = "0", string module = "")
+        string expression = "0", string module = "", int index = -1, IReadOnlyList<string>? inputs = null) =>
+        Edit(source, input, oldName, newName, expression, module, index, inputs, false);
+
+    public static string SetGuard(string source, string name, string? guard, IReadOnlyList<string> inputs,
+        string module = "") => Edit(source, true, name, name, guard?.Trim() ?? "", module, -1, inputs, true);
+
+    private static string Edit(string source, bool input, string? oldName, string? newName,
+        string expression, string module, int index, IReadOnlyList<string>? inputs, bool setGuard)
     {
         if (oldName == null && newName == null) throw new FormatException("Choose a port to change.");
         if (newName != null && !Identifier(newName))
@@ -16,11 +23,16 @@ public static class PortEditing
 
         var (program, tokens, resultStart) = Parser.ParseForPorts(source);
         var script = new Script(source, module, program);
-        var names = input ? script.InputNames(Editing.KnownOperations, oldName == null ? null : [oldName]) : script.OutputNames;
+        var names = input ? inputs ?? script.InputNames(Editing.KnownOperations, oldName == null ? null : [oldName]) : script.OutputNames;
         string side = input ? "input" : "output";
+        if (index < -1 || index > names.Count)
+            throw new FormatException($"Choose an {side} position between 0 and {names.Count}.");
+        if (input && inputs != null && (!inputs.Take(script.DeclaredInputs.Count).SequenceEqual(script.DeclaredInputs.Select(p => p.Id))
+            || inputs.Any(n => !Identifier(n)) || inputs.Distinct().Count() != inputs.Count))
+            throw new FormatException("The input list no longer matches the declarations. Refresh the ports and try again.");
         if (oldName != null && !names.Contains(oldName)) throw new FormatException($"Unknown {side} '{oldName}'.");
-        if (oldName == newName) return source;
-        if (newName != null && names.Contains(newName)) throw new FormatException($"The {side} '{newName}' already exists.");
+        if (!setGuard && oldName == newName) return source;
+        if (!setGuard && newName != null && names.Contains(newName)) throw new FormatException($"The {side} '{newName}' already exists.");
 
         var edits = new List<(int Start, int End, string Text)>();
         int Start(int i) => tokens[i].Position;
@@ -46,7 +58,28 @@ public static class PortEditing
         var root = program is InputBlock header ? header.Body : program;
         int last = tokens.Count - 2;
         if (tokens[last].Text == ";") last--;
-        if (input)
+        if (setGuard)
+        {
+            if (expression != "") ValidateGuard(expression);
+            var port = script.DeclaredInputs.FirstOrDefault(p => p.Id == oldName);
+            if (port == null)
+            {
+                if (expression == "") return source;
+                InsertInput(oldName + ": " + expression, names.TakeWhile(n => n != oldName).Count());
+            }
+            else
+            {
+                int token = tokens.FindIndex(t => t.Line == port.Site.Line && t.Column == port.Site.Column);
+                if (port.Type == null)
+                {
+                    if (expression == "") return source;
+                    Insert(End(token), ": " + expression);
+                }
+                else if (expression == "") Delete(token + 1, token + 3, leading: true);
+                else Replace(token + 2, expression);
+            }
+        }
+        else if (input)
         {
             var positions = tokens.ToDictionary(t => (t.Line, t.Column), t => t.Position);
             void Reference(Name name, bool captured)
@@ -75,16 +108,12 @@ public static class PortEditing
                 else if (expression.Trim() is not ("" or "0"))
                 {
                     string type = expression.Trim();
-                    if (!Identifier(type) || !SlgTypes.Names.Contains(SlgTypes.Canonical(type)))
-                        throw new FormatException($"Unknown input type '{type}'. Try Number, Curve or Geometry.");
+                    ValidateGuard(type);
                     field += ": " + type;
                 }
-                if (program is InputBlock) Append(tokens.FindIndex(t => t.Text == "}"), field);
-                else
-                {
-                    string newline = source.Contains("\r\n") ? "\r\n" : source.Contains('\r') ? "\r" : "\n";
-                    Insert(Start(0), "in { " + field + " }" + newline);
-                }
+                if (oldName != null && (inputs != null || index >= 0))
+                    index = names.TakeWhile(n => n != oldName).Count();
+                InsertInput(field, index);
             }
         }
         else
@@ -101,8 +130,13 @@ public static class PortEditing
             }
             if (tokens[resultStart].Text == "out" && tokens[resultStart + 1].Text == "{")
             {
-                if (oldName == null) Append(last, newName + ": " + expression);
+                if (oldName == null) InsertField(resultStart, last, newName + ": " + expression, index);
                 else EditRecord(resultStart, last);
+            }
+            else if (oldName == null && index == 0)
+            {
+                Insert(Start(resultStart), $"out {{ {newName}: {expression}, R: ");
+                Insert(End(last), " }");
             }
             else
             {
@@ -123,8 +157,35 @@ public static class PortEditing
         checkedScript.InputNames(Editing.KnownOperations);
         return changed;
 
-        void Append(int close, string field)
+        void InsertInput(string field, int at)
         {
+            // Declared ports precede inferred ones. Freeze only the prefix before
+            // the new declaration so the remaining free names stay automatic.
+            int count = script.DeclaredInputs.Count;
+            if (at > count)
+                field = string.Join(", ", names.Skip(count).Take(at - count).Append(field));
+            if (program is InputBlock)
+                InsertField(0, tokens.FindIndex(t => t.Text == "}"), field, Math.Min(at, count));
+            else
+            {
+                string newline = source.Contains("\r\n") ? "\r\n" : source.Contains('\r') ? "\r" : "\n";
+                Insert(Start(0), "in { " + field + " }" + newline);
+            }
+        }
+
+        void InsertField(int open, int close, string field, int at)
+        {
+            if (at >= 0)
+            {
+                int level = 0;
+                for (int i = open + 2; i < close; i++)
+                {
+                    if (at == 0) { Insert(Start(i), field + ", "); return; }
+                    if (level == 0 && tokens[i].Text == ",") at--;
+                    if (tokens[i].Text is "(" or "{" or "[") level++;
+                    if (tokens[i].Text is ")" or "}" or "]") level--;
+                }
+            }
             int previous = close - 1;
             if (tokens[previous].Text == ",") Insert(Start(previous), ", " + field);
             else Insert(End(previous), ", " + field);
@@ -164,6 +225,12 @@ public static class PortEditing
             }
             throw new FormatException($"Cannot locate {side} '{oldName}'.");
         }
+    }
+
+    private static void ValidateGuard(string type)
+    {
+        if (!Identifier(type) || !SlgTypes.Names.Contains(SlgTypes.Canonical(type)))
+            throw new FormatException($"Unknown input type '{type}'. Try Number, Curve or Geometry.");
     }
 
     private static bool Identifier(string text) => text.Length > 0 && !char.IsAsciiDigit(text[0])

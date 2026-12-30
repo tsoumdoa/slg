@@ -313,7 +313,12 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
         var value => value
     };
 
-    public override void CreateAttributes() => m_attributes = new BlockAttributes(this);
+    public override void CreateAttributes()
+    {
+        var panel = new BlockAttributes(this);
+        m_attributes = panel;
+        panel.LinkSockets();
+    }
 
     protected override void AppendAdditionalComponentMenuItems(ToolStripDropDown menu)
     {

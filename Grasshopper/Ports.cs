@@ -118,6 +118,7 @@ public sealed partial class BlockComponent
         treeInputs.IntersectWith(inputs);
         Reconcile(DataInputs.OrderByDescending(HasData).ToList(), inputs, true, snapshot);
         Reconcile(Params.Output.ToList(), outputs, false, snapshot);
+        if (Attributes is BlockAttributes panel) panel.LinkSockets();
         Params.OnParametersChanged();
         Attributes?.ExpireLayout();
     }
@@ -201,6 +202,8 @@ public sealed partial class BlockComponent
         SetPorts(Enumerable.Range(0, inputs).Select(i => Name("input", i)).ToArray(),
             automatic ? Enumerable.Range(0, outputs).Select(i => Name("output", i)).ToArray() : ["R"], !automatic, reader);
         bool ok = base.Read(reader);
+        if (Attributes is BlockAttributes panel) panel.LinkSockets();
+        OnPingDocument()?.DestroyAttributeCache();
         base.Hidden = true;
         Params.Input[^1].MutableNickName = false;
         return ok;

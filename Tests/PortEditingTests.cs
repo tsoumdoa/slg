@@ -4,6 +4,87 @@ namespace Slg;
 
 public class PortEditingTests
 {
+    [Theory]
+    [InlineData(0, "added,seed,width,height,depth", 2)]
+    [InlineData(1, "seed,added,width,height,depth", 2)]
+    [InlineData(2, "seed,width,added,height,depth", 3)]
+    [InlineData(3, "seed,width,height,added,depth", 4)]
+    [InlineData(4, "seed,width,height,depth,added", 5)]
+    [InlineData(-1, "seed,added,width,height,depth", 2)]
+    public void OrderedInputInsertionPromotesOnlyTheRequiredPrefix(int index, string expected, int declarations)
+    {
+        const string source = "in { seed: Number, // keep\n}\nwidth + height + depth";
+        var text = PortEditing.Change(source, true, null, "added", "Point", index: index,
+            inputs: ["seed", "width", "height", "depth"]);
+        Assert.Contains("// keep", text);
+        var script = Script.Compile(text);
+        Assert.Equal(expected.Split(','), script.InputNames());
+        Assert.Equal(declarations, script.DeclaredInputs.Count);
+        Assert.Equal("Point", script.DeclaredInputs.Single(p => p.Id == "added").Type);
+    }
+
+    [Fact]
+    public void GuardAndRenameRetainInferredPositionIncludingLegacyNames()
+    {
+        const string source = "// heading\r\nx + height + depth";
+        string[] inputs = ["x", "height", "depth"];
+        var guarded = PortEditing.SetGuard(source, "height", "Number", inputs);
+        Assert.Equal("// heading\r\nin { x, height: Number }\r\nx + height + depth", guarded);
+        Assert.Equal(inputs, Script.Compile(guarded).InputNames());
+        Assert.Equal(source, PortEditing.SetGuard(source, "depth", null, inputs));
+        var renamed = PortEditing.Change(source, true, "height", "rise", inputs: inputs);
+        Assert.Contains("in { x, rise from height }", renamed);
+        Assert.Equal(["x", "rise", "depth"], Script.Compile(renamed).InputNames());
+        var added = PortEditing.Change("width + height", true, null, "rise", index: 1);
+        Assert.Equal("in { width, rise }\nwidth + height", added);
+    }
+
+    [Fact]
+    public void GuardEditsPreserveCommentsRenameClausesAndAllOtherTokens()
+    {
+        const string source = "in { width: // length\n Number from old, other, }\nwidth";
+        string[] inputs = ["width", "other"];
+        var changed = PortEditing.SetGuard(source, "width", "Point", inputs);
+        Assert.Equal(source.Replace("Number", "Point"), changed);
+        var cleared = PortEditing.SetGuard(changed, "width", " ", inputs);
+        Assert.Contains("// length", cleared);
+        var port = Script.Compile(cleared).DeclaredInputs[0];
+        Assert.Null(port.Type);
+        Assert.Equal("old", port.From);
+        var next = PortEditing.SetGuard(cleared, "other", "Curve", inputs);
+        Assert.Contains("other: Curve,", next);
+        Assert.Equal(cleared, PortEditing.SetGuard(next, "other", null, inputs));
+    }
+
+    [Fact]
+    public void OutputPositionCountsOnlyTopLevelFields()
+    {
+        const string source = "out { first: map([1, 2], n -> { a = n; a + 1 }), // keep\nlast: 3, }";
+        for (int index = 0; index <= 2; index++)
+        {
+            var text = PortEditing.Change(source, false, null, "middle", "[3, 4]", index: index);
+            var expected = new List<string> { "first", "last" };
+            expected.Insert(index, "middle");
+            Assert.Equal(expected, Script.Compile(text).OutputNames);
+            Assert.Contains("// keep", text);
+        }
+        const string plain = "v = 2; v + 1; // end";
+        Assert.Equal("v = 2; out { newResult: 0, R: v + 1 }; // end",
+            PortEditing.Change(plain, false, null, "newResult", index: 0));
+        Assert.Equal("v = 2; out { R: v + 1, newResult: 0 }; // end",
+            PortEditing.Change(plain, false, null, "newResult", index: 1));
+    }
+
+    [Fact]
+    public void InvalidGuardOrPositionCannotAlterOtherFields()
+    {
+        Assert.Throws<FormatException>(() => PortEditing.SetGuard("a", "a", "Number, extra", ["a"]));
+        Assert.Throws<FormatException>(() => PortEditing.SetGuard("a", "missing", null, ["a"]));
+        Assert.Throws<FormatException>(() => PortEditing.Change("a", true, null, "b", index: 2));
+        Assert.Throws<FormatException>(() => PortEditing.Change("a", false, null, "b", index: -2));
+        Assert.Throws<FormatException>(() => PortEditing.SetGuard("in { a }\na", "a", null, ["b", "a"]));
+    }
+
     [Fact]
     public void ModuleShadowingKeepsDataArgumentsRenameable()
     {
