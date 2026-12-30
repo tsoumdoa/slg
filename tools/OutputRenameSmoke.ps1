@@ -41,3 +41,11 @@ $r = $single.Params.Output[0]
 [void]$apply.Invoke($single,@('out { result from R: 2 }'))
 if ($single.Params.Output[0] -ne $r -or $r.NickName -cne 'result') { throw 'Single output conversion failed' }
 Write-Output 'Output rename, collision rejection, reorder, solve, archive and snapshot restore passed'
+$short = New-SolverBlock "dga = 21`nout { dga, twice: dga * 2 }"
+$socket = $short.Params.Output[0]
+$values = Invoke-Solver $short
+if ($values[0].Branches[0][0].Value -ne 21 -or $values[1].Branches[0][0].Value -ne 42) { throw 'Bare output failed' }
+[void]$apply.Invoke($short,@("dga = 21`nout { dga: 2, twice: dga * 2 }"))
+$values = Invoke-Solver $short
+if ($short.Params.Output[0] -ne $socket -or $values[0].Branches[0][0].Value -ne 2 -or $values[1].Branches[0][0].Value -ne 42) { throw 'Explicit output changed local or socket' }
+Write-Output 'Bare and explicit output values and socket identity passed'

@@ -282,6 +282,12 @@ public sealed class Parser
             if (!names.Add(label)) throw Error(token, $"Duplicate output '{label}'");
             labels.Add(label);
             sites?.Add(Located(token));
+            // A bare field reads the same name in the surrounding scope.
+            if (Current.Text is "," or "}")
+            {
+                values.Add(Located(token));
+                continue;
+            }
             var start = Current;
             if (Take("from"))
             {

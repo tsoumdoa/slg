@@ -163,12 +163,12 @@ internal sealed class LanguageReference : Form
 
     private static IEnumerable<Entry> Catalog()
     {
-        yield return new("Start here", "SLG  /  Quick start\n\nCopy an example into a block. Ctrl+Enter applies it. Unbound values become sockets. Assign once per name and use // for comments. A final expression returns R. Use out for named outputs. To keep a connected result wire, write out { area from R: value } once. To view the result use Show output in Rhino.\n\nIn signatures, [ ] marks optional arguments and Point[] means a list of points.",
+        yield return new("Start here", "SLG  /  Quick start\n\nCopy an example into a block. Ctrl+Enter applies it. Unbound values become sockets. Assign once per name and use // for comments. A final expression returns R. Use out for named outputs. A bare field like top means top: top. An explicit value changes only that output. To keep a connected result wire, write out { area from R: value } once. To view the result use Show output in Rhino.\n\nIn signatures, [ ] marks optional arguments and Point[] means a list of points.",
             "pads = point(range(5) * 2m, 0)\n  |> circle(400mm)\nout { geometry: pads, total: sum(pads.area) }");
         yield return new("Sliders and profiles", "Apply the example as written to try fixed values. Remove the first four assignments and apply again to create slider sockets. Wire Number Sliders to width, depth, radius and height in model units. Use extrude for walls or solid_extrude for a capped solid.",
             "width = 4000\ndepth = 2500\nradius = 250\nheight = 3000\nrec(width, depth)\n  |> fillet(radius)\n  |> solid_extrude(:Z * height)");
         yield return new("Box face selection", "Sort the six rectangles by area. Keep the upward face and read the bounds of the full set.",
-            "ordered = box(4m, 2m, 3m)\n  |> explode()\n  |> sort_by(f -> f.area)\ntop = ordered\n  |> filter(f -> f.normal.z > 0.9)\nout { top: top, areas: ordered.area / (1m * 1m), size: bounds_all(ordered).height }");
+            "ordered = box(4m, 2m, 3m)\n  |> explode()\n  |> sort_by(f -> f.area)\ntop = ordered\n  |> filter(f -> f.normal.z > 0.9)\nout { top, areas: ordered.area / (1m * 1m), size: bounds_all(ordered).height }");
         yield return new("Mesh face boxes", "Explode a mesh into single-face meshes. For one box around the group, replace bounds() with bounds_all().",
             "net = mesh(rec(2, 3).corners, [[0, 1, 2], [0, 2, 3]])\nnet\n  |> explode()\n  |> filter(f -> f.normal.z > 0.9)\n  |> bounds()");
         yield return new("Sort and filter faces", "Explode keeps trims. Sort from smallest to largest, then keep upward-facing surfaces at or above the area cutoff. A curved face has a representative normal. Use normal_at for a specific UV sample.",

@@ -82,6 +82,19 @@ public static class PortEditing
         else if (input)
         {
             var positions = tokens.ToDictionary(t => (t.Line, t.Column), t => t.Position);
+            // Renaming an input must not rename a same-named output.
+            int shorthand = -1;
+            if (oldName != null && tokens[resultStart].Text == "out" && tokens[resultStart + 1].Text == "{")
+            {
+                int depth = 0;
+                for (int i = resultStart + 2; i < last; i++)
+                {
+                    if (depth == 0 && tokens[i].Text == oldName && tokens[i - 1].Text is "{" or ","
+                        && tokens[i + 1].Text is "," or "}") shorthand = Start(i);
+                    if (tokens[i].Text is "(" or "{" or "[") depth++;
+                    if (tokens[i].Text is ")" or "}" or "]") depth--;
+                }
+            }
             void Reference(Name name, bool captured)
             {
                 if (name.Id == newName)
@@ -94,7 +107,7 @@ public static class PortEditing
                 int at = positions[(name.Line, name.Column)];
                 if (!source.AsSpan(at).StartsWith(oldName, StringComparison.Ordinal))
                     throw new FormatException($"{name.Location}: Cannot safely rename the implicit operation '{oldName}'.");
-                edits.Add((at, at + name.Id.Length, newName));
+                edits.Add((at, at + name.Id.Length, at == shorthand ? oldName + ": " + newName : newName));
             }
             Visit(root, script.ModuleExports.ToImmutableHashSet(), newName, Reference);
             var declared = script.DeclaredInputs.FirstOrDefault(p => p.Id == oldName);
@@ -203,17 +216,19 @@ public static class PortEditing
                     int after = first + 1;
                     if (input && tokens[after].Text == ":") after += 2;
                     bool moved = tokens[after].Text == "from";
+                    bool bare = !input && after == i;
                     if (newName != null)
                     {
                         Replace(first, newName);
-                        if (!moved) Insert(End(after - 1), " from " + oldName);
+                        if (bare) Insert(End(first), $" from {oldName}: {oldName}");
+                        else if (!moved) Insert(End(after - 1), " from " + oldName);
                         else if (tokens[after + 1].Text == newName) Delete(after, after + 2, leading: true);
                     }
                     else if (input && script.DeclaredInputs.Count == 1)
                         Delete(open, close + (tokens[close + 1].Text == ";" ? 2 : 1));
                     else if (!input && names.Count == 1)
                     {
-                        Delete(open, after + (moved ? 3 : 1));
+                        Delete(open, bare ? first : after + (moved ? 3 : 1));
                         Delete(i, close + 1, leading: true);
                     }
                     else if (i < close) Delete(first, i + 1);
