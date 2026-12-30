@@ -200,6 +200,17 @@ $ringBrep = [Rhino.Geometry.Brep]::CreatePlanarBreps([Rhino.Geometry.Curve[]]@($
 try {
     $inputs = [Collections.Generic.Dictionary[string,object]]::new()
     $inputs['b'] = $brep
+    # Use the same borrowed Brep twice and read it again after subtraction.
+    foreach ($operation in 'union','intersection') {
+        $copy = [Slg.Script]::Compile("first($operation(b,b))").Run($inputs, $lib)
+        Assert-True (![object]::ReferenceEquals($copy, $brep)) 'Independent result'
+        try { Assert-Close ($copy.GetVolume()) 24 1e-6 "Same-object $operation" } finally { $copy.Dispose() }
+    }
+    Assert-Close ([Slg.Script]::Compile('len(difference(b,b))').Run($inputs, $lib)) 0 0 'Empty self-difference'
+    $reuse = [Slg.Script]::Compile('cut = difference(b, box(point(1,1,1),3,3,4)); [sum(cut.volume), b.volume]').Run($inputs, $lib)
+    Assert-Close $reuse[0] 18 1e-6 'Subtraction'
+    Assert-Close $reuse[1] 24 1e-6 'Original Brep after subtraction'
+    Assert-True ($brep.IsValid -and $brep.IsSolid) 'Borrowed Brep remains valid'
     $inputs['m'] = $mesh
     $inputs['c'] = $polyCurve
     $inputs['rf'] = $ringBrep.Faces[0]

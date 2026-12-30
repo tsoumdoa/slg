@@ -51,6 +51,10 @@ internal static class SolidOps
                 bool ownsB = false;
                 try
                 {
+                    // Rhino's Boolean kernel can reject coincident faces. For
+                    // identical operands return independent geometry or the empty set.
+                    if (ReferenceEquals(args[0], args[1]))
+                        return op == "difference" ? Array.Empty<object>() : new object[] { a.DuplicateBrep() };
                     (b, ownsB) = BorrowOrCopyOutward(args[1]);
                     var pieces = op switch
                     {

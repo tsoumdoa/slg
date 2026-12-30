@@ -169,7 +169,7 @@ public sealed partial class Script
     {
         using var budget = ExpansionBudget.Enter();
         CachePlan? plan = cache != null ? GetCachePlan() : null;
-        var runtime = new Runtime(library, cache, plan);
+        using var runtime = new Runtime(library, cache, plan);
         using var cacheScope = cache != null
             ? cache.BeginRun(this, plan!, library, inputs, runtime.Meter, out bool active)
             : Activate(out active);
@@ -216,7 +216,7 @@ public sealed partial class Script
     }
 }
 
-internal sealed class Runtime
+internal sealed class Runtime : IDisposable
 {
     private static readonly string[] Operators = ["+", "-", "*", "/", "%", "==", "!=", "<", ">", "<=", ">=", "neg"];
     private static readonly string[] InstanceBuiltinNames =
@@ -242,6 +242,31 @@ internal sealed class Runtime
     private int SequenceRemaining => sequences != null ? sequences.Remaining : DataOps.Instance.Limit - deferredSequenceCost;
     private SolveCache? cache;
     private readonly CachePlan? plan;
+    internal CachePlan Plan => plan!;
+    private Dictionary<int, LoopSite>? loopSites;
+
+    // Only compare identities inside one evaluation. Never retain these
+    // references in SolveCache, where the host can edit data between solves.
+    private sealed class LoopSite(int count)
+    {
+        private readonly object[] previous = new object[count];
+        private bool seen;
+        internal int Probes;
+        internal object? LastValue;
+
+        internal bool SameInputs(string[] names, Scope env)
+        {
+            bool same = seen;
+            for (int i = 0; i < names.Length; i++)
+            {
+                var value = env.TryGetValue(names[i], out var found) ? found : CacheValues.Absent;
+                same &= ReferenceEquals(previous[i], value);
+                previous[i] = value;
+            }
+            seen = true;
+            return same;
+        }
+    }
     private readonly double meter;
     private int depth;
     private int maxDepth;
@@ -249,6 +274,14 @@ internal sealed class Runtime
 
     internal double Meter => meter;
     internal void DisableCache() => cache = null;
+
+    // Embedders can call returned functions after RunCached has finished.
+    // They retain lexical bindings but must never access a recycled cache slot.
+    public void Dispose()
+    {
+        cache = null;
+        loopSites = null;
+    }
 
     internal IEnumerable<string> Names =>
         StaticBuiltins.Keys
@@ -732,6 +765,7 @@ internal sealed class Runtime
 
     internal sealed class Closure(Runtime runtime, Lambda lambda, Scope env)
     {
+        internal Runtime Owner => runtime;
         internal Lambda Definition => lambda;
         internal Scope Env => env;
         private readonly NumericCallback? numeric = NumericCallback.Create(lambda, env);
@@ -882,8 +916,21 @@ internal sealed class Runtime
 
     private object EvalCachedSlot(CacheSlot slot, Expr expr, Scope env, bool localBlock)
     {
-        if (cache!.TryGet(slot.Index, slot.Dependencies, env, plan!,
-            out var cached, out int tickCost, out long expansionCost, out int depthCost, out int sequenceCost))
+        LoopSite? site = null;
+        bool sameInputs = false;
+        if (localBlock)
+        {
+            loopSites ??= new();
+            if (!loopSites.TryGetValue(slot.Index, out site))
+                loopSites[slot.Index] = site = new LoopSite(slot.Dependencies.Length);
+            // Bound structural probes even when successive items have equal
+            // contents but different identities, or the result cannot be stored.
+            if (site.Probes >= 4) return Eval(expr, env, localBlock: true);
+            sameInputs = site.SameInputs(slot.Dependencies, env);
+            if (!sameInputs) site.Probes++;
+        }
+        if (cache!.TryGet(slot.Index, slot.Dependencies, env, this,
+            sameInputs ? site!.LastValue : null, out var cached, out int tickCost, out long expansionCost, out int depthCost, out int sequenceCost))
         {
             if (depth + depthCost > 192)
                 throw new InvalidOperationException("Expression nesting limit exceeded.");
@@ -897,9 +944,11 @@ internal sealed class Runtime
                 else deferredSequenceCost += sequenceCost;
             }
             if (expansionCost > 0) ExpansionBudget.Reserve(expansionCost);
+            if (site != null) site.LastValue = cached;
             return cached;
         }
 
+        if (sameInputs) site!.Probes++; // uncacheable result
         int savedMaxDepth = maxDepth;
         maxDepth = depth;
         int beforeTicks = remaining;
@@ -910,7 +959,8 @@ internal sealed class Runtime
             var result = Eval(expr, env, localBlock);
             int usedDepth = Math.Max(0, maxDepth - depth);
             int usedTicks = Math.Max(1, beforeTicks - remaining);
-            cache.Store(slot.Index, slot.Dependencies, env, plan!, result, usedTicks, usedDepth, beforeExpansion - ExpansionBudget.Remaining, beforeSequence - SequenceRemaining);
+            cache.Store(slot.Index, slot.Dependencies, env, this, result, localBlock, usedTicks, usedDepth, beforeExpansion - ExpansionBudget.Remaining, beforeSequence - SequenceRemaining);
+            if (site != null) site.LastValue = result;
             return result;
         }
         finally

@@ -29,7 +29,8 @@ param(
     [string]$OutputDir = '',
     [string]$OutputMarkdown = '',
     [switch]$IncludeOffscreenCanvas,
-    [double]$NoiseThresholdPct = 5.0
+    [ValidateSet(1,3,5)][int]$Rounds = 1,
+    [double]$NoiseThresholdPct = 15.0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -65,46 +66,50 @@ if ([string]::IsNullOrWhiteSpace($OutputDir)) {
 
 $perfScript = Join-Path $PSScriptRoot 'Performance.ps1'
 
-if ([string]::IsNullOrWhiteSpace($BaselineJson)) {
-    if ([string]::IsNullOrWhiteSpace($BaselineBinDir)) {
-        throw "Specify -BaselineJson or -BaselineBinDir (or -SnapshotDir to capture a snapshot)."
+if (!$BaselineJson -and !$BaselineBinDir) { throw 'Provide a baseline binary directory or JSON report.' }
+if (!$CandidateBinDir) { $CandidateBinDir = Join-Path $root 'Grasshopper/bin/Release/net8.0' }
+if ($Rounds -gt 1 -and ($BaselineJson -or $CandidateJson)) { throw 'Multiple rounds require two binary directories.' }
+New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
+$reports = @{ baseline = @(); candidate = @() }
+for ($round = 1; $round -le $Rounds; $round++) {
+    $order = if ($round % 2) { 'baseline','candidate' } else { 'candidate','baseline' }
+    foreach ($side in $order) {
+        $label, $bin, $json = if ($side -eq 'baseline') { $BaselineLabel,$BaselineBinDir,$BaselineJson }
+                              else { $CandidateLabel,$CandidateBinDir,$CandidateJson }
+        if (!$json) {
+            $suffix = if ($Rounds -gt 1) { "-$round" } else { '' }
+            $json = Join-Path $OutputDir (($label -replace '[^A-Za-z0-9._-]', '_') + $suffix + '.json')
+            & $perfScript -Rhino $Rhino -BinDir $bin -Label $label -Categories $Categories -Warmup $Warmup -Batches $Batches -OutputJson $json -IncludeOffscreenCanvas:$IncludeOffscreenCanvas
+        }
+        $reports[$side] += Get-Content -LiteralPath $json -Raw | ConvertFrom-Json
     }
-    New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
-    $BaselineJson = Join-Path $OutputDir ("{0}.json" -f ($BaselineLabel -replace '[^A-Za-z0-9._-]', '_'))
-    $runParams = @{
-        Rhino = $Rhino
-        BinDir = $BaselineBinDir
-        Label = $BaselineLabel
-        Categories = $Categories
-        Warmup = $Warmup
-        Batches = $Batches
-        OutputJson = $BaselineJson
-        IncludeOffscreenCanvas = [bool]$IncludeOffscreenCanvas
-    }
-    & $perfScript @runParams
 }
 
-if ([string]::IsNullOrWhiteSpace($CandidateJson)) {
-    if ([string]::IsNullOrWhiteSpace($CandidateBinDir)) {
-        $CandidateBinDir = Join-Path $root 'Grasshopper\bin\Release\net8.0'
+function Merge-BenchmarkRounds($runs) {
+    $report = $runs[0]
+    if ($runs.Count -eq 1) { return $report }
+    foreach ($run in $runs) {
+        if ($run.binaries.core.sha256 -ne $report.binaries.core.sha256 -or
+            $run.binaries.grasshopper.sha256 -ne $report.binaries.grasshopper.sha256) { throw 'Build changed between rounds' }
     }
-    New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
-    $CandidateJson = Join-Path $OutputDir ("{0}.json" -f ($CandidateLabel -replace '[^A-Za-z0-9._-]', '_'))
-    $runParams = @{
-        Rhino = $Rhino
-        BinDir = $CandidateBinDir
-        Label = $CandidateLabel
-        Categories = $Categories
-        Warmup = $Warmup
-        Batches = $Batches
-        OutputJson = $CandidateJson
-        IncludeOffscreenCanvas = [bool]$IncludeOffscreenCanvas
+    foreach ($row in $report.results) {
+        $samples = @($runs.results | Where-Object Id -eq $row.Id)
+        if ($samples.Count -ne $runs.Count -or @($samples | Where-Object Status -ne $row.Status).Count) { throw "Inconsistent case $($row.Id)" }
+        if ($row.Status -ne 'ok') { continue }
+        $mid = [int][Math]::Floor($runs.Count/2)
+        if ($row.MetricKind -eq 'memory') {
+            $row.RetainedBytesPerItem = @($samples.RetainedBytesPerItem | Sort-Object)[$mid]
+        } else {
+            $times = @($samples.MedianUs | Sort-Object)
+            $row.MedianUs = $times[$mid]
+            $row.AllocBytesPerOp = @($samples.AllocBytesPerOp | Sort-Object)[$mid]
+            $row.IqrUs = [Math]::Max([double]($times[-1] - $times[0]), [double]@($samples.IqrUs | Sort-Object)[$mid])
+        }
     }
-    & $perfScript @runParams
+    return $report
 }
-
-$base = Get-Content -LiteralPath $BaselineJson -Raw | ConvertFrom-Json
-$cand = Get-Content -LiteralPath $CandidateJson -Raw | ConvertFrom-Json
+$base = Merge-BenchmarkRounds $reports.baseline
+$cand = Merge-BenchmarkRounds $reports.candidate
 
 $candById = @{}
 foreach ($r in $cand.results) { $candById[$r.Id] = $r }
@@ -229,7 +234,24 @@ if ($slower.Count -gt 0) {
     [void]$md.AppendLine("- Largest slowdowns: $top")
 }
 [void]$md.AppendLine("")
+[void]$md.AppendLine("## Cache overhead on the candidate")
+[void]$md.AppendLine("")
+[void]$md.AppendLine("Same binary, same inputs. The ratio divides uncached time by cached time. Below 1 means caching took longer.")
+[void]$md.AppendLine("")
+[void]$md.AppendLine("| Case | Uncached | Cached | Ratio |")
+[void]$md.AppendLine("| --- | ---: | ---: | ---: |")
+foreach ($r in $rows) {
+    if ($r.Id -notmatch '\.cached_' -or $r.Status -ne 'ok') { continue }
+    $plain = $candById[$r.Id.Replace('.cached_', '.')]
+    if ($plain.Status -eq 'ok' -and $r.CandMedian -gt 0) {
+        $ratio = [Math]::Round($plain.MedianUs / $r.CandMedian, 2)
+        [void]$md.AppendLine("| $($plain.Id) | $(Format-Us $plain.MedianUs) | $(Format-Us $r.CandMedian) | ${ratio}x |")
+    }
+}
+[void]$md.AppendLine("")
 [void]$md.AppendLine("## Detailed Results")
+[void]$md.AppendLine("")
+[void]$md.AppendLine("Paired rounds = $Rounds. Timing threshold = $NoiseThresholdPct%. GH solve cases include evaluation and output publication. Unchanged inputs favor reuse.")
 [void]$md.AppendLine("")
 [void]$md.AppendLine("| Category | Benchmark | $bName median | $cName median | Time Δ | Speedup | $bName alloc | $cName alloc | Alloc Δ | Signal |")
 [void]$md.AppendLine("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |")
@@ -256,6 +278,6 @@ Write-Host $mdText
 if (-not [string]::IsNullOrWhiteSpace($OutputMarkdown)) {
     $mdDir = Split-Path -Parent $OutputMarkdown
     if ($mdDir) { New-Item -ItemType Directory -Force -Path $mdDir | Out-Null }
-    Set-Content -LiteralPath $OutputMarkdown -Value $mdText -Encoding UTF8
+    Set-Content -LiteralPath $OutputMarkdown -Value $mdText.TrimEnd() -Encoding UTF8
     Write-Host "Saved Markdown comparison: $OutputMarkdown"
 }

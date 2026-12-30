@@ -132,7 +132,14 @@ basePoints = tabulate(count, i -> point(i * 10mm, sin(i) * 1m))
 basePoints |> move(:Z * (height * 1mm))
 ```
 
-Inside a callback, use `cache { ... }` to reuse an expression across calls. For example, `values |> map(v -> v - cache { average(values) })` computes the same average for each item. Moving the average to a top-level binding is usually faster because each cache lookup compares its dependencies.
+When every item needs the same calculation, move it above the loop.
+
+```slg
+center = average(values)
+values |> map(v -> v - center)
+```
+
+For a repeated subexpression inside a function, `cache { average(values) }` reuses the result while the inputs stay the same. Avoid wrapping calculations that depend on the current item. SLG stops probing an explicit site after four changing or unsuccessful probes in one solve. It also skips automatic snapshots for cheap operations on large lists when copying the data would outweigh the work saved.
 
 Each block keeps one result per eligible site, with a shared limit of 250,000 value nodes. Numbers, strings, analytic geometry such as points and planes, and eligible lists and trees can be reused. Mutable curves, Breps, surfaces and meshes are excluded from reuse across solves. Repeated geometry queries such as face area can still share work within one solve. Editing the script, changing the module or changing units invalidates results. Cache entries are never saved in the definition.
 

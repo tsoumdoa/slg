@@ -824,6 +824,40 @@ out { shifted, summary }
                     var _ = heavyCachedChanging(heavyChanging);
                 }, iterations: 15, note: cacheNote);
 
+            // Measure cache overhead against the same interpreter. Older builds
+            // run the equivalent expression without the contextual cache block.
+            foreach (var (name, source, changeList) in new[] {
+                ("changing_list", "a = values + 1; b = values * 2; c = a + b; sum(c)", true),
+                ("cheap_slider", "a = values + 1; b = a * k; sum(b)", false),
+                ("varying_callback", "values |> map(v -> cache { v + len(values) } * k)", false),
+                ("invariant_callback", "values |> map(v -> v - cache { average(values) } * k)", false)
+            })
+            {
+                var test = Slg.Script.Compile(hasSolveCache ? source : source.Replace("cache {", "(").Replace("}", ")"));
+                foreach (bool cached in new[] { false, true })
+                {
+                    var values = Enumerable.Range(0, 1000).Select(i => (object)(double)i).ToArray();
+                    var input = new Dictionary<string, object> { ["values"] = values, ["k"] = 1d };
+                    var run = MakeCachedRunner(test);
+                    int step = 0;
+                    object Next()
+                    {
+                        if (changeList) values[^1] = (double)++step;
+                        else input["k"] = (double)++step;
+                        return (cached ? run(input) : test.RunOutputs(input, lib))["R"];
+                    }
+                    Measure("slider", "slider.core." + (cached ? "cached_" : "") + name, name,
+                        () => { _ = Next(); }, iterations: name == "invariant_callback" ? 2 : 10,
+                        validate: () => {
+                            Next();
+                            var got = Next();
+                            var expected = test.RunOutputs(input, lib)["R"];
+                            if (got is object[] list ? !list.SequenceEqual((object[])expected) : !Equals(got, expected))
+                                throw new Exception("Stale slider output: " + name);
+                        }, note: cached ? cacheNote : "RunOutputs");
+                }
+            }
+
             // Real GH_NumberSlider wired to BlockComponent for unchanged solve
             var ghProfileBlock = MakeBlock(helixProfileSrc);
             var ghProfileSolve = BindSolve(ghProfileBlock);

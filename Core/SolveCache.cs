@@ -179,17 +179,19 @@ public sealed class SolveCache
         int slotIndex,
         string[] dependencies,
         Runtime.Scope env,
-        CachePlan plan,
-        out object value,
+        Runtime runtime,
+        object? localValue, out object value,
         out int tickCost,
         out long expansionCost,
         out int depthCost, out int sequenceCost)
     {
         var entry = entries[slotIndex];
-        if (entry != null && MatchesAll(dependencies, entry.Keys, env, plan))
+        if (entry != null && (localValue != null || MatchesAll(dependencies, entry.Keys, env, runtime)))
         {
             Hits++;
-            value = CacheValues.DetachOutput(entry.Value);
+            // Share an immutable expression result inside one run. Detach the
+            // persistent snapshot only when first bringing it into that run.
+            value = localValue ?? CacheValues.DetachOutput(entry.Value);
             tickCost = entry.TickCost;
             expansionCost = entry.ExpansionCost;
             depthCost = entry.DepthCost;
@@ -208,25 +210,37 @@ public sealed class SolveCache
         int slotIndex,
         string[] dependencies,
         Runtime.Scope env,
-        CachePlan plan,
-        object result,
+        Runtime runtime,
+        object result, bool explicitBlock,
         int tickCost,
         int depthCost, long expansionCost, int sequenceCost)
     {
         RetainedNodes -= entries[slotIndex]?.Nodes ?? 0;
         entries[slotIndex] = null;
+        // A structural key can cost more than a simple lifted operation. Check
+        // lengths before walking or copying the inputs, especially during drags.
+        if (!explicitBlock)
+        {
+            long size = result is object[] output ? output.Length : 0;
+            foreach (var name in dependencies)
+            {
+                if (!env.TryGetValue(name, out var item)) continue;
+                size += UnwrapInput(item) switch { object[] list => list.Length, Tree tree => tree.Count, _ => 0 };
+                if (size >= 64 && tickCost <= size * 2) return;
+            }
+        }
         if (!CacheValues.TryValidateResult(result, out long children)) return;
         int remaining = Math.Min(MaxKeyNodes, MaxRetainedNodes - RetainedNodes - (int)children - 1);
         if (remaining < dependencies.Length) return;
         int initial = remaining;
-        var keys = CaptureDependencies(dependencies, env, plan, ref remaining);
+        var keys = CaptureDependencies(dependencies, env, runtime, ref remaining);
         if (keys == null) return;
         int nodes = initial - remaining + (int)children + 1;
         entries[slotIndex] = new CacheEntry(keys, CacheValues.DetachOutput(result), tickCost, expansionCost, depthCost, sequenceCost, nodes);
         RetainedNodes += nodes;
     }
 
-    private static bool MatchesAll(string[] dependencies, object[] storedKeys, Runtime.Scope env, CachePlan plan)
+    private static bool MatchesAll(string[] dependencies, object[] storedKeys, Runtime.Scope env, Runtime runtime)
     {
         if (dependencies.Length != storedKeys.Length) return false;
         int remaining = MaxKeyNodes;
@@ -235,13 +249,13 @@ public sealed class SolveCache
             object? current = env.TryGetValue(dependencies[i], out var found)
                 ? UnwrapInput(found)
                 : CacheValues.Absent;
-            if (!CacheValues.MatchesKey(current, storedKeys[i], plan, ref remaining, 0))
+            if (!CacheValues.MatchesKey(current, storedKeys[i], runtime, ref remaining, 0))
                 return false;
         }
         return true;
     }
 
-    private static object[]? CaptureDependencies(string[] dependencies, Runtime.Scope env, CachePlan plan, ref int remaining)
+    private static object[]? CaptureDependencies(string[] dependencies, Runtime.Scope env, Runtime runtime, ref int remaining)
     {
         if (dependencies.Length == 0) return [];
         var captured = new object[dependencies.Length];
@@ -253,7 +267,7 @@ public sealed class SolveCache
                 captured[i] = CacheValues.Absent;
                 continue;
             }
-            if (!CacheValues.TryCaptureKey(UnwrapInput(found), plan, ref remaining, 0, out var snap))
+            if (!CacheValues.TryCaptureKey(UnwrapInput(found), runtime, ref remaining, 0, out var snap))
                 return null;
             captured[i] = snap;
         }
@@ -486,6 +500,8 @@ internal static class CacheValues
         {
             foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
             {
+                if (field.IsDefined(typeof(System.Runtime.CompilerServices.FixedBufferAttribute), false))
+                    return TypeSafety.Unsafe;
                 var kind = ComputeClassification(field.FieldType, visiting);
                 if (kind is TypeSafety.Unsafe or TypeSafety.InputSentinel) return TypeSafety.Unsafe;
             }
@@ -532,7 +548,7 @@ internal static class CacheValues
         }
     }
 
-    internal static bool TryCaptureKey(object? value, CachePlan? plan, ref int remaining, int depth, out object snapshot)
+    internal static bool TryCaptureKey(object? value, Runtime? runtime, ref int remaining, int depth, out object snapshot)
     {
         snapshot = null!;
         if (value == null || depth > SolveCache.MaxDepth || --remaining < 0) return false;
@@ -545,7 +561,7 @@ internal static class CacheValues
             var copy = list.Length == 0 ? [] : new object[list.Length];
             for (int i = 0; i < list.Length; i++)
             {
-                if (!TryCaptureKey(list[i], plan, ref remaining, depth + 1, out var elem)) return false;
+                if (!TryCaptureKey(list[i], runtime, ref remaining, depth + 1, out var elem)) return false;
                 copy[i] = elem;
             }
             snapshot = new ArrayKey(copy);
@@ -567,7 +583,7 @@ internal static class CacheValues
                 var copy = items.Length == 0 ? [] : new object[items.Length];
                 for (int i = 0; i < items.Length; i++)
                 {
-                    if (!TryCaptureKey(items[i], plan, ref remaining, depth + 1, out var elem)) return false;
+                    if (!TryCaptureKey(items[i], runtime, ref remaining, depth + 1, out var elem)) return false;
                     copy[i] = elem;
                 }
                 branches[b++] = copy;
@@ -578,7 +594,7 @@ internal static class CacheValues
 
         if (value is Raw { Target: Runtime.Closure closure })
         {
-            if (!TryCaptureClosure(closure, plan, ref remaining, depth + 1, out var closureKey)) return false;
+            if (!TryCaptureClosure(closure, runtime, ref remaining, depth + 1, out var closureKey)) return false;
             snapshot = closureKey;
             return true;
         }
@@ -588,7 +604,7 @@ internal static class CacheValues
             var cases = new ClosureKey[overload.Cases.Length];
             for (int i = 0; i < overload.Cases.Length; i++)
             {
-                if (!TryCaptureClosure(overload.Cases[i], plan, ref remaining, depth + 1, out var caseKey)) return false;
+                if (!TryCaptureClosure(overload.Cases[i], runtime, ref remaining, depth + 1, out var caseKey)) return false;
                 cases[i] = caseKey;
             }
             snapshot = new OverloadKey(cases);
@@ -603,10 +619,10 @@ internal static class CacheValues
         return true;
     }
 
-    private static bool TryCaptureClosure(Runtime.Closure closure, CachePlan? plan, ref int remaining, int depth, out ClosureKey key)
+    private static bool TryCaptureClosure(Runtime.Closure closure, Runtime? runtime, ref int remaining, int depth, out ClosureKey key)
     {
         key = null!;
-        if (plan == null || depth > SolveCache.MaxDepth || !plan.Lambdas.TryGetValue(closure.Definition, out var meta))
+        if (runtime == null || !ReferenceEquals(runtime, closure.Owner) || depth > SolveCache.MaxDepth || !runtime.Plan.Lambdas.TryGetValue(closure.Definition, out var meta))
             return false;
         var free = meta.FreeVars;
         if (free.Length > remaining) return false;
@@ -619,7 +635,7 @@ internal static class CacheValues
                 captured[i] = Absent;
                 continue;
             }
-            if (!TryCaptureKey(SolveCache.UnwrapInput(found), plan, ref remaining, depth + 1, out var elem))
+            if (!TryCaptureKey(SolveCache.UnwrapInput(found), runtime, ref remaining, depth + 1, out var elem))
                 return false;
             captured[i] = elem;
         }
@@ -627,7 +643,7 @@ internal static class CacheValues
         return true;
     }
 
-    internal static bool MatchesKey(object? current, object? stored, CachePlan? plan, ref int remaining, int depth)
+    internal static bool MatchesKey(object? current, object? stored, Runtime? runtime, ref int remaining, int depth)
     {
         if (current == null || stored == null || depth > SolveCache.MaxDepth || --remaining < 0) return false;
         if (ReferenceEquals(current, stored))
@@ -643,7 +659,7 @@ internal static class CacheValues
         {
             if (current is not object[] list || list.Length != arrayKey.Items.Length) return false;
             for (int i = 0; i < list.Length; i++)
-                if (!MatchesKey(list[i], arrayKey.Items[i], plan, ref remaining, depth + 1)) return false;
+                if (!MatchesKey(list[i], arrayKey.Items[i], runtime, ref remaining, depth + 1)) return false;
             return true;
         }
 
@@ -657,7 +673,7 @@ internal static class CacheValues
                 var expected = treeKey.Branches[b++];
                 if (items.Length != expected.Length) return false;
                 for (int i = 0; i < items.Length; i++)
-                    if (!MatchesKey(items[i], expected[i], plan, ref remaining, depth + 1)) return false;
+                    if (!MatchesKey(items[i], expected[i], runtime, ref remaining, depth + 1)) return false;
             }
             return true;
         }
@@ -665,7 +681,7 @@ internal static class CacheValues
         if (stored is ClosureKey closureKey)
         {
             return current is Raw { Target: Runtime.Closure closure }
-                && MatchesClosure(closure, closureKey, plan, ref remaining, depth + 1);
+                && MatchesClosure(closure, closureKey, runtime, ref remaining, depth + 1);
         }
 
         if (stored is OverloadKey overloadKey)
@@ -673,7 +689,7 @@ internal static class CacheValues
             if (current is not Raw { Target: Runtime.OverloadSet overload }
                 || overload.Cases.Length != overloadKey.Cases.Length) return false;
             for (int i = 0; i < overload.Cases.Length; i++)
-                if (!MatchesClosure(overload.Cases[i], overloadKey.Cases[i], plan, ref remaining, depth + 1)) return false;
+                if (!MatchesClosure(overload.Cases[i], overloadKey.Cases[i], runtime, ref remaining, depth + 1)) return false;
             return true;
         }
 
@@ -694,9 +710,9 @@ internal static class CacheValues
         return object.Equals(current, stored);
     }
 
-    private static bool MatchesClosure(Runtime.Closure closure, ClosureKey expected, CachePlan? plan, ref int remaining, int depth)
+    private static bool MatchesClosure(Runtime.Closure closure, ClosureKey expected, Runtime? runtime, ref int remaining, int depth)
     {
-        if (plan == null || depth > SolveCache.MaxDepth || !plan.Lambdas.TryGetValue(closure.Definition, out var meta))
+        if (runtime == null || !ReferenceEquals(runtime, closure.Owner) || depth > SolveCache.MaxDepth || !runtime.Plan.Lambdas.TryGetValue(closure.Definition, out var meta))
             return false;
         if (meta.Id != expected.LambdaId || meta.FreeVars.Length != expected.Captured.Length) return false;
         for (int i = 0; i < meta.FreeVars.Length; i++)
@@ -704,7 +720,7 @@ internal static class CacheValues
             object? current = closure.Env.TryGetValue(meta.FreeVars[i], out var found)
                 ? SolveCache.UnwrapInput(found)
                 : Absent;
-            if (!MatchesKey(current, expected.Captured[i], plan, ref remaining, depth + 1))
+            if (!MatchesKey(current, expected.Captured[i], runtime, ref remaining, depth + 1))
                 return false;
         }
         return true;
