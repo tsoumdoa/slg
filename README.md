@@ -66,7 +66,7 @@ In Canopies, edit the middle block and type `pads.` to see rectangle members. Tr
 
 Try [landings.slg](examples/landings.slg) for a four-block example that turns floor heights into geometry. The [functional guide](docs/Functional.md) walks through local bindings, accumulators, list pairing and grouping.
 
-## Editing blocks in v0.11.0-beta.1
+## Editing blocks in v0.0.1-beta.1
 
 SLG blocks never draw in Rhino viewports, even with Preview enabled. Right-click **Show output in Rhino** and choose an output to add a separate wired Geometry parameter. You can undo this in Grasshopper. For styling, wire Custom Preview yourself. The optional wireframe inside the canvas panel is independent.
 
