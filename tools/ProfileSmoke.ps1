@@ -47,6 +47,7 @@ Assert-ProfileError 'join_curves([],0)' 'tolerance'
 Write-Output 'Profile line splits, broadcasting, empty branches and diagnostics passed'
 
 if ($Native) {
+    Assert-ProfileValue 'c = polyline([origin,point(100,0),point(100,900)]); [c.mid.x,c.mid.y]' @(100,400)
     Assert-ProfileValue 'circle(10) |> split_curve(0.25).length' @((5 * [Math]::PI),(15 * [Math]::PI))
     Assert-ProfileValue 'l = line(origin,point(10,0)); first(offset(l,2,world_xy)).start.y |> abs()' 2
     Assert-ProfileValue 'p = point(10,0); join_curves([line(origin,p), line(p,point(10,10))]).length' 20

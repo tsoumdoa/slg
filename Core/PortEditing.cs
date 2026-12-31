@@ -56,6 +56,17 @@ public static class PortEditing
         }
 
         var root = program is InputBlock header ? header.Body : program;
+        var body = root;
+        while (body is Let let) body = let.Body;
+        var pipes = body is Outputs outputs ? outputs.Pipes : [];
+        if (pipes.Any(p => p.InsertAt >= 0))
+        {
+            // Freeze inferred names before editing the expressions that suggest them.
+            var explicitNames = new StringBuilder(source);
+            foreach (var p in pipes.Reverse())
+                if (p.InsertAt >= 0) explicitNames.Insert(p.InsertAt, p.Label.Id);
+            return Edit(explicitNames.ToString(), input, oldName, newName, expression, module, index, inputs, setGuard);
+        }
         int last = tokens.Count - 2;
         if (tokens[last].Text == ";") last--;
         if (setGuard)
@@ -141,7 +152,9 @@ public static class PortEditing
                 if (Parser.Parse("out { value: " + expression + " }") is not Outputs { Labels.Length: 1 })
                     throw new FormatException("Enter a single output expression.");
             }
-            if (tokens[resultStart].Text == "out" && tokens[resultStart + 1].Text == "{")
+            if (pipes.Length > 0)
+                EditPipe();
+            else if (tokens[resultStart].Text == "out" && tokens[resultStart + 1].Text == "{")
             {
                 if (oldName == null) InsertField(resultStart, last, newName + ": " + expression, index);
                 else EditRecord(resultStart, last);
@@ -169,6 +182,61 @@ public static class PortEditing
         var checkedScript = Script.Compile(changed, module);
         checkedScript.InputNames(Editing.KnownOperations);
         return changed;
+
+        void EditPipe()
+        {
+            int at = oldName == null ? (index < 0 ? names.Count : index) : Array.FindIndex(pipes, p => p.Label.Id == oldName);
+            if (oldName != null && newName != null)
+            {
+                if (at < 0) { Insert(End(last), $" |> out({newName} from R)"); return; }
+                int label = pipes[at].Pipe + 3;
+                Replace(label, newName);
+                if (tokens[label + 1].Text != "from") Insert(End(label), " from " + oldName);
+                else if (tokens[label + 2].Text == newName) Delete(label + 1, label + 3, leading: true);
+                return;
+            }
+            if (at < 0) at = pipes.Length; // implicit R
+            int first = at == 0 ? resultStart : at > pipes.Length ? last + 1 : pipes[at - 1].Close + 1;
+            if (oldName != null)
+            {
+                if (at < pipes.Length && (names.Count == 1 || tokens[pipes[at].Close + 1].Text == "|>"))
+                    Delete(pipes[at].Pipe, pipes[at].Close + 1, leading: true);
+                else if (at == 0)
+                    Delete(first, pipes[0].Close + (tokens[pipes[0].Close + 1].Text == ";" ? 2 : 1));
+                else
+                    Delete(first, at == pipes.Length ? last + 1 : pipes[at].Close + 1, leading: true);
+                return;
+            }
+
+            string newline = source.Contains("\r\n") ? "\r\n" : "\n";
+            string stage = $"({expression}) |> out({newName})";
+            if (at == 0) Insert(Start(first), stage + newline);
+            else if (at == names.Count)
+                Insert(End(last), (pipes.Length < names.Count ? " |> out(R)" : "") + newline + stage);
+            else if (tokens[first].Text != "|>") Insert(End(first - 1), newline + stage);
+            else
+            {
+                // Inserting an independent output between two stages needs a
+                // shared local so the original pipeline still evaluates once.
+                var used = tokens.Select(t => t.Text).Concat(script.ModuleExports).ToHashSet();
+                foreach (System.Text.RegularExpressions.Match match in Parser.Lexeme.Matches(expression)) used.Add(match.Value);
+                var prefix = new StringBuilder();
+                string? prior = null;
+                int start = resultStart;
+                for (int i = 0; i < at; i++)
+                {
+                    string id = "_stage" + (i + 1);
+                    while (!used.Add(id)) id += "_";
+                    if (tokens[start].Text == ";") start++;
+                    Insert(Start(start), (i == 0 ? "" : newline) + $"{id} = " + (tokens[start].Text == "|>" ? prior + " " : ""));
+                    prefix.Append(id).Append(' ').Append(source, Start(pipes[i].Pipe), End(pipes[i].Close) - Start(pipes[i].Pipe)).Append(newline);
+                    prior = id;
+                    start = pipes[i].Close + 1;
+                    edits.Add((Start(pipes[i].Pipe), End(pipes[i].Close), ""));
+                }
+                Insert(Start(first), newline + prefix + stage + newline + prior + " ");
+            }
+        }
 
         void InsertInput(string field, int at)
         {

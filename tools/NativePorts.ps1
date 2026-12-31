@@ -48,6 +48,20 @@ function Assert-Connected([string]$inputName,[string]$outputName) {
 }
 try {
     $doc.Enabled = $false
+    $piped = New-PortBlock '16 |> out(start) |> sqrt() |> out(end)'
+    $linked = New-PortBlock 'value + 1'
+    $linked.Params.Input[0].AddSource($piped.Params.Output[0])
+    $tapId = $piped.Params.Output[0].InstanceGuid
+    Edit-Port $piped $false 'start' 'initial'
+    if ($source.GetValue($piped) -cne '16 |> out(initial) |> sqrt() |> out(end)' -or
+        $linked.Params.Input[0].Sources[0].InstanceGuid -ne $tapId) { throw 'Output pipe rename lost its wire' }
+    if (!$doc.Undo() -or $piped.Params.Output[0].NickName -cne 'start' -or !$doc.Redo() -or
+        $linked.Params.Input[0].Sources[0].InstanceGuid -ne $tapId) { throw 'Output pipe undo/redo lost its wire' }
+    $doc.Enabled = $true
+    $doc.NewSolution($true)
+    if ($linked.Params.Output[0].VolatileData.get_Branch(0)[0].Value -ne 17 -or
+        $piped.Params.Output[1].VolatileData.get_Branch(0)[0].Value -ne 4) { throw 'Wrong intermediate or final value' }
+    $doc.Enabled = $false
     $up = New-PortBlock '21'
     $block = New-PortBlock "in { width: Number }`nwidth * 2"
     $sink = New-PortBlock 'value + 1'

@@ -14,6 +14,7 @@ public sealed partial class Script
 
     public IReadOnlyList<string> OutputNames { get; }
     public IReadOnlyList<OutputRename> OutputRenames { get; }
+    public IReadOnlyList<int> PipeOutputLines { get; }
     public IReadOnlySet<string> ModuleExports { get; }
     public IReadOnlyList<InputSpec> DeclaredInputs { get; }
     public string SavedSource { get; }
@@ -48,12 +49,14 @@ public sealed partial class Script
         named = result is Outputs;
         OutputNames = Array.AsReadOnly(result is Outputs outputs ? outputs.Labels : ["R"]);
         OutputRenames = result is Outputs namedOutputs ? namedOutputs.Renames : [];
-        SavedSource = WithoutRenames(source);
+        var pipes = (result as Outputs)?.Pipes ?? [];
+        PipeOutputLines = pipes.Length == 0 ? [] : Array.AsReadOnly(pipes.Select(p => p.Label.Line).ToArray());
+        SavedSource = WithoutRenames(source, pipes);
     }
 
     // Inputs precede outputs and both sets of clauses are already in source order.
     // Copy only once, leaving comments, literal strings and the original line endings intact.
-    private string WithoutRenames(string source)
+    private string WithoutRenames(string source, PipeOutput[] pipes)
     {
         System.Text.StringBuilder? saved = null;
         int cursor = 0;
@@ -65,7 +68,19 @@ public sealed partial class Script
         }
         foreach (var port in DeclaredInputs)
             if (port.From != null) Skip(port.Start, port.End);
-        foreach (var port in OutputRenames) Skip(port.Start, port.End);
+        int rename = 0;
+        foreach (var pipe in pipes)
+        {
+            if (pipe.InsertAt < 0) continue;
+            while (rename < OutputRenames.Count && OutputRenames[rename].Start < pipe.InsertAt)
+            {
+                var port = OutputRenames[rename++];
+                Skip(port.Start, port.End);
+            }
+            (saved ??= new(source.Length)).Append(source, cursor, pipe.InsertAt - cursor).Append(pipe.Label.Id);
+            cursor = pipe.InsertAt;
+        }
+        for (; rename < OutputRenames.Count; rename++) Skip(OutputRenames[rename].Start, OutputRenames[rename].End);
         return saved == null ? source : saved.Append(source, cursor, source.Length - cursor).ToString();
     }
 
@@ -90,7 +105,9 @@ public sealed partial class Script
             int start = order;
             while (expr is Let let)
             {
-                Visit(let.Value, scope);
+                // A direct pipe receiver such as plane |> out(frame) still
+                // denotes the input even after lowering the output binding.
+                Visit(let.Value, scope, receiver: let.Id.StartsWith('$'));
                 if (seen.TryGetValue(let.Id, out var reference) && reference.Order >= start)
                     throw new FormatException($"{reference.Site.Location}: '{let.Id}' is used before its binding. Move the binding above this expression.");
                 scope = scope.Add(let.Id);

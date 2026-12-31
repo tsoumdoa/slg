@@ -121,7 +121,7 @@ public static partial class Editing
             while (expr is Let let)
             {
                 if (Find(let.Value)) return true;
-                bindings.Add((let.Id, let.Value));
+                if (!let.Id.StartsWith('$')) bindings.Add((let.Id, let.Value));
                 expr = let.Body;
             }
             switch (expr)

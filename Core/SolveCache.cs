@@ -416,7 +416,8 @@ internal sealed class CachePlan
             }
             switch (node)
             {
-                case Name n when n.Id.Length > 0 && (char.IsAsciiLetter(n.Id[0]) || n.Id[0] == '_'):
+                // Private output bindings ($outN) feed the next pipeline stage.
+                case Name n when n.Id.Length > 0 && (char.IsAsciiLetter(n.Id[0]) || n.Id[0] is '_' or '$'):
                     if (!bound.Contains(n.Id)) free.Add(n.Id);
                     break;
                 case Lambda lambda:

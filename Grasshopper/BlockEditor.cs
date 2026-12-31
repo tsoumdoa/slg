@@ -181,6 +181,8 @@ internal sealed partial class BlockEditor : Form
             HideChoices();
             return HandleIndent(keyData);
         }
+        else if (choices.Visible && keyData == Keys.Tab && choicePipe && ChoiceName() == "out" && exampleInsertion != null)
+            InsertExample();
         else if (choices.Visible && keyData == Keys.Tab) AcceptChoice();
         else if (choices.Visible && keyData == Keys.Escape) HideChoices();
         else if (keyData == Keys.Escape) RequestCancel();

@@ -17,6 +17,8 @@ public sealed partial class BlockComponent
 {
     internal static readonly string[] HostNames = Geometry.Library(1).Keys.ToArray();
     private bool legacy;
+    private IReadOnlyList<int> pipeLines = [];
+    private readonly Dictionary<string, string> pipeTypes = new(StringComparer.Ordinal);
     private IEnumerable<IGH_Param> DataInputs => Params.Input.SkipLast(1);
     private static bool HasData(IGH_Param p) =>
         p.SourceCount > 0 || p is Param_GenericObject { PersistentDataCount: > 0 };
@@ -82,7 +84,7 @@ public sealed partial class BlockComponent
 
     private void ApplySource(string text) => ApplySocketSource(text, null, false);
 
-    private void ApplySocketSource(string text, string? accessName, bool asTree)
+    private void ApplySocketSource(string text, string? accessName, bool asTree, InputWire? wire = null)
     {
         var plan = Plan(Script.Compile(text, module));
         if (!legacy && text == source && DataInputs.Select(p => p.NickName).SequenceEqual(plan.AllInputs)
@@ -104,8 +106,13 @@ public sealed partial class BlockComponent
             foreach (var param in Params.Output)
                 if (outputMoves.TryGetValue(param.NickName, out var site)) param.NickName = site.Id;
         source = plan.Script.SavedSource;
+        pipeLines = plan.Script.PipeOutputLines;
+        pipeTypes.Clear();
         solveCache.Clear();
         compiled = null;
+        // Reconcile reuses this validated socket by name. Both it and its wire
+        // belong to the same undo snapshot and are ready before the first solve.
+        if (wire != null) Params.RegisterInputParam(wire.Input, Params.Input.Count - 1);
         SetPorts(plan.AllInputs, plan.AllOutputs, false);
         // Finalize access before expiring the solution so the graph never
         // sees an intermediate value with the wrong shape.
@@ -117,6 +124,7 @@ public sealed partial class BlockComponent
         foreach (var port in plan.Script.DeclaredInputs)
             if (port.Type != null)
                 DataInputs.First(p => p.NickName == port.Id).Description = $"SLG input • {port.Type}";
+        wire?.Input.AddSource(wire.Source);
         ExpireSolution(true);
     }
 
@@ -133,6 +141,12 @@ public sealed partial class BlockComponent
         Attributes?.ExpireLayout();
     }
 
+    private static Param_GenericObject NewSocket(string name, bool input) => new()
+    {
+        Name = name, NickName = name, Access = GH_ParamAccess.tree,
+        Optional = input, Description = input ? "SLG input" : "SLG result"
+    };
+
     private void Reconcile(List<IGH_Param> old, string[] names, bool input, GH_IReader? snapshot)
     {
         var ordered = new List<IGH_Param>();
@@ -145,11 +159,7 @@ public sealed partial class BlockComponent
             var param = id == Guid.Empty ? old.Find(p => p.NickName == name) : old.Find(p => p.InstanceGuid == id);
             if (param == null)
             {
-                param = new Param_GenericObject
-                {
-                    Name = name, NickName = name, Access = GH_ParamAccess.tree,
-                    Optional = input, Description = input ? "SLG input" : "SLG result"
-                };
+                param = NewSocket(name, input);
                 if (input) Params.RegisterInputParam(param, Params.Input.Count - 1);
                 else Params.RegisterOutputParam(param);
             }
@@ -207,6 +217,13 @@ public sealed partial class BlockComponent
         // GH restores parameter IDs, wires and persistent values by index.
         // Rebuild the saved layout first, even when lib is unavailable.
         bool automatic = reader.ItemExists("SlgAutomatic") && reader.GetBoolean("SlgAutomatic");
+        pipeTypes.Clear();
+        pipeLines = [];
+        if (automatic && source.Contains("|>") && source.Contains("out"))
+        {
+            try { pipeLines = Script.Compile(source).PipeOutputLines; }
+            catch (FormatException) { /* Keep the archived socket layout for an invalid draft. */ }
+        }
         int inputs = automatic ? reader.GetInt32("SlgInputCount") : 3;
         int outputs = automatic ? reader.GetInt32("SlgOutputCount") : 1;
         string Name(string side, int i) => reader.FindChunk("param_" + side, i).GetString("NickName");

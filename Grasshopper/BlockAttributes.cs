@@ -151,6 +151,7 @@ public sealed partial class BlockComponent
             // Reserve room for complete port labels even when GH abbreviates them.
             ExpandPorts(owner.Params.Input, true);
             ExpandPorts(owner.Params.Output, false);
+            AlignPipeOutputs();
             var body = LayoutBounds(owner, m_innerBounds);
             Bounds = RectangleF.FromLTRB(body.Left, body.Top - Header, body.Right, body.Bottom + footer);
             toggle = new RectangleF(Bounds.Right - 25, Bounds.Top, 25, Header);
@@ -171,10 +172,33 @@ public sealed partial class BlockComponent
             }
         }
 
-        private static void ExpandPorts(List<IGH_Param> ports, bool input)
+        private const float TypeWidth = 58;
+        private bool ShowPipeTypes => !owner.compact && owner.pipeLines.Count > 0;
+
+        // A folded, clipped or single-line pipeline still needs distinct grips.
+        // Keep GH's even spacing unless every output has a visible row of its own.
+        private void AlignPipeOutputs()
+        {
+            var rows = owner.pipeLines;
+            if (!ShowPipeTypes || rows.Count != owner.Params.Output.Count || rows[0] <= previewStart ||
+                rows[^1] > previewStart + lines.Length) return;
+            for (int i = 1; i < rows.Count; i++)
+                if (rows[i] <= rows[i - 1]) return;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var attr = owner.Params.Output[i].Attributes;
+                var rect = attr.Bounds;
+                rect.Y = m_innerBounds.Top + TextTop + (rows[i] - previewStart - 1) * Row;
+                rect.Height = Row;
+                attr.Bounds = rect;
+            }
+        }
+
+        private void ExpandPorts(List<IGH_Param> ports, bool input)
         {
             if (ports.Count == 0) return;
             float width = 12 + Math.Min(24, ports.Max(p => p.NickName.Length)) * 5.8f;
+            if (!input && ShowPipeTypes) width += TypeWidth;
             foreach (var port in ports)
             {
                 var rect = port.Attributes.Bounds;
@@ -387,6 +411,7 @@ public sealed partial class BlockComponent
                 foreach (var param in owner.Params.Input) Port(param, true);
                 foreach (var param in owner.Params.Output) Port(param, false);
                 DrawSocketActions(canvas, g, palette);
+                if (!overview) DrawWireTarget(canvas, g, palette);
             }
 
             void Port(IGH_Param param, bool input)
@@ -398,6 +423,12 @@ public sealed partial class BlockComponent
                 {
                     var label = attr.Bounds;
                     label.Inflate(-6, 0);
+                    if (!input && ShowPipeTypes && owner.pipeTypes.TryGetValue(param.NickName, out var type))
+                    {
+                        g.DrawString(type, ui, muted, new RectangleF(label.X, label.Y, TypeWidth - 4, label.Height), palette.Left);
+                        label.X += TypeWidth;
+                        label.Width -= TypeWidth;
+                    }
                     g.DrawString(param.NickName, ui, unused ? palette.Warning.Accent : input ? muted : sage, label, input ? palette.Left : palette.Right);
                 }
                 g.FillEllipse(paper, grip.X - 4, grip.Y - 4, 8, 8);

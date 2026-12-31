@@ -28,6 +28,21 @@ function Invoke-Solver($block, [string]$module = "", [string]$expectedError = ""
     return $access.Published
 }
 
+$piped = New-SolverBlock ([Slg.Editing]::Format("curve = arc(500mm,180deg)`nplane = world_xy |> rotate(30deg)`ncurve.mid |> out() |> plane.y |> 300 |> out()"))
+$taps = Invoke-Solver $piped
+$piped.Attributes.PerformLayout()
+$startPt = $taps[0].Branches[0][0].Value
+$endPt = $taps[1].Branches[0][0].Value
+if (($piped.Params.Output.NickName -join ',') -cne 'mid,moved' -or
+    [Math]::Abs($startPt.Y-500) -gt 1e-6 -or [Math]::Abs($endPt.X+150) -gt 1e-6 -or
+    [Math]::Abs($startPt.DistanceTo($endPt)-300) -gt 1e-6) { throw 'Local Y output pipe' }
+$types = $piped.GetType().GetField('pipeTypes',36).GetValue($piped)
+if ($types['mid'] -ne 'Point' -or $types['moved'] -ne 'Point' -or
+    [Math]::Abs($piped.Params.Output[1].Attributes.OutputGrip.Y - $piped.Params.Output[0].Attributes.OutputGrip.Y - 45) -gt 1) {
+    throw 'Output types or row alignment'
+}
+Write-Output 'Intermediate and final output grips, point types and local Y offset passed'
+
 $first = New-SolverBlock 'out { frames: rec([1m,2m], 3m), count: 2 }'
 $second = New-SolverBlock 'out { centers: frames.center, areas: frames.area }'
 Invoke-Solver $second -expectedError 'Missing input: frames' | Out-Null

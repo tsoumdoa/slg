@@ -14,7 +14,8 @@ internal sealed partial class BlockEditor
 
     private string ChoiceName() => LeadingWord(choices.SelectedItem as string ?? "");
 
-    private string ChoiceQuery() => choices.SelectedItem is string item && item.StartsWith("in {") ? "Input sockets" : !choiceMember ? ChoiceName()
+    private string ChoiceQuery() => choicePipe && ChoiceName() == "out" ? "Output pipes"
+        : choices.SelectedItem is string item && item.StartsWith("in {") ? "Input sockets" : !choiceMember ? ChoiceName()
         : choiceReceiver == "" ? "." + ChoiceName() : choiceReceiver + " members";
 
     private void ShowChoiceExample()
@@ -47,6 +48,8 @@ internal sealed partial class BlockEditor
             else if (example.StartsWith(name + "(", StringComparison.Ordinal) || source.AsSpan().Trim().SequenceEqual(word))
                 exampleInsertion = example;
         }
+        if (choicePipe && name == "out" && call && choiceScope?.IsCustom(name) != true)
+            exampleInsertion = example = item;
         if (item == "out" && !choicePipe && !choiceMember && !choiceCallback)
         {
             var beforeWord = prefix.AsSpan(0, prefix.Length - word.Length);
@@ -96,6 +99,7 @@ internal sealed partial class BlockEditor
             "point" when Has("vector:") => "point(:X)",
             "vector" when Has("point:") => "vector(point(3, 4))",
             "vector" when Has("vector(x") => "vector(3, 4)",
+            "line" when Has("direction:") => "line(origin, :Y, 300mm)",
             "plane" when Has("normal:") => "plane(origin, :Z)",
             "arc" when Has("base:") => "arc(world_xy, 2m, 90deg)",
             "arc" when Has("via:") => "arc(origin, point(1, 1), point(2, 0))",
@@ -125,6 +129,7 @@ internal sealed partial class BlockEditor
         bool face = type is "Brep" or "Surface" or "Mesh" or "Rectangle" or "Circle";
         string? args = name switch
         {
+            "line" when signature.Contains("direction:") => ":Y, 300mm",
             // Supply only the arguments remaining after the implicit receiver.
             "point" or "vector" when signature.Contains("(y,") => "2",
             "ellipse" => signature.Contains("radius_x") ? "4, 2" : "2",

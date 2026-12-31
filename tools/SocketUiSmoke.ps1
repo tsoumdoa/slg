@@ -31,6 +31,13 @@ function Submit-Socket($ui) {
     Pump
     if (!$ui.IsDisposed) {throw "Did not close: $($ui.GetType().GetProperty('Note',36).GetValue($ui))"}
 }
+function Send-SocketKey([Windows.Forms.Keys]$key) {
+    $active=$ui.Controls | Where-Object { $_.Focused }
+    Assert-Slg ($null -ne $active) "No focused field for $key"
+    $event=[Windows.Forms.KeyEventArgs]::new($key)
+    Invoke-Ui $active OnKeyDown @($event)
+    Assert-Slg $event.SuppressKeyPress "Inspector did not handle $key"
+}
 try {
     $ui=Open-Socket $true 0 $false
     $scale=$c.DeviceDpi/96
@@ -49,7 +56,47 @@ try {
     [void](Invoke-Ui $guards HandleKey @([Windows.Forms.Keys]::End))
     Assert-Slg ((Field $guards scroll) -gt 0) 'Last type not revealed'
     $c.Height=760
-    Invoke-Ui $guards Pick @('Number')
+    Invoke-Ui $guards Toggle
+
+    # A standalone canvas can't take WinForms focus. Host just the inspector offscreen for tab navigation.
+    $window=[Windows.Forms.Form]@{ ShowInTaskbar=$false; Opacity=0; StartPosition='Manual'
+        Location=[Drawing.Point]::new(-32000,-32000) }
+    try {
+        $window.Controls.Add($ui)
+        $window.Show()
+        Invoke-Ui $ui FocusFirst
+        Send-SocketKey Tab
+        Assert-Slg $guards.Focused 'Tab did not focus Type'
+        Send-SocketKey P
+        Assert-Slg ($guards.AccessibleName -match 'Point$' -and $ui.Left -eq $left) 'Prefix did not rank first'
+        Send-SocketKey Down
+        Assert-Slg ($guards.AccessibleName -match 'Plane$') 'Cannot browse matches'
+        Send-SocketKey Escape
+        Send-SocketKey C
+        Send-SocketKey R
+        Assert-Slg ($guards.AccessibleName -match 'Curve$') 'Loose match ranked above a closer match'
+        Send-SocketKey V
+        Assert-Slg ($guards.AccessibleName -match 'Curve$') 'Missing fuzzy match'
+        Send-SocketKey Z
+        Send-SocketKey Down
+        Send-SocketKey Enter
+        Assert-Slg ($guards.AccessibleName -match 'No matches' -and !$ui.IsDisposed) 'Empty search submitted'
+        Send-SocketKey Back
+        Send-SocketKey Tab
+        Assert-Slg ((Field $ui Tree).Focused -and $guards.AccessibleName -match 'Curve$') 'Tab did not accept and advance'
+        Send-SocketKey ([Windows.Forms.Keys]::Shift -bor [Windows.Forms.Keys]::Tab)
+        Send-SocketKey T
+        Send-SocketKey Escape
+        Assert-Slg ($guards.AccessibleName -match 'Curve$') 'Escape changed the type'
+        Send-SocketKey ([Windows.Forms.Keys]::Shift -bor [Windows.Forms.Keys]::N)
+        Send-SocketKey M
+        Send-SocketKey B
+        Send-SocketKey Enter
+        Assert-Slg ($guards.AccessibleName -match 'Number$' -and !$ui.IsDisposed) 'Enter did not choose Number'
+    } finally {
+        $c.Controls.Add($ui)
+        $window.Dispose()
+    }
     Assert-Slg (!(Invoke-Ui $ui DismissFromOutside)) 'Lost draft'
     [void]$type.GetMethod('EditFromKeyboard',36).Invoke($block,@($c))
     Assert-Slg ($null -eq (Field $block inline) -and !$ui.IsDisposed) 'Inline editor stole socket draft'

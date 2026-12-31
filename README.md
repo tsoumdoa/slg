@@ -11,9 +11,11 @@ centers
 
 This produces four uncapped surfaces. The last three radii are all 200 mm. The pipe inserts its left side as the first argument.
 
+Use `|> out(name)` in a result pipeline to expose an intermediate value on a Grasshopper output and keep using the same value. Type `|o` and press Tab to insert a suggested name. See [output pipes](docs/Inputs.md#output-pipes).
+
 ## Try it
 
-For 0.0.1-beta.4, open Rhino’s **PackageManager**, enable pre-releases and install **slg**. Restart Rhino. Download the [previous example ZIP](https://github.com/tsoumdoa/slg/releases/tag/v0.0.1-beta.3) for the first 15 definitions and [Helix](examples/helix.gh) for the new slider example. If you used PackageManager, skip steps 1 and 2 to avoid duplicate plug-ins.
+For 0.0.1-beta.5, open Rhino’s **PackageManager**, enable pre-releases and install **slg**. Restart Rhino. Download the [Windows ZIP](https://github.com/tsoumdoa/slg/releases/download/v0.0.1-beta.5/SLG-0.0.1-beta.5-win.zip) for all 16 Grasshopper examples, including Helix. If you used PackageManager, skip steps 1 and 2 to avoid duplicate plug-ins.
 
 1. Build below or download the Windows artifact from a successful Actions run. Unblock a downloaded ZIP in Windows Properties before extracting it.
 2. Open Grasshopper's **File → Special Folders → Components Folder**. Close Rhino. Put **Slg.Grasshopper.gha** and **Slg.Core.dll** together in an SLG subfolder there, then reopen Rhino.
@@ -69,7 +71,7 @@ In Canopies, edit the middle block and type `pads.` to see rectangle members. Tr
 
 Try [landings.slg](examples/landings.slg) for a four-block example that turns floor heights into geometry. The [functional guide](docs/Functional.md) walks through local bindings, accumulators, list pairing and grouping.
 
-## Editing blocks in v0.0.1-beta.4
+## Editing blocks in v0.0.1-beta.5
 
 SLG blocks never draw in Rhino viewports, even with Preview enabled. Right-click **SLG tools → Show output in Rhino** and choose an output to add a separate wired Geometry parameter. You can undo this in Grasshopper. For styling, wire Custom Preview yourself. The optional wireframe inside the canvas panel is independent.
 
@@ -99,6 +101,7 @@ On a fresh, unwired starter block, **SLG tools → Insert example** offers slide
 | Ctrl+/ | Toggle line comments. A first-line `/// ` comment stays in the text so it can be uncommented inline |
 | Ctrl+S | Show a draft warning. Run first, then save the definition in Grasshopper |
 | Tab and Shift+Tab inside a snippet | Move through argument placeholders. Tab after the final field or Enter with the list closed moves past the call |
+| `\|o` or `\|> out`, then Tab | Insert a named output and select the suggested socket name |
 | Tab and Shift+Tab on selected lines | Indent or outdent |
 | Ctrl+Space | Suggest functions, local names, existing inputs and known module exports |
 | Dot after a value | Show members with result types |

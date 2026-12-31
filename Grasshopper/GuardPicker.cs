@@ -12,6 +12,7 @@ internal sealed class GuardPicker : Control
     private readonly Font body, small;
     private readonly List<(string Name, Rectangle Box)> chips = [];
     private readonly List<(string Title, int Top)> titles = [];
+    private string query = "";
     private int cursor, scroll, extent;
     private int Limit => Math.Max(0, extent - Height);
     private Point ContentPoint(Point point) => new(point.X, point.Y + scroll);
@@ -45,6 +46,7 @@ internal sealed class GuardPicker : Control
         Cursor = Cursors.Hand;
         BackColor = InspectorInk.Back;
         AccessibleRole = AccessibleRole.ComboBox;
+        AccessibleDescription = "Type to search. Use the arrows to browse, Enter to choose and Esc to cancel.";
         Describe();
     }
 
@@ -70,7 +72,28 @@ internal sealed class GuardPicker : Control
     private int Px(float n) => (int)Math.Round(n * scale);
     private int Row => Px(23);
     private string Current => Value ?? AnyType;
-    private void Describe() => AccessibleName = $"Type guard, {(Open && cursor < chips.Count ? chips[cursor].Name : Current)}";
+    private void Describe()
+    {
+        string label = query.Length == 0 ? "Type guard" : $"Type guard, search {query}";
+        string result = !Open ? Current : chips.Count == 0 ? "No matches" : chips[cursor].Name;
+        AccessibleName = $"{label}, {result}";
+    }
+
+    // Prefer whole names, prefixes, then substrings. For abbreviations, prefer
+    // earlier matches so "ln" finds Line before Boolean and "cr" finds Curve before Color.
+    private int MatchRank(string name)
+    {
+        int start = name.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+        if (start == 0) return name.Length == query.Length ? 0 : 1;
+        if (start > 0) return 2;
+        int matched = 0;
+        for (int i = 0; i < name.Length; i++)
+        {
+            if (char.ToLowerInvariant(name[i]) != query[matched]) continue;
+            if (++matched == query.Length) return 3 + i;
+        }
+        return -1;
+    }
 
     internal int HeightFor(int width)
     {
@@ -78,6 +101,18 @@ internal sealed class GuardPicker : Control
         titles.Clear();
         if (!Open) return Row;
         int left = Px(48), y = Row + Px(4), height = Px(20), gap = Px(2);
+        if (query.Length > 0)
+        {
+            var matches = Choices.Select(name => (name, rank: MatchRank(name)))
+                .Where(m => m.rank >= 0).OrderBy(m => m.rank);
+            foreach (var match in matches)
+            {
+                chips.Add((match.name, new Rectangle(Px(5), y, width - Px(12), height)));
+                y += height + gap;
+            }
+            extent = y + Px(2) + (chips.Count == 0 ? height : 0);
+            return Math.Min(extent, Row + Px(6) + 6 * (height + gap));
+        }
         foreach (var (title, names) in Groups)
         {
             titles.Add((title, y));
@@ -95,10 +130,13 @@ internal sealed class GuardPicker : Control
         return extent;
     }
 
-    internal void Toggle()
+    internal void Toggle() => ShowChoices(!Open, "");
+
+    private void ShowChoices(bool open, string search)
     {
-        Open = !Open;
-        cursor = Math.Max(0, Choices.ToList().IndexOf(Current));
+        Open = open;
+        query = search;
+        cursor = query.Length == 0 ? Math.Max(0, Choices.ToList().IndexOf(Current)) : 0;
         scroll = 0;
         LayoutChanged?.Invoke();
         Reveal();
@@ -116,9 +154,22 @@ internal sealed class GuardPicker : Control
         Invalidate();
     }
 
+    internal bool AcceptSearch()
+    {
+        if (query.Length == 0) return true;
+        if (chips.Count == 0) return false;
+        Pick(chips[cursor].Name);
+        return true;
+    }
+
     internal bool HandleKey(Keys key)
     {
         if (!Enabled) return false;
+        if ((key & ~Keys.Shift) is >= Keys.A and <= Keys.Z)
+        {
+            ShowChoices(true, query + char.ToLowerInvariant((char)(key & Keys.KeyCode)));
+            return true;
+        }
         if (!Open)
         {
             if (key is not (Keys.Space or Keys.Down or Keys.Enter or (Keys.Alt | Keys.Down))) return false;
@@ -128,22 +179,20 @@ internal sealed class GuardPicker : Control
         switch (key)
         {
             case Keys.Escape: Toggle(); return true;
+            case Keys.Back when query.Length > 0: ShowChoices(true, query[..^1]); return true;
+            case Keys.Tab or (Keys.Shift | Keys.Tab):
+                if (key == Keys.Tab) AcceptSearch();
+                if (Open) Toggle();
+                return false; // Let the inspector move focus.
+            case var _ when chips.Count == 0:
+                return key is Keys.Enter or Keys.Space or Keys.Left or Keys.Right
+                    or Keys.Home or Keys.End or Keys.Up or Keys.Down;
             case Keys.Enter or Keys.Space: Pick(chips[cursor].Name); return true;
             case Keys.Left: MoveTo(cursor - 1); return true;
             case Keys.Right: MoveTo(cursor + 1); return true;
             case Keys.Home: MoveTo(0); return true;
             case Keys.End: MoveTo(chips.Count - 1); return true;
             case Keys.Up or Keys.Down: Step(key == Keys.Down); return true;
-            case >= Keys.A and <= Keys.Z:
-                // Repeating a letter visits every name that starts with it.
-                for (int i = 1; i <= chips.Count; i++)
-                {
-                    int at = (cursor + i) % chips.Count;
-                    if (chips[at].Name[0] != (char)key) continue;
-                    MoveTo(at);
-                    break;
-                }
-                return true;
             default: return false;
         }
     }
@@ -198,8 +247,11 @@ internal sealed class GuardPicker : Control
         var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
         g.Clear(InspectorInk.Back);
         InspectorInk.Box(g, ClientRectangle, InspectorInk.Field, Focused ? InspectorInk.Sage : InspectorInk.Edge, Px(3));
-        TextRenderer.DrawText(g, Current, body, new Rectangle(Px(9), 0, Width - Px(36), Row),
-            Enabled ? InspectorInk.Text : InspectorInk.Muted, flags);
+        TextRenderer.DrawText(g, query.Length > 0 ? query : Current, body, new Rectangle(Px(9), 0, Width - Px(36), Row),
+            Enabled ? InspectorInk.Text : InspectorInk.Muted, flags | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+        if (Focused && query.Length == 0)
+            TextRenderer.DrawText(g, "Type to search", small, new Rectangle(0, 0, Width - Px(30), Row),
+                InspectorInk.Muted, flags | TextFormatFlags.Right);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         float x = Width - Px(16), y = Row / 2f, s = 3.5f * scale, t = Open ? -s / 2 : s / 2;
         using (var pen = new Pen(InspectorInk.Muted, 1.4f * scale))
@@ -217,6 +269,9 @@ internal sealed class GuardPicker : Control
         }
         var state = g.Save();
         g.SetClip(new Rectangle(0, Row + 1, Width, Height - Row - 1), CombineMode.Intersect);
+        if (chips.Count == 0)
+            TextRenderer.DrawText(g, "No matches", small, new Rectangle(Px(9), Row, Width - Px(18), Height - Row),
+                InspectorInk.Muted, flags);
         foreach (var (title, top) in titles)
             TextRenderer.DrawText(g, title, small, new Rectangle(Px(5), top - scroll, Px(43), Px(20)), InspectorInk.Muted, flags);
         for (int i = 0; i < chips.Count; i++)
@@ -224,7 +279,7 @@ internal sealed class GuardPicker : Control
             var (name, box) = chips[i];
             box.Offset(0, -scroll);
             if (box.Bottom <= Row || box.Top >= Height) continue;
-            bool chosen = name == Current;
+            bool chosen = query.Length > 0 ? i == cursor : name == Current;
             if (chosen) InspectorInk.Box(g, box, InspectorInk.Sage, i == cursor ? InspectorInk.Text : null, Px(3));
             else if (i == cursor) InspectorInk.Box(g, box, InspectorInk.Back, InspectorInk.Sage, Px(3));
             TextRenderer.DrawText(g, name, small, box, chosen ? InspectorInk.Back : InspectorInk.Text,

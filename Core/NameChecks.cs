@@ -31,6 +31,8 @@ public sealed partial class Script
                         message += " Define the function above or supply it through lib.";
                     throw new FormatException(message);
                 case Call call:
+                    if (call is { IsPipe: true, Target: Name { Id: "out" } tap } && !scope.Contains("out") && !known.Contains("out"))
+                        throw new FormatException($"{tap.Location}: Use |> out(name) in a result pipeline after the local bindings.");
                     if (call.Target is not Name { Id: "if" or "and" or "or" })
                         Check(call.Target, scope, library, true);
                     bool builtin = call.Target is Name target && !scope.Contains(target.Id);

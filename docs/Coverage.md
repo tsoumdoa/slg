@@ -1,6 +1,6 @@
 # What SLG covers in Rhino 8 and Grasshopper 1
 
-SLG 0.8 adds [address matching and face queries](Inputs.md) alongside [profile, surface, solid and mesh modeling](Modeling.md). The matrix describes the registered API. Managed checks cover analytical geometry and data handling. Native Rhino construction, trimming and Booleans still need kernel verification in this environment.
+SLG supports [address matching and face queries](Inputs.md) alongside [profile, surface, solid and mesh modeling](Modeling.md). The matrix describes the registered API. Managed checks cover analytical geometry and data handling. Use the native Rhino checks to verify operations that require the geometry kernel.
 
 ## Measuring coverage
 
@@ -10,9 +10,9 @@ The local audit used RhinoCommon and Grasshopper **8.36.26296.17001**. The count
 | --- | --- | --- |
 | RhinoCommon | 275 exported types under Rhino.Geometry, 213 declared public constructors, 1,227 declared public properties, 2,438 declared public methods | Includes subnamespaces, enums, nested types, options and helpers. Overloads count separately. Inherited members and special-name methods such as property accessors and operators are excluded from member totals. |
 | Grasshopper.dll | 93 public concrete, closed implementations of IGH_Goo. Of these, 50 belong to Grasshopper.Kernel.Types and 43 to Rhino integration namespaces. | Goo is the wrapper used on GH wires. This measures data types, excluding installed component libraries, user objects and third-party plug-ins. |
-| SLG | 131 registered function names and 36 distinct dot names. 19 GH wrapper classes have explicit editor type mappings. | A name is counted once across all receiver types and overloads. Constants, operators and special forms such as if are separate. A type hint is no guarantee of construction, conversion or editing support. |
+| SLG | 144 registered function names and 36 distinct dot names. 19 GH wrapper classes have explicit editor type mappings. | A name is counted once across all receiver types and overloads. Constants, operators and special forms such as if are separate. A type hint is no guarantee of construction, conversion or editing support. |
 
-Dividing 131 by 2,438 would give a misleading result. For example, one SLG move operation can translate several value types or duplicate and transform a GeometryBase object. Many data operations have no direct RhinoCommon equivalent. Neither the entire Rhino document API nor every component ever shipped for Grasshopper is part of the inventory.
+Dividing 144 by 2,438 would give a misleading result. For example, one SLG move operation can translate several value types or duplicate and transform a GeometryBase object. Many data operations have no direct RhinoCommon equivalent. Neither the entire Rhino document API nor every component ever shipped for Grasshopper is part of the inventory.
 
 ### Reproduce the audit
 
@@ -36,10 +36,10 @@ In the headless audit, all 17 construction probes produced a value. **13 retaine
 | Point | point, origin, local_point, point_at, surface_at | x, y, z, distance, lerp, move, transform | No point-cloud editing |
 | Vector | vector, :X, :Y, :Z, plane axes, line.direction | length, unit, amplitude, angle, dot, cross, project_vector | Angles in radians, unsigned angle between vectors |
 | Plane | plane, world_xy, world_yz, world_zx, shape.plane | origin, x, y, z, decompose_plane, local_point, move, rotate | Roll from a normal is implicit. Supply two axes to control it. |
-| Line | line, trim of a line | start, end, direction, length, closed, reverse_curve, point_at, divide | Distinct endpoints required |
-| Rectangle | rec with an optional point or plane | corners, center, width, height, area, length, plane | Four corners, no repeated endpoint |
-| Circle, arc, ellipse | circle, arc, ellipse | plane, center, start, end, length, closed, point_at, trim, divide, extrude | Circle and arc expose radius and diameter. Arc exposes angle. Ellipse exposes radius_x and radius_y. |
-| General curve | From wire, polyline, trim, split_curve, offset, join_curves, fillet | start, end, length, closed, reverse_curve, point_at, trim, divide, divide_length, extrude, closest_point, intersections | Planar offsets, corner fillets, no NURBS control-point authoring |
+| Line | line by endpoints or by start, direction and length, trim of a line | start, mid, end, direction, length, closed, reverse_curve, point_at, divide | Distinct endpoints or a nonzero direction and signed length required |
+| Rectangle | rec with an optional point or plane | corners, center, mid, width, height, area, length, plane | Four corners, no repeated endpoint |
+| Circle, arc, ellipse | circle, arc, ellipse | plane, center, start, mid, end, length, closed, point_at, trim, divide, extrude | Circle and arc expose radius and diameter. Arc exposes angle. Ellipse exposes radius_x and radius_y. |
+| General curve | From wire, polyline, trim, split_curve, offset, join_curves, fillet | start, mid, end, length, closed, reverse_curve, point_at, trim, divide, divide_length, extrude, closest_point, intersections | Planar offsets, corner fillets, no NURBS control-point authoring |
 | Box | box with dimensions or three increasing intervals, bounds | width, depth, height, area, volume, center, plane, corners | bounds computes a world-aligned box per item |
 | Sphere, cylinder | sphere, cylinder | plane, center, radius, diameter, area, volume. Cylinder adds axis and height. | Cylinder area includes the two caps. Boolean operations return Breps. |
 | Surface | From wire, extrude, subdivide_uv | area, surface_at, normal_at, closest_point, bounds, cap | UV grid requires an untrimmed surface or untrimmed single-face Brep |

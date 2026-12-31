@@ -76,6 +76,7 @@ public sealed record OutputRename(Name Site, string From)
 internal sealed record Outputs(string[] Labels, Expr[] Values) : Expr
 {
     internal IReadOnlyList<OutputRename> Renames { get; init; } = [];
+    internal PipeOutput[] Pipes { get; init; } = [];
 }
 
 // Native functions operate on single items. Raw functions consume entire shapes.

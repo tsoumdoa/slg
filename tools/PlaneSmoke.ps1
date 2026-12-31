@@ -53,6 +53,7 @@ Test-PlaneResult 'p = plane(point(1,2,3)) |> rotate(90deg,:Y); [p.x.z,p.z.x,p.or
 Test-PlaneResult 'a = decompose_plane(world_zx); [at(a,0).x,at(a,1).z,at(a,2).x,at(a,3).y]' @(0,1,1,1)
 Test-PlaneResult 'q = world_yz |> local_point(3,5); [q.x,q.y,q.z]' @(0,3,5)
 Test-PlaneResult 'origin |> move(vector(0,0,8), -1m).z' -1000
+Test-PlaneResult 'v = vector(0,4,0); l = origin |> line(v,-300); [l.mid.y,l.end.y,l.length]' @(-150,-300,300)
 Test-PlaneResult 'p = world_xy |> move(1,2,3); [p.origin.x,p.origin.y,p.origin.z]' @(1,2,3)
 Test-PlaneResult 'world_xy |> move(:X, [2,4,8]).origin.x' @(2,4,8)
 Test-PlaneResult 'origin |> move(vector(1,2,3)).y' 2

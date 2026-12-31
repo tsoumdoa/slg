@@ -220,6 +220,8 @@ internal sealed class LanguageReference : Form
             "world_xy\n  |> rotate(45deg)\n  |> rec(1m, 40cm)");
         yield return new("Input sockets", "Start with in { profile: Curve, height: Number } on its own line. Run to create sockets. Rename height by writing rise: Number from height and updating its uses. Run to keep the existing wire. Connect a profile and a numeric height to extrude.",
             "in { profile: Curve, height: Number }\nprofile\n  |> extrude(:Z * (height * 1mm))");
+        yield return new("Output pipes", "Use |> out(name) in a result pipeline to expose the current value and pass it on. Type |o then Tab to edit a suggested socket name. A final out(name) replaces R. Use out(tip from R) once to transfer a wire. Curve .mid is halfway along its length.",
+            "curve = arc(500mm, 180deg)\nplane = world_xy |> rotate(30deg)\ncurve.mid\n  |> out(start)\n  |> plane.y\n  |> 300mm\n  |> out(end)");
         yield return new("Logic and operators", "Arithmetic uses + - * / %. Comparisons use == != < <= > >=. Combine booleans with not, and, or. Use true and false. Short-circuiting avoids reading invalid properties.",
             "items = [origin, circle(2m)]\nitems\n  |> filter(g -> is_type(g, \"Circle\") and g.radius > 1m)");
         yield return new("Functions and lib", "Use -> to define a function. Optional defaults follow required arguments. For shared functions connect definitions in a Panel to lib. Names starting with _ stay private in that module.",
@@ -264,7 +266,7 @@ degrees~Convert a radian value to degrees.~degrees(pi)
 radians~Convert a degree value to radians.~radians(180)
 point~Create a point in world coordinates. Z defaults to zero.~point(3m, 4m)
 vector~Build a displacement from components or two points.~vector(origin, point(1, 2))
-line~Connect two distinct points.~line(origin, point(2, 3))
+line~Connect two distinct points or use a start point, direction and signed length.~line(origin, point(2, 3))
 plane~Create a frame. Specify X and Y to control roll.~plane(origin, :Y, :Z)
 decompose_plane~Return the origin followed by local X, Y and Z vectors.~decompose_plane(world_yz)
 local_point~Convert local plane coordinates to a world point.~local_point(world_yz, 1, 2)

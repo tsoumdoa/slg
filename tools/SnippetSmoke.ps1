@@ -34,6 +34,22 @@ foreach ($inline in $true,$false) {
                 $box.GetType().GetMethod('WndProc',36).Invoke($box,@($m))
             }
         }
+        $box.Text='curve.mid '
+        $box.Select($box.TextLength,0)
+        Type-Characters '|o'
+        Send-EditorKey Tab
+        Assert-Slot 'mid'
+        Type-Characters 'start'
+        Send-EditorKey Tab
+        Type-Characters ' |> plane.y |> 300 |> out'
+        Send-EditorKey Tab
+        Assert-Slot 'moved'
+        Send-EditorKey Tab
+        if ($box.Text -cne 'curve.mid |> out(start) |> plane.y |> 300 |> out(moved)' -or
+            $box.SelectionStart -ne $box.TextLength) { throw "Output completion failed: $($box.Text)" }
+        Start-Example 'width |> out'
+        Assert-Slot 'width'
+        Send-EditorKey Tab
         $box.Text=''
         Type-Characters 'rec'
         if(!$list.Visible){throw 'No popup before key release'}

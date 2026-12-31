@@ -79,6 +79,7 @@ public static partial class Editing
         new("point(x, y, [z]) → Point", "Number"), new("point(vector: Vector) → Point", "Vector"),
         new("vector(x, y, [z]) → Vector", "Number"), new("vector(point: Point) → Vector", "Point"),
         new("vector(from: Point, to: Point) → Vector", "Point"), new("line(start: Point, end: Point) → Line", "Point"),
+        new("line(start: Point, direction: Vector, length) → Line", "Point"),
         new("plane(origin: Point, [normal: Vector]) → Plane", "Point"),
         new("plane(origin: Point, xaxis: Vector, yaxis: Vector) → Plane", "Point"),
         new("decompose_plane(plane) → [Point, Vector, Vector, Vector]", "Plane"),
@@ -178,11 +179,11 @@ public static partial class Editing
     private static readonly Dictionary<string, string> Members = new()
     {
         ["Point"] = "x y z", ["Vector"] = "x y z length", ["Plane"] = "origin x y z",
-        ["Line"] = "start end length direction closed", ["Curve"] = "start end length closed",
-        ["Circle"] = "center radius diameter length area plane start end closed",
-        ["Rectangle"] = "center width height area length corners plane start end closed normal",
-        ["Arc"] = "plane center start end radius diameter angle length closed",
-        ["Ellipse"] = "plane center start end radius_x radius_y area length closed",
+        ["Line"] = "start mid end length direction closed", ["Curve"] = "start mid end length closed",
+        ["Circle"] = "center radius diameter length area plane start mid end closed",
+        ["Rectangle"] = "center width height area length corners plane start mid end closed normal",
+        ["Arc"] = "plane center start mid end radius diameter angle length closed",
+        ["Ellipse"] = "plane center start mid end radius_x radius_y area length closed",
         ["Sphere"] = "plane center radius diameter area volume", ["Cylinder"] = "plane center radius diameter height axis area volume",
         ["Box"] = "plane center width depth height area volume corners", ["Interval"] = "start end min max mid length",
         ["Surface"] = "area normal", ["Brep"] = "area vertices faces normal solid volume",
@@ -192,9 +193,9 @@ public static partial class Editing
 
     private static string MemberType(string member, string receiver) => member switch
     {
-        "start" or "end" when receiver == "Interval" => "Number",
+        "start" or "mid" or "end" when receiver == "Interval" => "Number",
         "x" or "y" or "z" when receiver == "Plane" => "Vector",
-        "center" or "start" or "end" or "origin" => "Point",
+        "center" or "start" or "mid" or "end" or "origin" => "Point",
         "corners" or "vertices" => "Point[]",
         "faces" when receiver == "Brep" => "Brep[]",
         "faces" when receiver == "Mesh" => "Number[][]",
@@ -502,7 +503,11 @@ public static partial class Editing
             while (start > 0 && (char.IsAsciiLetterOrDigit(before[start - 1]) || before[start - 1] == '_')) start--;
             var op = before[start..];
             if (c == '{') return (op is "in" or "out", null, 0);
-            if (before[..start].TrimEnd().EndsWith("|>", StringComparison.Ordinal)) argument++;
+            if (before[..start].TrimEnd().EndsWith("|>", StringComparison.Ordinal))
+            {
+                if (op is "out") return (true, null, 0);
+                argument++;
+            }
             return (false, op.ToString(), argument);
         }
         return default;
@@ -581,6 +586,7 @@ public static partial class Editing
             string type = receiver = Receiver(left, types, out _, module);
             if (type.Length != 0 && !MemberCompletions.ContainsKey(type)) return [];
             var pool = type.Length != 0 ? MemberCompletions[type] : AllMemberCompletions;
+            if (word.Length > 3 && "middle".StartsWith(word, StringComparison.OrdinalIgnoreCase)) word = "mid";
             return FilterPrefix(pool, word);
         }
         if (IsParameterOrInputAnnotation(leftSpan))
@@ -675,6 +681,9 @@ public static partial class Editing
 
         if (pipe)
         {
+            if (word.Length > 0 && "out".StartsWith(word, StringComparison.OrdinalIgnoreCase)
+                && !scope.IsCustom("out") && PipeOutputSuggestion(left) is string suggestion)
+                Add(suggestion);
             AddFunctions();
             AddValues(onlyUntyped: true);
         }

@@ -79,6 +79,15 @@ internal sealed partial class BlockEditor
         HideChoices();
         string prefix = Prefix;
         if (code.SelectionLength != 0) return;
+        if (!force && prefix.EndsWith("|o", StringComparison.Ordinal))
+        {
+            string expanded = prefix[..^1] + "> o";
+            if (Editing.Complete(expanded, inputNames, types, ModuleHints).FirstOrDefault()?.StartsWith("out(") == true)
+            {
+                Replace(prefix.Length - 1, 1, "> o", expanded.Length);
+                prefix = expanded;
+            }
+        }
         string word = Word(prefix);
         string left = prefix[..(prefix.Length - word.Length)].TrimEnd();
         bool member = left.EndsWith('.');

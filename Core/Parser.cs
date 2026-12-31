@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace Slg;
 
-public sealed class Parser
+public sealed partial class Parser
 {
     internal readonly record struct Token(string Text, int Line, int Column, int Position = 0);
     internal static readonly Regex Lexeme = new(
@@ -162,7 +162,7 @@ public sealed class Parser
         {
             if (Current.Text == "") throw Error(Current, "Expected a result expression or out { name: value }");
             result = Current.Text == "out" && tokens[index + 1].Text == "{"
-                ? ReadOutputs() : Expression();
+                ? ReadOutputs() : ReadResult(defined.Contains("out"));
             Take(";");
             if (Current.Text != "") throw Error(Current, $"Unexpected token '{Current.Text}'");
         }
@@ -322,6 +322,15 @@ public sealed class Parser
             values.Add(Expression());
         } while (Take(",") && Current.Text != "}");
         if (!Take("}")) throw Error(Current, "Expected ',' between outputs or '}' to close out");
+        ValidateOutputRenames(names, renames);
+        var output = new Outputs(labels.ToArray(), values.ToArray())
+            { Renames = renames == null ? Array.Empty<OutputRename>() : renames.AsReadOnly() };
+        declarations?.Add(output, sites!.ToArray());
+        return output;
+    }
+
+    private static void ValidateOutputRenames(HashSet<string> names, List<OutputRename>? renames)
+    {
         if (renames != null)
         {
             // A moved label can reappear only as an explicit destination, as in a swap.
@@ -330,10 +339,6 @@ public sealed class Parser
                 if (names.Contains(port.From))
                     throw new FormatException($"{port.Site.Location}: Output '{port.From}' is being renamed. Give it a different source with 'from' or remove it.");
         }
-        var output = new Outputs(labels.ToArray(), values.ToArray())
-            { Renames = renames == null ? Array.Empty<OutputRename>() : renames.AsReadOnly() };
-        declarations?.Add(output, sites!.ToArray());
-        return output;
     }
 
     private static int Precedence(string op) => op switch
@@ -348,7 +353,7 @@ public sealed class Parser
         _ => 0
     };
 
-    private Expr Expression(int min = 1)
+    private Expr Expression(int min = 1, bool resultPipe = false)
     {
         if (++depth > 128 || !System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
             throw Error(Current, "Too many nested expressions");
@@ -423,6 +428,11 @@ public sealed class Parser
                 if (Current.Text is "" or "." or ")" or "]" or "}" or "," or ";" or "|>")
                     throw Error(Current, "Expected a function after '|>', e.g. |> move(z)");
                 var start = Current;
+                if (resultPipe && start.Text == "out" && tokens[index + 1].Text == "(")
+                {
+                    left = ReadPipeOutput(left);
+                    continue;
+                }
                 // Direction stages need a second pipe and a distance. Keep ordinary
                 // calls such as |> sample().x on the normal postfix path.
                 if (start.Text == ":" || Identifier(start.Text) && tokens[index + 1].Text == "."

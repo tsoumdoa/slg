@@ -198,6 +198,7 @@ internal sealed class SocketInspector : Control
     internal void Submit()
     {
         if (busy || IsClosed || Confirming) return;
+        if (Guards?.AcceptSearch() == false) { Guards.Focus(); return; }
         var draft = Draft;
         if (!adding && draft == initial) { Close(); return; }
         if ((adding || draft.Name != initial.Name) && CheckName(draft.Name) is { } problem)

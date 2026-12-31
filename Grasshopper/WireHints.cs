@@ -13,6 +13,7 @@ public sealed partial class BlockComponent
 
     private sealed class WireHints
     {
+        private const int MaxItems = 4096;
         private readonly Dictionary<BlockComponent, IReadOnlyDictionary<string, string>> cache = [];
         private readonly HashSet<BlockComponent> visiting = [];
         private int remaining = 128;
@@ -79,6 +80,18 @@ public sealed partial class BlockComponent
                 (source[2] is '{' or '/' || char.IsWhiteSpace(source[2]));
         }
 
+        internal string? Guard(IGH_Param port)
+        {
+            // SLG validates item guards recursively, without flattening lists or trees.
+            var hint = Output(port, preserveText: false);
+            if (hint == null && port.VolatileDataCount > MaxItems) hint = ItemType(port.Type);
+            if (hint == null) return null;
+            if (hint.StartsWith("Tree<", StringComparison.Ordinal) || hint.StartsWith("List<", StringComparison.Ordinal))
+                hint = hint[5..^1];
+            while (hint.EndsWith("[]", StringComparison.Ordinal)) hint = hint[..^2];
+            return SlgTypes.GuardNames.Contains(hint) ? hint : null;
+        }
+
         private string? Output(IGH_Param port, bool preserveText)
         {
             if (port.VolatileDataCount > 0) return Inspect(port.VolatileData, preserveText);
@@ -104,7 +117,7 @@ public sealed partial class BlockComponent
         {
             // A generic wire may carry arbitrary mixtures. Avoid guessing from
             // its first value, and cap inspection time on large definitions.
-            if (data.DataCount is 0 or > 4096) return null;
+            if (data.DataCount is 0 or > MaxItems) return null;
             string? type = null;
             foreach (var goo in data.AllData(false))
             {

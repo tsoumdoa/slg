@@ -7,11 +7,43 @@
 3. Double-click the **width** label, type `span`, then press Enter. Esc cancels. Shift+right-click opens Grasshopper’s standard parameter menu. SLG rewrites references to the input, keeps the slider connected and leaves local variables and comments alone.
 4. To remove a socket, hover beside its label, click **…**, choose **Remove** and confirm. Disconnect wires and clear stored data first. Remove the dependent output before deleting an input it uses. Removing the last named output leaves its expression on R. Every block needs a result.
 
+To add an input directly from a wire, drag from an output grip to **+ Input** at the upper left of an expanded SLG block. Release there to append and connect the input in one undoable edit. SLG uses the source nickname and makes it unique. For example, two sources named `Wall Height` become `Wall_Height` and `Wall_Height_2`. SLG infers the item type when it can and leaves mixed or unknown data as **Any**. Drop on an existing grip to wire it as usual.
+
+To choose a type from the keyboard, press Tab after the name and start typing. For example, `crv` finds **Curve**. Use ↑ and ↓ to browse, Backspace to correct the search, or Esc to cancel it. Enter picks the highlighted type, then Enter again applies the edit. Tab picks the type and moves to **Tree access**.
+
 Right-click an existing input label for **Type** and **Tree access**. Choose **Any** to clear a guard. Inserting between automatic inputs or guarding a later one writes the earlier names into the declaration to preserve order. Those names now stay on the block until you remove them.
 
 Autocomplete reads a snapshot when you open the editor. For example, a Rectangle wired to a Geometry input suggests `.corners`, while a Circle suggests `.radius`. Reopen after changing a wire. Mixed types or more than 4096 values on a wire can leave only the declared guard available for hints. Guards still validate actual data when used.
 
 The component menu **Sockets** (beta 3 **Inputs and outputs**) also works on folded panels. Run or cancel a draft first. For an older manual block, run the script once to enable automatic sockets. The shared **lib** socket is permanent. Use Grasshopper Undo to reverse a socket edit.
+
+## Output pipes
+
+After the local bindings, add `|> out(name)` wherever you want a socket in the result pipeline. The next stage receives the same value. The following block exposes two points, one halfway along the arc and one 300 mm farther along the plane’s local Y axis.
+
+```slg
+curve = arc(500mm, 180deg)
+plane = world_xy |> rotate(30deg)
+curve.mid
+  |> out(start)
+  |> plane.y
+  |> 300mm
+  |> out(end)
+```
+
+Type `|o` or `|> out`, then press Tab. SLG selects the suggested name. Type over it or press Tab again to keep it. You can also write `out()` after a pipe. Run fills in the names, here `mid` and `moved`, so editing the calculation later keeps the same sockets. Repeated suggestions get a suffix such as `mid_2`.
+
+Each named output appears once, in source order. Ending with a named output replaces the default **R**. Leaving the last stage unnamed sends its result to **R**. Use `out(end from R)` once to transfer a connected **R** wire to **end**. Output labels do not create local variables.
+
+For separate results, end each pipeline with an output. For example, with the same curve and plane, the following produces the tip point and a line reaching it.
+
+```slg
+pt = curve.mid
+pt |> plane.y |> 300mm |> out(tip)
+pt |> line(plane.y, 300mm) |> out(stem)
+```
+
+Use `.mid` for half the curve’s length. On a closed curve, measurement starts at the seam. `point_at(0.5)` uses half the parameter domain, which may be a different point.
 
 ## Declare and rename inputs
 

@@ -6,6 +6,17 @@ internal static class CurveOps
 {
     public static void Register(Dictionary<string, object> lib)
     {
+        Extend(lib, ".mid", item => item switch
+        {
+            Line line => line.PointAt(0.5),
+            Arc arc => arc.MidPoint,
+            Circle circle => circle.PointAt(Math.PI),
+            Ellipse ellipse => EllipseAt(ellipse, 0.5),
+            Rectangle3d rectangle => rectangle.Corner(2),
+            Curve curve => curve.NormalizedLengthParameter(0.5, out double t) && curve.PointAt(t) is { IsValid: true } point
+                ? point : throw new ArgumentException("Could not find the curve's half-length point."),
+            _ => null
+        });
         Extend(lib, ".start", item => item switch
         {
             Arc a => a.StartPoint, Ellipse e => EllipseAt(e, 0),

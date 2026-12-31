@@ -87,7 +87,9 @@ public static class Geometry
             ["line"] = (Native)(args => args switch
             {
                 [Point3d a, Point3d b] when a.IsValid && b.IsValid && a != b => new Line(a, b),
-                _ => throw Expected("line(start, end) with distinct points")
+                [Point3d p, Vector3d direction, double distance] when p.IsValid && distance != 0 &&
+                    p + VectorOps.Unit(direction) * distance is { IsValid: true } tip && tip != p => new Line(p, tip),
+                _ => throw Expected("line(start, end) with distinct points or line(start, direction, nonzero length)")
             }),
             ["rec"] = (Native)(args => args switch
             {

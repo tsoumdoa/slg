@@ -50,6 +50,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
 
     public override void ClearData()
     {
+        pipeTypes.Clear();
         performanceCaption = null;
         warningCaption = null;
         unused?.Clear();
@@ -142,6 +143,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
 
     private void SolveAtScale(IGH_DataAccess da, double meters)
     {
+        pipeTypes.Clear();
         long started = showPerformance ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         performanceCaption = null;
         warningCaption = null;
@@ -193,7 +195,16 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
             for (int i = 0; i < Params.Output.Count; i++)
             {
                 var name = legacy ? "R" : Params.Output[i].NickName;
-                if (trees.TryGetValue(name, out var tree)) da.SetDataTree(i, tree);
+                if (trees.TryGetValue(name, out var tree))
+                {
+                    da.SetDataTree(i, tree);
+                    if (i < pipeLines.Count)
+                    {
+                        var value = results[name];
+                        pipeTypes[name] = value is Tree ? "Tree" : value is object[] ? "List" :
+                            Geometry.TypeName(value.GetType()) ?? "Any";
+                    }
+                }
                 else WarnUnused("output", Params.Output[i]);
             }
             // Drawing is optional. A preview failure must never invalidate solved outputs.
