@@ -28,6 +28,6 @@ The approximate retained managed heap per unsolved small panel over a cohort of 
 
 ## Limits
 
-Each synchronous evaluation has a shared collection expansion budget of 2,000,000 slots. Repeated intermediate results count, including parent broadcasts and the upper bound for filters. Sequence generation has its own 1,000,000-item limit. This does not cap native Rhino memory. Use a smaller sample, reduce a list before mapping it or split very large jobs into stages.
+Each synchronous evaluation has a shared collection expansion budget of 2,000,000 slots. Repeated intermediate results count, including parent broadcasts and the upper bound for filters. Sequence generation has its own 1,000,000-item limit. This does not cap native Rhino memory. Use a smaller sample, reduce a list before mapping it or split very large jobs into stages. Press Esc in Grasshopper to stop a long evaluation. A single call into Rhino finishes first.
 
 Run `tools/NativeSmoke.ps1` separately to test the Rhino kernel and a Grasshopper document with undo. Use `tools/CanvasPixelsSmoke.ps1` for view/edit comparisons and `tools/DraftSizeSmoke.ps1` for changes made after typing.

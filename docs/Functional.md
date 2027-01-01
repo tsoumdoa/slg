@@ -68,4 +68,4 @@ Groups follow the first appearance of each key. This example gives counts `[2, 1
 
 Connect a Panel containing `scale = (value, factor: Number = 2) -> value * factor` to `lib`. Try `[1, 2, 3] |> map(scale)` or `scale(3, 4)`. Signature help includes module exports and omits private helpers that start with an underscore. Modules can use earlier definitions and built-ins. Pass slider inputs as arguments.
 
-Use `fold` or `scan` for repeated work. Named recursive definitions are unsupported. There is no implicit parallel execution, and an evaluation has finite nesting and expansion limits.
+Use `fold` or `scan` for repeated work. Named recursive definitions are unsupported. Large lists may use several processor cores. The result never depends on it. An evaluation has finite nesting and expansion limits.

@@ -86,6 +86,80 @@ public class CompiledLambdaTests(ITestOutputHelper log)
         static string Short(string text) => text.Length > 1500 ? text[..1500] : text;
     }
 
+    [Fact]
+    public void OperationsGetCompiledCallbacksThatRunOnManyThreads()
+    {
+        int conversions = 0, home = Environment.CurrentManagedThreadId;
+        bool compiled = false, elsewhere = false;
+        Conversions.Register<Counted>("Point[]", from: v => v is object[] ? new Counted(Interlocked.Increment(ref conversions)) : null);
+        var library = Library(new("near", "", "", (Counted points, Point3d p) => p.X + 1),
+            new("sample", "", "", (int count, Func<Point3d, double> field) =>
+            {
+                compiled = Callback.IsCompiled(field);
+                var result = new double[count];
+                Work.For(count, 1000, (from, to) =>
+                {
+                    if (Environment.CurrentManagedThreadId != home) Volatile.Write(ref elsewhere, true);
+                    for (int i = from; i < to; i++) result[i] = field(new Point3d(i, 0, 0));
+                }, field);
+                return result;
+            }));
+        var inputs = new Dictionary<string, object> { ["ps"] = new object[] { Point3d.Origin }, ["k"] = 2d };
+        var result = (object[])Script.Compile("sample(20000, p -> near(ps, p) * k)").Run(inputs, library);
+        Assert.Equal(Enumerable.Range(0, 20000).Select(i => (object)((i + 1) * 2d)), result);
+        Assert.True(compiled);
+        Assert.Equal(Environment.ProcessorCount > 1, elsewhere);
+        // The list is read once, not once for every point.
+        Assert.Equal(1, conversions);
+    }
+
+    private sealed record Counted(int Number);
+
+    [Fact]
+    public void ASliderReusesTheCode()
+    {
+        const string source = "map(range(5000), x -> sin(x) * k)";
+        var program = Parser.Parse(source);
+        var script = new Script(source, null, program);
+        var lambda = (Lambda)((Call)program).Args[1];
+        object First(double k) => ((object[])script.Run(new Dictionary<string, object> { ["k"] = k }, Compiled))[1];
+        Assert.Equal(Math.Sin(1) * 2, First(2));
+        Assert.True(lambda.Profile!.IsCompiled);
+        int variants = lambda.Profile.Variants;
+        Assert.Equal(Math.Sin(1) * 3, First(3));
+        Assert.Equal(variants, lambda.Profile.Variants);
+    }
+
+    [Theory]
+    // Interpreted, compiled, and inside one operation.
+    [InlineData("sum_by(range(2000), x -> sum_by(range(2000), y -> len([x, y])))", true)]
+    [InlineData("sum_by(range(2000), x -> sum_by(range(2000), y -> len([x, y])))", false)]
+    [InlineData("r = range(90000)\nsum_by(range(2000), k -> fold(r, k, (s, x) -> sin(s + x)))", false)]
+    [InlineData("wait(1000, x -> x + 1)", false)]
+    public void TheHostCanStopAnEvaluation(string source, bool interpreted)
+    {
+        var library = Library(new Op("wait", "", "", (int count, Func<double, double> f) =>
+        {
+            Work.For(count, 1_000_000, (from, to) => Thread.Sleep(1), f);
+            return 0d;
+        }));
+        int asked = 0, home = Environment.CurrentManagedThreadId;
+        bool Stop()
+        {
+            Assert.Equal(home, Environment.CurrentManagedThreadId);
+            return ++asked == 2;
+        }
+        Assert.Throws<OperationCanceledException>(() => Script.Compile(source).RunCached(null,
+            interpreted ? new Dictionary<string, object>(library) : library, null, Stop));
+        Assert.Equal(2, asked);
+        // Nothing of the stopped evaluation stays behind.
+        Assert.Equal(3d, Script.Compile("1 + 2").Run(null, library));
+    }
+
+    private static FrozenDictionary<string, object> Library(params Op[] extra) =>
+        Interpreted.Concat(extra.Select(op => new KeyValuePair<string, object>(op.Name, op.Bind(new Units(1000)))))
+            .ToFrozenDictionary(StringComparer.Ordinal);
+
     private static string Run(Func<object> script)
     {
         LambdaProfile.Eager = true;

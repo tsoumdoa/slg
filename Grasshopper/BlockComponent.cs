@@ -188,7 +188,8 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
                 inputs.TryAdd(name, new MissingInput(name));
 
             using var queries = Geometry.BeginSolve();
-            var results = compiled.RunCached(inputs, library, solveCache, GH_Document.IsEscapeKeyDown);
+            // Only a component in a document can be stopped. Asking about Esc needs a running Rhino.
+            var results = compiled.RunCached(inputs, library, solveCache, OnPingDocument() == null ? null : GH_Document.IsEscapeKeyDown);
             long evaluated = showPerformance ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             // Convert every result before publishing any of them.
             var trees = results.ToDictionary(pair => pair.Key, pair => OutputTree(pair.Key, pair.Value));

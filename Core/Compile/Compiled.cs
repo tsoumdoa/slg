@@ -55,6 +55,7 @@ internal sealed class LambdaProfile(Lambda lambda)
     /// <summary>Tests compile everything on this thread, however short the loop.</summary>
     [ThreadStatic] internal static bool Eager;
     internal bool IsCompiled => variants.Length > 0;
+    internal int Variants => variants.Length;
 
     internal static LambdaProfile Of(Lambda lambda) => lambda.Profile ??= new(lambda);
 
