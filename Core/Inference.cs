@@ -256,7 +256,8 @@ public static partial class Editing
                         var target = Function(call.Target);
                         var args = new Hint[call.Args.Length];
                         for (int i = 0; i < args.Length; i++)
-                            args[i] = call.IsCallback(i) && call.Target is Name op && !env.ContainsKey(op.Id)
+                            args[i] = call.IsCallback(i) && call.Target is Name op
+                                && (!env.TryGetValue(op.Id, out var own) || own.Kind != "Function" && IsFunction(op.Id))
                                 ? Function(call.Args[i]) : Visit(call.Args[i], env);
                         return target.Apply?.Invoke(this, args) ?? new Hint("");
                     default: return "";

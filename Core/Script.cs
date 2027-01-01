@@ -90,17 +90,22 @@ public sealed partial class Script
     public IReadOnlyList<string> InputNames(IEnumerable<string>? hostNames = null,
         IEnumerable<string>? existingInputs = null)
     {
-        // A new built-in must not steal a wire from a saved definition.
-        var known = Builtins.Union(hostNames ?? []).Except(existingInputs ?? []);
+        var known = Builtins.Union(hostNames ?? []);
+        var sockets = ImmutableHashSet.CreateRange(existingInputs ?? []);
 
         var found = DeclaredInputs.Select(p => p.Id).ToList();
         var seen = new Dictionary<string, (Name Site, int Order)>(StringComparer.Ordinal);
         int order = 0;
-        Visit(program, ModuleExports.ToImmutableHashSet().Union(found));
+        Visit(program, new LocalNames(ModuleExports, found));
         return found;
 
-        // Where only data makes sense, a name is a wire even if a function also has it.
-        void Visit(Expr expr, ImmutableHashSet<string> scope, bool data = false, bool callback = false)
+        // A function keeps its name where one is called or passed. Where only data makes sense the name is a
+        // wire. Elsewhere it is one if the block already has that socket, so that a new built-in does not
+        // steal it from a saved definition.
+        bool IsWire(string name, bool data, bool callback) => !known.Contains(name) || !callback
+            && (sockets.Contains(name) || data && !Runtime.Constants.Contains(name) || name is "offset" or "mesh");
+
+        void Visit(Expr expr, LocalNames scope, bool data = false, bool callback = false)
         {
             // A free name in a sibling expression can also be a lambda local.
             int start = order;
@@ -111,16 +116,14 @@ public sealed partial class Script
                 Visit(let.Value, scope, data: let.Id.StartsWith('$'));
                 if (seen.TryGetValue(let.Id, out var reference) && reference.Order >= start)
                     throw new FormatException($"{reference.Site.Location}: '{let.Id}' is used before its binding. Move the binding above this expression.");
-                scope = scope.Add(let.Id);
+                scope = scope.Add(let.Id, let.Value);
                 expr = let.Body;
             }
             switch (expr)
             {
                 case Name { Id: "if" or "and" or "or" } n when !scope.Contains(n.Id):
                     throw new FormatException(Runtime.BareConditional(n));
-                case Name n when !n.Id.StartsWith(':') && !n.Id.StartsWith('.') && !scope.Contains(n.Id)
-                    && (!known.Contains(n.Id) || data && !Runtime.Constants.Contains(n.Id)
-                        || !callback && n.Id is "offset" or "mesh"):
+                case Name n when !n.Id.StartsWith(':') && !n.Id.StartsWith('.') && !scope.Contains(n.Id) && IsWire(n.Id, data, callback):
                     if (!seen.ContainsKey(n.Id)) found.Add(n.Id);
                     seen[n.Id] = (n, order++);
                     break;
@@ -137,7 +140,7 @@ public sealed partial class Script
                     // In plane.x, plane |> ... and radius * 2 the name can only be data, while
                     // plane(...) and map(points, plane) use the function. A branch of if, a list
                     // or an argument of your own function can hold either, so the function wins.
-                    bool builtin = call.Target is Name op && !scope.Contains(op.Id);
+                    bool builtin = call.Target is Name op && !scope.Hides(op.Id);
                     bool takesData = builtin && call.Target is not Name { Id: "if" or "overload" };
                     for (int i = 0; i < call.Args.Length; i++)
                     {
@@ -251,6 +254,7 @@ internal sealed class Runtime : IDisposable
     private static readonly ConditionalWeakTable<FrozenDictionary<string, object>, FrozenDictionary<string, object>> FrozenHostOperators = new();
 
     internal static readonly ImmutableHashSet<string> DefaultBuiltinNames = BuildDefaultBuiltinNames();
+    internal static bool IsOperator(string name) => DefaultOperators.ContainsKey(name);
 
     private readonly IReadOnlyDictionary<string, object> host;
     private readonly FrozenDictionary<string, object>? hostOperators;
@@ -1138,7 +1142,7 @@ internal sealed class Runtime : IDisposable
             }
 
             var fn = ResolveCallable(call.Target, env);
-            bool builtinRaw = fn is Raw && call.Target is Name opName && !env.ContainsKey(opName.Id);
+            bool builtinRaw = fn is Raw && call.Target is Name opName && !(env.TryGetValue(opName.Id, out var own) && own is Delegate);
             if (call.Args.Length == 1 && fn is Raw { Target: Closure singleClosure })
             {
                 var arg0 = builtinRaw && call.IsCallback(0)

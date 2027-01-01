@@ -51,9 +51,15 @@ public static class Catalog
     /// <summary>One operation per name.</summary>
     public static IReadOnlyList<Op> Ops => Current.Ops;
 
+    /// <summary>The operations that the host adds or extends.</summary>
+    public static IEnumerable<Op> HostOps()
+    {
+        var added = Host.ToHashSet();
+        return Current.Ops.Where(op => Array.Exists(op.Parts, added.Contains));
+    }
+
     internal static Op[] Combine(Op[] declared) =>
         declared.GroupBy(op => op.Name, StringComparer.Ordinal).Select(Op.Combine).ToArray();
 
-    internal static bool IsCallback(string name, int index) => Current.ByName.TryGetValue(name, out var op)
-        && Array.Exists(op.Signatures, s => index < s.Parameters.Length && s.Parameters[index].IsCallback);
+    internal static bool IsCallback(string name, int index) => Current.ByName.TryGetValue(name, out var op) && op.IsCallback(index);
 }
