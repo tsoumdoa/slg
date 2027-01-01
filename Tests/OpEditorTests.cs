@@ -21,6 +21,9 @@ public class OpEditorTests
     [InlineData("r = window(tree([[1, 2], [3]]), 2)\nr", "Tree<List<Number>>")]
     [InlineData("r = remap(tree([[1, 2], [3]]), 0, 10)\nr", "Tree<Number>")]
     [InlineData("r = iterate(1, 3, n -> [n])\nr", "List<Number>")]
+    [InlineData("r = ramp([0, 0.5], [3, 5, 4])\nr", "List<Number>")]
+    [InlineData("r = ramp(0.5, [rgb(0, 0, 0), rgb(255, 255, 255)])\nr", "Color")]
+    [InlineData("r = map([0, 1], t -> lerp(origin, origin, t))\nr", "List<Point>")]
     public void HintsShowTheMatchedShape(string source, string type) =>
         Assert.Equal(type, Editing.InferHints(source, null, out _).First(h => h.Name == "r").Type);
 
@@ -29,6 +32,8 @@ public class OpEditorTests
     [InlineData("window(size) → Number[][]", "window(2)")]
     [InlineData("iterate(count, step: State -> State) → State[]", "iterate(5, n -> n * 2)")]
     [InlineData("remap(n, low, high, [to_low = 0], [to_high = 1]) → Number", "remap(range(5), 0, 4)")]
+    [InlineData("lerp(b: Point, t) → Point", "lerp(origin, 0.25)")]
+    [InlineData("lerp(b: Vector, t) → Vector", "lerp(:Z, 0.25)")]
     [InlineData("len(items) → Number", null)]
     public void InsertedCallsReuseTheExample(string signature, string? expected) =>
         Assert.Equal(expected, Editing.Snippet(signature));
