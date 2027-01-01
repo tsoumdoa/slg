@@ -53,7 +53,7 @@ Assert-Query 'a = arc(2,90deg); divide_length(a,a.length / 2).y' @(0,([Math]::Sq
 Assert-QueryFailure 'divide_length(circle(2), 0)' 'positive finite length'
 Assert-QueryFailure 'divide_length(circle(2), 0.000001)' '100000'
 Assert-QueryFailure 'intersections(circle(2),circle(3),-1)' 'positive finite tolerance'
-Assert-QueryFailure 'closest_point(42,origin)' 'Expected a curve'
+Assert-QueryFailure 'closest_point(42,origin)' 'Received Number, Point'
 Write-Output 'Closest points, segment crossings, overlaps, tolerances and arc-length divisions passed'
 
 if ($Native) {

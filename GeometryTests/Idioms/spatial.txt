@@ -1,0 +1,190 @@
+## The nearest of many points, for one target or for each of several
+closest_point([origin, point(3, 0)], point(2, 1))
+=> (3, 0, 0)
+
+anchors = [origin, point(10, 0)]
+closest_point(anchors, [point(1, 1), point(7, 1), point(8, 0)]).x
+=> [0, 10, 10]
+
+closest_point(point(5, 5), origin)
+=> (5, 5, 0)
+
+closest_point([], origin)
+=> []
+
+## Lines still pair up with their points
+rails = [line(origin, point(10, 0)), line(point(0, 5), point(10, 5))]
+closest_point(rails, [point(3, 1), point(4, 9)])
+=> [(3, 0, 0), (4, 5, 0)]
+
+closest_point(["a"], origin)
+=> error: Expected closest_point(points: Point[], point: Point)
+
+## Columns that get thicker close to an attractor
+columns = [origin, point(3, 0), point(9, 0)]
+columns |> map(p -> distance(p, closest_point([point(3, 4)], p)))
+=> [5, 4, 7.211103]
+
+nearest_indices([point(5, 0), origin, point(1, 0)], origin, 2)
+=> [1, 2]
+
+nearest_indices([point(1, 0), point(-1, 0)], origin)
+=> [0]
+
+nearest_indices([origin], origin, 0)
+=> error: count must be at least 1
+
+neighbors(point([0, 1, 2, 9], 0), 1)
+=> [[1], [0, 2], [1], []]
+
+## Grid steps of 0.1 are neighbors although the coordinates are rounded
+neighbors(point(range(5) * 0.1, 0), 0.1) |> map(len)
+=> [1, 2, 2, 2, 1]
+
+neighbors([origin], 0)
+=> error: radius must be positive
+
+distinct(point([0, 0.5, 3, 3.5], 0), 1).x
+=> [0, 3]
+
+distinct([origin, origin, point(1, 0)], 0) |> len()
+=> 2
+
+distinct([origin], -1)
+=> error: tolerance must not be negative
+
+proximity(point([0, 1, 5], 0), 1).length
+=> [1, 4]
+
+proximity([origin, origin], 1)
+=> []
+
+proximity([origin], 0)
+=> error: count must be at least 1
+
+## Terrain from surveyed points. Each keeps its height
+ps = flatten(grid(3, 3, (r, c) -> point(c, r, r * c)))
+delaunay(ps)
+=> Mesh 9 vertices 8 faces
+
+delaunay([origin, point(1, 0), point(0, 1), origin])
+=> Mesh 3 vertices 1 faces
+
+delaunay(point(range(5), 0))
+=> error: three that are not on one line
+
+voronoi([point(1, 1), point(3, 1)], rec(4, 2))
+=> [Curve [(0, 0, 0), (2, 0, 0), (2, 2, 0), (0, 2, 0), (0, 0, 0)], Curve [(2, 0, 0), (4, 0, 0), (4, 2, 0), (2, 2, 0), (2, 0, 0)]]
+
+voronoi([point(1, 1), origin, point(1, 1)], rec(4, 2))
+=> error: Points 0 and 2 are at the same place
+
+voronoi([point(1, 1), point(99, 1)], rec(4, 2))
+=> error: Point 1 is too far outside the outline
+
+voronoi([origin], line(origin, point(1, 0)))
+=> error: must be a closed curve
+
+relax([point(1, 1), point(2, 1)], rec(4, 2), 100)
+=> [(1, 1, 0), (3, 1, 0)]
+
+relax([origin], rec(4, 2), -1)
+=> error: count must be from 0 to 1000
+
+scatter(rec(4, 2), 5).x == scatter(rec(4, 2), 5).x
+=> [true, true, true, true, true]
+
+scatter(rec(4, 2), 100, 7) |> filter(p -> p.x > 4 or p.y > 2)
+=> []
+
+scatter(box(2, 2, 2), 3) |> len()
+=> 3
+
+rec(2, 2).corners |> mesh([[0, 1, 2, 3]]) |> scatter(3)
+=> native: Point
+
+scatter(rec(4, 2), -1)
+=> error: count must not be negative
+
+## One point reaches all of a small outline
+poisson_disc(rec(1, 1), 2) |> len()
+=> 1
+
+poisson_disc(circle(5), 0)
+=> error: distance must be positive
+
+poisson_disc(rec(1m, 1m), 0.01)
+=> error: budget exceeded
+
+## Hexagons that fit together
+hex_grid(2, 2, 2)
+=> [[(0, 0, 0), (3, 1.732051, 0)], [(0, 3.464102, 0), (3, 5.196152, 0)]]
+
+hex_grid(4, 5, 2) |> flatten() |> polygon(2, 6) |> len()
+=> 20
+
+hex_grid(2, 2, 0)
+=> error: size must be positive
+
+cluster(point([0, 10, 1, 11], 0), 2).x
+=> [[0, 1], [10, 11]]
+
+cluster([origin], 2)
+=> error: count must be from 1 to the number of points, which is 1
+
+pack_circles(rec(10, 10), 50) |> len()
+=> 50
+
+pack_circles(rec(10, 10), -1)
+=> error: count must not be negative
+
+## Circles that already have room stay where they are
+pack_circles([origin, point(9, 0)], [2, 3]).center
+=> [(0, 0, 0), (9, 0, 0)]
+
+c = pack_circles([origin, point(1, 0)], [2, 3]).center
+round(distance(first(c), last(c)), 1)
+=> 5
+
+## A bubble chart: every circle starts at the same place
+pack_circles(origin, [1, 2, 3, 4, 5]).radius
+=> [1, 2, 3, 4, 5]
+
+pack_circles([origin], [0])
+=> error: radii must be positive
+
+## A cutting list, turned where that saves length
+parts = pack_rectangles([rec(4, 2), rec(2, 4)], 4)
+parts.height
+=> [2, 2]
+
+pack_rectangles([rec(2, 2), rec(2, 2)], 5, 1).corners |> map(c -> first(c))
+=> [(0, 0, 0), (3, 0, 0)]
+
+pack_rectangles([rec(2, 2), rec(7, 6)], 5)
+=> error: Rectangle 1 does not fit. width must be at least 6
+
+## The short way around, and no way at all
+a = point(3, 0)
+b = point(3, 4)
+shortest_path([line(origin, a), line(b, a), line(origin, point(0, 9)), line(point(0, 9), b)], origin, b)
+=> Curve [(0, 0, 0), (3, 0, 0), (3, 4, 0)]
+
+shortest_path([line(origin, point(1, 0)), line(point(2, 0), point(3, 0))], origin, point(3, 0))
+=> []
+
+ps = flatten(grid(3, 3, (r, c) -> point(c, r)))
+shortest_path(delaunay(ps), origin, point(2, 0))
+=> Curve [(0, 0, 0), (1, 0, 0), (2, 0, 0)]
+
+shortest_path([arc(2, 90deg)], point(2, 0), point(0, 2))
+=> native: Curve
+
+shortest_path([origin], origin, origin)
+=> error: Expected shortest_path(edges: Curve[], from: Point, to: Point)
+
+spanning_tree([origin, point(1, 0), point(5, 0), point(1, 2)]).length
+=> [1, 4, 2]
+
+spanning_tree([origin])
+=> []

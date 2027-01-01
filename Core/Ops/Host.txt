@@ -71,11 +71,63 @@ Written by GeometryTests from Grasshopper/Ops. Do not edit.
   (a: Point, b: Vector) → Point
   (a: Vector, b: Point) → Point
 
+closest_point
+  Find the nearest point of a list, or the nearest point on geometry.
+  closest_point([origin, point(3m, 0)], point(2m, 1m))
+  (points: Point[], point: Point) → Point
+  (geometry: Geometry, point: Point) → Point
+
+cluster
+  Sort points into groups that lie close together.
+  cluster([origin, point(9m, 0), point(1m, 0), point(8m, 0)], 2)
+  (points: Point[], count, [seed = 0]) → Point[][]
+
+delaunay
+  Connect points with triangles in the world XY plane, keeping their heights.
+  delaunay([origin, point(4m, 0), point(4m, 3m, 1m), point(0, 3m)])
+  (points: Point[]) → Mesh
+
+distinct
+  Keep the first of every group of points that are closer than a tolerance.
+  distinct([origin, point(1mm, 0), point(1m, 0)], 5mm)
+  (points: Point[], tolerance) → Point[]
+
+hex_grid
+  Make rows of centers for hexagons with two corners along X, as polygon(p, size, 6) draws them.
+  hex_grid(3, 4, 1m)
+  (rows, columns, size) → Point[][]
+
+nearest_indices
+  Find the positions in the list of the points nearest to a target, nearest first.
+  nearest_indices([origin, point(3m, 0), point(1m, 0)], origin, 2)
+  (points: Point[], target: Point, [count = 1]) → Number[]
+
+neighbors
+  List for every point the positions of the other points within a radius.
+  neighbors([origin, point(1m, 0), point(5m, 0)], 2m)
+  (points: Point[], radius) → Number[][]
+
+pack_circles
+  Fill an outline with circles of varied size, or push circles apart until none overlap.
+  pack_circles(rec(4m, 3m), 20)
+  (outline: Curve, count, [seed = 0]) → Circle[]
+  (centers: Point[], radii: Number[]) → Circle[]
+
+pack_rectangles
+  Place rectangles on a strip of the given width, turning them where that saves length.
+  pack_rectangles([rec(3m, 2m), rec(1m, 4m), rec(2m, 2m)], 5m)
+  (rectangles: Rectangle[], width, [gap = 0]) → Rectangle[]
+
 point
   A position in space. Without z it lies on the world XY plane.
   point(1m, 2m, 3m)
   (x, y, [z = 0]) → Point
   (vector: Vector) → Point
+
+poisson_disc
+  Fill an outline with random points that keep a distance and leave no gaps.
+  poisson_disc(rec(4m, 3m), 50cm)
+  (outline: Curve, distance, [seed = 0]) → Point[]
 
 polygon
   Draw a regular polygon inside a circle of the given radius.
@@ -83,9 +135,42 @@ polygon
   (radius, sides) → Curve
   (plane: Plane, radius, sides) → Curve
 
+proximity
+  Draw lines from every point to its nearest neighbors, each line once.
+  proximity([origin, point(1m, 0), point(5m, 0)], 1)
+  (points: Point[], count) → Line[]
+
+relax
+  Spread points evenly by moving each to the center of its Voronoi cell, again and again.
+  relax([point(1m, 1m), point(2m, 1m)], rec(4m, 3m))
+  (points: Point[], outline: Curve, [count = 10]) → Point[]
+
+scatter
+  Place random points inside an outline or a box, or on a mesh.
+  scatter(rec(4m, 3m), 20)
+  (outline: Curve, count, [seed = 0]) → Point[]
+  (box: Box, count, [seed = 0]) → Point[]
+  (mesh: Mesh, count, [seed = 0]) → Point[]
+
+shortest_path
+  Find the shortest way along curves that meet at their ends, or along the edges of a mesh.
+  shortest_path([line(origin, point(3m, 0)), line(point(3m, 0), point(3m, 2m))], origin, point(3m, 2m))
+  (edges: Curve[], from: Point, to: Point) → Curve
+  (mesh: Mesh, from: Point, to: Point) → Curve
+
+spanning_tree
+  Connect all points with the shortest possible set of lines.
+  spanning_tree([origin, point(3m, 0), point(3m, 2m)])
+  (points: Point[]) → Line[]
+
 vector
   A direction with a length, from its coordinates or from one point to another.
   vector(1m, 2m)
   (x, y, [z = 0]) → Vector
   (point: Point) → Vector
   (from: Point, to: Point) → Vector
+
+voronoi
+  Divide an outline into one closed curve per point, holding everything closest to it.
+  voronoi([point(1m, 1m), point(3m, 2m)], rec(4m, 3m))
+  (points: Point[], outline: Curve) → Curve[]

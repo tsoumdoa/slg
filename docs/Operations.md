@@ -43,7 +43,7 @@ new("window", "Slide a window over a list, one item at a time.", "window([1, 2, 
 
 Return the plain value or an array. Results that are not finite are rejected for you. Throw `ArgumentException` with a short sentence that names the parameter and says what it needs, such as `radius must be positive.` The location in the script is added later.
 
-Never modify or return an argument. Lists and geometry still belong to the wire they came from. An operation that may find nothing returns an empty list. Call `ExpansionBudget.Reserve` before allocating from a count that the script controls.
+Never modify or return an argument. Lists and geometry still belong to the wire they came from. An operation that may find nothing returns an empty list. Call `ExpansionBudget.Reserve` before allocating from a count that the script controls. An operation that returns its results as an array only needs `ExpansionBudget.Check`, since the list made from it is reserved for you.
 
 ## Conventions
 
@@ -67,6 +67,9 @@ These are shared, so an operation does not need its own version:
 | --- | --- |
 | `VectorMath` | Unit vectors, frames and rotation without calls into Rhino |
 | `PlanarRegion` | A parameter type for a closed planar curve: corners in its plane, area, center, inside test |
+| `PointTree` | A parameter type for a list of points: nearest ones and all within a distance |
+| `Triangulation`, `Exact` | Delaunay triangles and neighbors of points in a plane, and exact signs for your own predicates |
+| `RegionRows` | Many inside tests or random points for one `PlanarRegion` |
 | `Rng` | Random numbers that depend only on the seed |
 | `Derived` | One search tree or similar per list and evaluation, however often a callback asks |
 
