@@ -59,10 +59,10 @@ A typed GH wrapper, the Rhino object returned by its ScriptVariable and the orig
 | --- | --- | --- |
 | Numbers and units | Arithmetic, comparisons, abs, floor, ceil, round, sqrt, pow, min, max, clamp, trigonometry, radians and degrees | Numeric values are doubles. Length literals convert to model units. No dimensional type checking. |
 | Booleans and conditions | Comparisons, and, or, not, if, all, any, type_of, is_type | if evaluates one branch. Use map for per-item choices and filter for selection. |
-| Text | Quoted strings, concatenation, contains, upper, lower, split, join, text, number | Declare Text to preserve numeric-looking Panel labels. Untyped finite numeric strings convert to numbers. |
+| Text | Quoted strings, concatenation, contains, starts_with, ends_with, replace, slice, upper, lower, strip, pad_left, split, chars, join, rewrite, text, format, letter, number, numbers, length | Declare Text to preserve numeric-looking Panel labels. Untyped finite numeric strings convert to numbers. |
 | Color | rgb with optional alpha, red, green, blue, alpha | Integer channels from 0 to 255 |
 | Interval | interval, start, end, length, min, max, mid | A directed one-dimensional interval. No Interval2D toolkit. |
-| Lists | range, series, map, filter, sort_by, partition, mask, dispatch, indices, distinct, first, last, at, take, drop, chunk, sum, average | range excludes its stop. An empty list produces no scalar pairs. |
+| Lists | range, series, repeat, map, filter, sort, sort_by, shuffle, shift, partition, mask, dispatch, chunk, chunk_by, window, find, find_index, index_of, includes, count, indices, distinct, distinct_by, without, common, first, last, at, take, take_while, take_every, drop, drop_while, slice, sample, insert_at, remove_at, replace_at, concat, zip, weave, transpose, all_pairs, combinations, iterate, iterate_until, sum, average, product, running_sum, extent, median, percentile, deviation, histogram | range excludes its stop. An empty list produces no scalar pairs. |
 | Trees | tree, paths, branch, branches, flatten, graft, with_paths, map_branches, filter_branches, repath, simplify, item_at, map_index, filter_index | Exact full paths across trees. Lists broadcast across branches. Nested output lists extend the path. |
 | Matching | Recursive repeat-last by default, longest, shortest, cycle, strict | The explicit match_parent, align_parent and parent_branch operations can use ancestor paths. Other matching stays exact. |
 
