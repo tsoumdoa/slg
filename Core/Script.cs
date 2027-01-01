@@ -589,8 +589,14 @@ internal sealed class Runtime : IDisposable
         return output;
     }
 
+    // Points and vectors add up too. Their operation has the same name.
+    private static object? Declared(string name, object[] items) =>
+        items.Length > 0 && !Numeric(items[0]) && items[0] is not (string or bool)
+            && Catalog.Current.ByName.TryGetValue(name, out var op) && op.IsTyped ? ((Raw)op.Bind(new Units(1)))([items]) : null;
+
     private static object ApplySumItems(object[] items)
     {
+        if (Declared("sum", items) is { } other) return other;
         double total = 0;
         for (int i = 0; i < items.Length; i++) total += Num(items[i]);
         return total;
@@ -599,6 +605,7 @@ internal sealed class Runtime : IDisposable
     private static object ApplyAverageItems(object[] items)
     {
         if (items.Length == 0) return items;
+        if (Declared("average", items) is { } other) return other;
         double total = 0;
         for (int i = 0; i < items.Length; i++) total += Num(items[i]);
         return total / items.Length;

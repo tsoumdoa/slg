@@ -11,6 +11,7 @@ public static partial class Editing
         {
             // An empty list calls nothing, so the types next to it do not matter.
             bool empty = Array.Exists(args, a => a is { Rank: > 0, Length: 0 });
+            if (empty && op.Name == "sum") return "Number";
             if (Select(op.Signatures, empty ? Array.ConvertAll(args, _ => new Hint("")) : args) is not { } signature) return "";
             var bound = new Dictionary<string, Hint>(StringComparer.Ordinal);
             int lifted = 0;
@@ -20,7 +21,12 @@ public static partial class Editing
                 var parameter = signature.Parameters[i];
                 if (parameter.IsCallback) continue;
                 tree |= args[i].Shape == "Tree" && parameter.Type != "Tree";
-                if (parameter.Leaves is not [var leaf] || leaf == "Tree") continue;
+                if (parameter.Leaves is not [var leaf])
+                {
+                    if (parameter.Leaves.All(IsType)) lifted = Math.Max(lifted, args[i].Rank - parameter.Rank);
+                    continue;
+                }
+                if (leaf == "Tree") continue;
                 if (IsType(leaf))
                 {
                     // Geometry keeps the type of whatever it receives.
@@ -60,11 +66,12 @@ public static partial class Editing
         }
 
         // Unknown arguments fit every overload, so they only settle a result all candidates share.
+        // Otherwise the first of equal candidates wins, as it does in a call.
         private static OpSignature? Select(OpSignature[] signatures, Hint[] args)
         {
             OpSignature? best = null;
             int bestScore = -1;
-            bool ambiguous = false;
+            bool ambiguous = false, unknown = Array.Exists(args, a => a.Type == "" && a.Shape != "Function");
             foreach (var signature in signatures)
             {
                 if (args.Length < signature.Required || args.Length > signature.Parameters.Length) continue;
@@ -78,7 +85,7 @@ public static partial class Editing
                     score = fit < 0 ? -1 : score + fit;
                 }
                 if (score < 0 || score < bestScore) continue;
-                ambiguous = score == bestScore && best!.Result != signature.Result;
+                ambiguous = unknown && score == bestScore && best!.Result != signature.Result;
                 if (score == bestScore) continue;
                 best = signature;
                 bestScore = score;
