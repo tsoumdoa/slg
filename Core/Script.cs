@@ -689,22 +689,11 @@ internal sealed class Runtime : IDisposable
 
     private object[] SortBy(object[] items, object key)
     {
-        bool? text = null;
         var closure = key is Raw { Target: Closure c } ? c : null;
-        object Key(object value)
-        {
-            var k = closure != null ? closure.CallOne(value) : Invoke(key, [value]);
-            bool isText = k is string;
-            if ((!isText && !Numeric(k)) || (text ??= isText) != isText)
-                throw new InvalidOperationException("sort_by keys must be all Number or all Text.");
-            return isText ? k : Num(k);
-        }
-        // OrderBy caches each key and retains input order for ties.
-        return items.OrderBy(Key, KeyComparer).ToArray();
+        var keys = new object[items.Length];
+        for (int i = 0; i < items.Length; i++) keys[i] = closure != null ? closure.CallOne(items[i]) : Invoke(key, [items[i]]);
+        return SortKeys.Order(items, keys);
     }
-
-    private static readonly IComparer<object> KeyComparer = Comparer<object>.Create((x, y) =>
-        x is string a ? string.CompareOrdinal(a, (string)y) : ((double)x).CompareTo((double)y));
 
     private object Invoke(object fn, object[] args)
     {
