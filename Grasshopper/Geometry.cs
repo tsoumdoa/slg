@@ -100,13 +100,6 @@ public static class Geometry
                         return boxed;
                     }),
                 _ => throw Expected("divide(curve, count) with an integer count from 1 to 100000")
-            }),
-            ["extrude"] = (Native)(args => args switch
-            {
-                [var profile, Vector3d v] when v.IsValid && !v.IsZero =>
-                    WithCurve(profile, curve => Surface.CreateExtrusion(curve, v)
-                        ?? throw new InvalidOperationException("Could not extrude this curve.")),
-                _ => throw Expected("extrude(curve, nonzero vector)")
             })
         };
 
@@ -122,16 +115,14 @@ public static class Geometry
         TransformOps.Register(lib);
         ProfileOps.Register(lib);
         QueryOps.Register(lib);
-        SurfaceOps.Register(lib);
-        SolidOps.Register(lib);
         MeshOps.Register(lib);
         FaceOps.Register(lib);
         foreach (var (name, value) in lib.ToArray()) lib[name] = ForRhino(value);
-        // Declared operations replace older functions. Members and operators extend them instead,
-        // since each type brings its own.
+        // Declared operations come first. An older function of the same name still serves the types
+        // that no declaration takes.
         var units = new Units(modelUnitsPerMeter);
         foreach (var op in Catalog.Ops)
-            lib[op.Name] = op.Bind(units, char.IsAsciiLetter(op.Name[0]) ? null : lib.GetValueOrDefault(op.Name) as Delegate);
+            lib[op.Name] = op.Bind(units, lib.GetValueOrDefault(op.Name) as Delegate);
         return lib.ToFrozenDictionary(StringComparer.Ordinal);
     }
 

@@ -35,14 +35,14 @@ $inputs.Add('tube', [Rhino.Geometry.Cylinder]::new([Rhino.Geometry.Circle]::new(
 if ([Slg.Script]::Compile('tube.radius').Run($inputs,$library) -ne 2) { throw 'Infinite cylinder radius lost' }
 foreach ($property in 'area','volume','height','center') {
     try { [void][Slg.Script]::Compile("tube.$property").Run($inputs,$library) }
-    catch { if ($_.Exception.ToString().Contains("finite cylinder for .$property")) { continue }; throw }
+    catch { if ($_.Exception.ToString().Contains('Give it a height')) { continue }; throw }
     throw "Accepted .$property on an infinite cylinder"
 }
 Test-ShapeValues 'box([1,2,3], [4,5], 1).volume' @(4,10,15)
 foreach ($bad in 'box(1,0,1)', 'arc(2,361deg)', 'sphere(-2)', 'ellipse(0,2)', 'cylinder(1,0)',
                   'interval(1,1e308 * 2)', 'box(interval(1,0),interval(1,2),interval(1,2))') {
     try { [void][Slg.Script]::Compile($bad).Run($null, $library) }
-    catch { if ($_.Exception.ToString().Contains('Expected')) { continue }; throw }
+    catch { if ($_.Exception.ToString() -match 'Expected|must be positive|must increase|finite number') { continue }; throw }
     throw "Accepted invalid input $bad"
 }
 Write-Output 'SLG shape checks passed for rotated planes, intervals, arcs, ellipses, spheres, cylinders and boxes.'

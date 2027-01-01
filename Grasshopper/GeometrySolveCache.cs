@@ -13,20 +13,17 @@ internal sealed class GeometrySolveCache
 {
     private const int MaxPlaneBoundsPerObject = 4;
     private const int MaxCachedArrayLength = 65_536;
-    private const int MaxOwnedTemporaries = 256;
 
     [ThreadStatic] private static GeometrySolveCache? current;
     internal static GeometrySolveCache? Current => current;
 
     private ConditionalWeakTable<GeometryBase, Entry>? table;
     private ConditionalWeakTable<GeometryBase, Entry> Entries => table ??= new();
-    private List<IDisposable>? ownedTemporaries;
     private GeometrySolveCache? parent;
     private bool disposed;
 
     internal int Hits { get; private set; }
     internal int Misses { get; private set; }
-    internal int OwnedTemporaryCount => ownedTemporaries?.Count ?? 0;
 
     private GeometrySolveCache(GeometrySolveCache? parent) => this.parent = parent;
 
@@ -35,18 +32,6 @@ internal sealed class GeometrySolveCache
         var next = new GeometrySolveCache(current);
         current = next;
         return new SolveScope(next);
-    }
-
-    private void DisposeOwned()
-    {
-        if (disposed) return;
-        disposed = true;
-        if (ownedTemporaries is { } list)
-        {
-            ownedTemporaries = null;
-            for (int i = list.Count - 1; i >= 0; i--)
-                list[i].Dispose();
-        }
     }
 
     private sealed class SolveScope(GeometrySolveCache owned) : IDisposable
@@ -58,7 +43,7 @@ internal sealed class GeometrySolveCache
             var cache = owned;
             if (cache == null) return;
             owned = null;
-            cache.DisposeOwned();
+            cache.disposed = true;
             if (ReferenceEquals(current, cache))
             {
                 var restore = cache.parent;
@@ -78,15 +63,11 @@ internal sealed class GeometrySolveCache
         public Vector3d? Normal;
         public bool? IsClosed;
         public bool? IsSolid;
-        public bool? IsValid;
-        public BrepSolidOrientation? SolidOrientation;
         public BoundingBox? WorldBounds;
         public List<(PlaneKey Key, BoundingBox Box)>? PlaneBounds;
         public object[]? Vertices;
         public object[]? VertexNormals;
         public object[]? FaceNormals;
-        // Owned by GeometrySolveCache.ownedTemporaries; never returned to callers.
-        public Brep? TrimmedFacePatch;
     }
 
     private readonly struct PlaneKey : IEquatable<PlaneKey>
@@ -224,36 +205,6 @@ internal sealed class GeometrySolveCache
         return value;
     }
 
-    internal static bool IsValid(Brep brep)
-    {
-        if (current is not { disposed: false } cache) return brep.IsValid;
-        var entry = cache.Entries.GetOrCreateValue(brep);
-        if (entry.IsValid is bool cached)
-        {
-            cache.Hits++;
-            return cached;
-        }
-        cache.Misses++;
-        bool value = brep.IsValid;
-        entry.IsValid = value;
-        return value;
-    }
-
-    internal static BrepSolidOrientation SolidOrientation(Brep brep)
-    {
-        if (current is not { disposed: false } cache) return brep.SolidOrientation;
-        var entry = cache.Entries.GetOrCreateValue(brep);
-        if (entry.SolidOrientation is BrepSolidOrientation cached)
-        {
-            cache.Hits++;
-            return cached;
-        }
-        cache.Misses++;
-        var value = brep.SolidOrientation;
-        entry.SolidOrientation = value;
-        return value;
-    }
-
     internal static BoundingBox Bounds(GeometryBase geometry, in Plane frame)
     {
         if (current is not { disposed: false } cache) return geometry.GetBoundingBox(frame);
@@ -332,48 +283,5 @@ internal sealed class GeometrySolveCache
             return CloneArray(computed);
         }
         return computed;
-    }
-
-    internal static Brep? TryGetTrimmedFacePatch(BrepFace face)
-    {
-        if (current is not { disposed: false } cache) return null;
-        if (cache.Entries.TryGetValue(face, out var entry) && entry.TrimmedFacePatch is { } patch)
-        {
-            cache.Hits++;
-            return patch;
-        }
-        return null;
-    }
-
-    internal static bool TryGetOrCreateTrimmedFacePatch(BrepFace face, out Brep? patch)
-    {
-        if (current is not { disposed: false } cache)
-        {
-            patch = null;
-            return false;
-        }
-        var entry = cache.Entries.GetOrCreateValue(face);
-        if (entry.TrimmedFacePatch is { } existing)
-        {
-            cache.Hits++;
-            patch = existing;
-            return true;
-        }
-        if ((cache.ownedTemporaries?.Count ?? 0) >= MaxOwnedTemporaries)
-        {
-            patch = null;
-            return false;
-        }
-        cache.Misses++;
-        var created = face.DuplicateFace(false);
-        if (created == null)
-        {
-            patch = null;
-            return true;
-        }
-        (cache.ownedTemporaries ??= new List<IDisposable>()).Add(created);
-        entry.TrimmedFacePatch = created;
-        patch = created;
-        return true;
     }
 }

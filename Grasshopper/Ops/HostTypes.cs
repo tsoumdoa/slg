@@ -38,9 +38,11 @@ internal static class HostTypes
         Conversions.Register<Mesh>("Mesh", from: v => (v as PolyMesh)?.ToMesh(), shared: true);
         Conversions.Register<PolyMesh>("Mesh", from: v => v is Mesh m ? PolyMesh.From(m) : null, shared: true);
         Conversions.Register<Brep>("Brep", "Box Sphere Cylinder Surface", Geometry.AsBrep);
-        Conversions.Register<Surface>("Surface");
+        Conversions.Register<Body>("Brep", "Box Sphere Cylinder Surface", Body.From, shared: true);
+        Conversions.Register<Surface>("Surface", "Brep", SurfaceKit.OneFace, shared: true);
+        Conversions.Register<Profile>("Curve", profiles, Profile.From, shared: true);
         Conversions.Register<Shape>("Geometry", SlgTypes.Geometry, v => IsGeometry(v) ? new Shape(v) : null, to: s => s.Value);
-        Catalog.Add([.. ArithmeticKit.All, .. VectorKit.All, .. CurveKit.All, .. SurfaceKit.All, .. MeshKit.All, .. FieldKit.All, .. SpatialKit.All]);
+        Catalog.Add([.. ArithmeticKit.All, .. VectorKit.All, .. CurveKit.All, .. SurfaceKit.All, .. SolidKit.All, .. MeshKit.All, .. FieldKit.All, .. SpatialKit.All]);
     }
 
     private static Plane At(Point3d origin)

@@ -9,8 +9,6 @@ internal static class VectorOps
         lib["unit"] = (Native)(args => args is [Vector3d v] ? Unit(v) : throw Expected("unit(vector)"));
         lib["amplitude"] = (Native)(args => args is [Vector3d v, double n] && double.IsFinite(n)
             ? Unit(v) * n : throw Expected("amplitude(vector, length)"));
-        lib["distance"] = (Native)(args => args is [Point3d a, Point3d b] && a.IsValid && b.IsValid
-            ? (b - a).Length : throw Expected("distance(from: Point, to: Point)"));
         lib["dot"] = Pair("dot", (a, b) => a * b);
         lib["cross"] = Pair("cross", (a, b) => Vector3d.CrossProduct(a, b));
         lib["angle"] = Pair("angle", (a, b) =>
