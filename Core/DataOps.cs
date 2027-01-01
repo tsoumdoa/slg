@@ -69,13 +69,13 @@ public static class DataOps
         internal int Remaining { get; private set; } = Limit;
         internal void Charge(int count)
         {
-            if (count > Remaining) throw new InvalidOperationException("Sequence budget exceeded.");
+            if (count > Remaining) throw new LimitException("Sequence budget exceeded.");
             Remaining -= count;
         }
 
         private void ReserveSequence(long count)
         {
-            if (count > Remaining) throw new InvalidOperationException("Sequence budget exceeded.");
+            if (count > Remaining) throw new LimitException("Sequence budget exceeded.");
             ExpansionBudget.Reserve(count);
             Charge((int)count);
         }

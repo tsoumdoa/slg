@@ -461,6 +461,7 @@ internal sealed class CachePlan
 internal static class CacheValues
 {
     internal static readonly object Absent = new();
+    private static readonly object Self = new();
 
     private enum TypeSafety : byte
     {
@@ -638,6 +639,8 @@ internal static class CacheValues
                 captured[i] = Absent;
                 continue;
             }
+            // A recursive function holds itself.
+            if (found is Raw { Target: Runtime.Closure self } && ReferenceEquals(self, closure)) { captured[i] = Self; continue; }
             if (!TryCaptureKey(SolveCache.UnwrapInput(found), runtime, ref remaining, depth + 1, out var elem))
                 return false;
             captured[i] = elem;
@@ -723,6 +726,11 @@ internal static class CacheValues
             object? current = closure.Env.TryGetValue(meta.FreeVars[i], out var found)
                 ? SolveCache.UnwrapInput(found)
                 : Absent;
+            if (current is Raw { Target: Runtime.Closure self } && ReferenceEquals(self, closure))
+            {
+                if (!ReferenceEquals(expected.Captured[i], Self)) return false;
+                continue;
+            }
             if (!MatchesKey(current, expected.Captured[i], runtime, ref remaining, depth + 1))
                 return false;
         }

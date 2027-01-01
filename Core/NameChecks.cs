@@ -16,7 +16,7 @@ public sealed partial class Script
         {
             while (expr is Let binding)
             {
-                Check(binding.Value, scope, library);
+                Check(binding.Value, binding.Recursive && !known.Contains(binding.Id) ? scope.Add(binding.Id) : scope, library);
                 scope = scope.Add(binding.Id);
                 expr = binding.Body;
             }

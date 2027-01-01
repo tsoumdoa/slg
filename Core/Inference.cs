@@ -26,7 +26,8 @@ public static partial class Editing
         // for containers such as List<Tree<T>> or scans with a distinct seed.
         internal sealed record Elements(Hint Item, Hint? Head);
         internal readonly record struct Hint(string Type, Func<TypeProbe, Hint[], Hint>? Apply = null, Lambda? Declaration = null,
-            string Shape = "", int Nested = 0, bool? Truth = null, int? Integer = null, int? Length = null, Elements? Items = null)
+            string Shape = "", int Nested = 0, bool? Truth = null, int? Integer = null, int? Length = null, Elements? Items = null,
+            bool Open = false)
         {
             // A tree contributes its branch list when lifting or mapping.
             public int Rank => Shape is "List" or "Tree" ? Nested + 1 : 0;
@@ -64,7 +65,7 @@ public static partial class Editing
                 declaredReturn: returns == null ? null : (fn, type) => returns[fn] = type);
             var env = ImmutableDictionary<string, Hint>.Empty;
             for (var node = module; node is Let binding; node = binding.Body)
-                env = env.SetItem(binding.Id, probe.Visit(binding.Value, env));
+                env = env.SetItem(binding.Id, probe.Bind(binding, env));
             return env.RemoveRange(env.Keys.Where(key => key[0] is '_' or '$'));
         }
 
@@ -80,7 +81,7 @@ public static partial class Editing
                 if (moduleProgram is Let)
                 {
                     for (var node = moduleProgram; node is Let binding; node = binding.Body)
-                        env = env.SetItem(binding.Id, Visit(binding.Value, env));
+                        env = env.SetItem(binding.Id, Bind(binding, env));
                     env = env.RemoveRange(env.Keys.Where(key => key[0] is '_' or '$'));
                 }
             }
@@ -101,7 +102,8 @@ public static partial class Editing
                 var incoming = env;
                 foreach (var port in inputs.Ports)
                 {
-                    var hint = incoming.TryGetValue(port.From ?? port.Id, out var wired) ? wired : new Hint("");
+                    var hint = incoming.TryGetValue(port.From ?? port.Id, out var wired) ? wired
+                        : port.Default != null ? Visit(port.Default, ImmutableDictionary<string, Hint>.Empty) : new Hint("");
                     if (port.Type is "List" or "Tree") hint = hint with { Shape = port.Type };
                     else if (port.Type is string type && SlgTypes.Score(hint.Type, type) < 0)
                         hint = new Hint(type, Shape: hint.Shape, Nested: hint.Nested);
@@ -112,7 +114,7 @@ public static partial class Editing
             }
             while (program is Let let)
             {
-                var value = Visit(let.Value, env);
+                var value = Bind(let, env);
                 observer?.Invoke(let, 0, value.Display);
                 env = env.SetItem(let.Id, value);
                 program = let.Body;
@@ -142,6 +144,31 @@ public static partial class Editing
             };
         }
 
+        private Hint Bind(Let binding, ImmutableDictionary<string, Hint> env)
+        {
+            if (!binding.Recursive || env.ContainsKey(binding.Id) || Script.IsBuiltin(binding.Id)) return Visit(binding.Value, env);
+            // Assume nothing about the inner call at first, so the branch that ends the recursion tells
+            // the type. Then check that the function returns that type when the inner call does.
+            Hint function = default;
+            Hint? assumed = null;
+            Hint Apply(TypeProbe probe, Hint[] args)
+            {
+                if (assumed is Hint inner) return inner;
+                assumed = new Hint("", Open: true);
+                try
+                {
+                    var first = function.Apply!(probe, args);
+                    if (first.Type.Length == 0) return first with { Open = false };
+                    assumed = first = new Hint(first.Type, Shape: first.Shape, Nested: first.Nested);
+                    var second = function.Apply(probe, args);
+                    return second.Type == first.Type && second.Shape == first.Shape && second.Rank == first.Rank ? first : "";
+                }
+                finally { assumed = null; }
+            }
+            function = Visit(binding.Value, env.SetItem(binding.Id, new Hint("", Apply, Shape: "Function")));
+            return function.Apply == null ? function : function with { Apply = Apply };
+        }
+
         private Hint Visit(Expr node, ImmutableDictionary<string, Hint> env, bool target = false)
         {
             // Callback inference can run on a small host thread even after
@@ -150,7 +177,7 @@ public static partial class Editing
             while (node is Let binding)
             {
                 if (remaining <= 0) return "";
-                var local = Visit(binding.Value, env);
+                var local = Bind(binding, env);
                 observer?.Invoke(binding, 0, local.Display);
                 env = env.SetItem(binding.Id, local);
                 node = binding.Body;
@@ -274,6 +301,8 @@ public static partial class Editing
         {
             if (args.Length == 0) return "";
             var first = args[0];
+            if (name == "if" && args.Length == 3 && (args[1].Open || args[2].Open)) return args[1].Open ? args[2] : args[1];
+            if (Array.Exists(args, static arg => arg.Open)) return new Hint("", Open: true);
             string a = first.Type, b = args.Length > 1 ? args[1].Type : "";
             if (name is Cursor or "." + Cursor)
             {
@@ -303,6 +332,9 @@ public static partial class Editing
                     Items = ReferenceEquals(yes.Items, no.Items) ? yes.Items : null
                 };
             }
+            if (name == "try" && args.Length == 2)
+                return args[1].Type == a && args[1].Shape == first.Shape && args[1].Rank == first.Rank
+                    ? new Hint(a, Shape: first.Shape, Nested: first.Nested) : "";
             if (name == "overload")
                 return new Hint("", (probe, supplied) =>
                 {

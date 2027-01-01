@@ -35,7 +35,11 @@ public sealed record Items(Expr[] Values) : Expr
     /// <summary>Some value is a call to "...", which adds the items of a list instead of the list.</summary>
     internal bool Spreads { get; init; }
 }
-public sealed record Let(string Id, Expr Value, Expr Body) : Expr;
+public sealed record Let(string Id, Expr Value, Expr Body) : Expr
+{
+    /// <summary>The value is a function that may call itself by this name.</summary>
+    internal bool Recursive { get; init; }
+}
 public sealed record Lambda(string[] Parameters, Expr Body) : Expr
 {
     public string?[] Types { get; init; } = new string?[Parameters.Length];
@@ -81,9 +85,22 @@ public sealed record Call(Expr Target, Expr[] Args) : Expr
         "longest" or "shortest" or "cycle" or "strict" or "match_parent" or "fold" or "scan" => i == 2,
         _ => Catalog.IsCallback(operation, i)
     };
+    /// <summary>How the runtime evaluates this call, unless the script defines a function with the same name.</summary>
+    internal Operation Operation { get; } = Target is not Name op ? Operation.Function : op.Id switch
+    {
+        "if" or "and" or "or" => Operation.Logic,
+        "+" or "-" or "*" or "/" or "%" or "^" or "==" or "!=" or "<" or ">" or "<=" or ">=" when Args.Length == 2 => Operation.Binary,
+        "-u" or "not" or "len" or "sum" or "average" or "reverse" when Args.Length == 1 => Operation.Unary,
+        "map" or "filter" or "sort_by" when Args.Length == 2 => Operation.Callback,
+        "at" when Args.Length == 2 => Operation.At,
+        "try" => Operation.Try,
+        _ => Runtime.Forms.Contains(op.Id) ? Operation.Form : Operation.Function
+    };
     internal bool IsPipe { get; init; }
     internal bool IsCache { get; init; }
 }
+
+internal enum Operation : byte { Function, Binary, Unary, Logic, Callback, At, Try, Form }
 
 public sealed record OutputRename(Name Site, string From)
 {

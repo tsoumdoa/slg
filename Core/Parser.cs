@@ -165,7 +165,14 @@ public sealed partial class Parser
                         throw Error(old, $"Invalid or repeated rename from '{from}'");
                     end = old.Position + from.Length;
                 }
-                ports.Add(new InputSpec(Located(site), type, from) { Start = start.Position, End = end });
+                Expr? value = null;
+                if (Take("="))
+                {
+                    if (Current.Text is "" or "," or "}") throw Error(Current, $"Expected a value for '{name}', e.g. in {{ width: Number = 3000 }}");
+                    value = Expression();
+                    if (syntheticStart == int.MaxValue) CheckConstant(value, site);
+                }
+                ports.Add(new InputSpec(Located(site), type, from) { Start = start.Position, End = end, Default = value });
             } while (Take(",") && Current.Text != "}");
             Expect("}");
             if (previous.Count != 0)
@@ -231,6 +238,22 @@ public sealed partial class Parser
             }
         }
         return ports.Count == 0 ? result : new InputBlock(ports.ToArray(), result);
+    }
+
+    // Sockets have no order of calculation, so a default cannot depend on another one.
+    private static void CheckConstant(Expr value, Token input)
+    {
+        switch (value)
+        {
+            case Number or Text: break;
+            case Name name when Runtime.Constants.Contains(name.Id) || name.Id.StartsWith(':'): break;
+            case Items list: foreach (var item in list.Values) CheckConstant(item, input); break;
+            case Call { Target: Name { IsIdentifier: false } or Name { Id: "point" or "vector" } } call:
+                foreach (var argument in call.Args) CheckConstant(argument, input);
+                break;
+            default:
+                throw Error(input, $"The default of '{input.Text}' must be a fixed value such as 3000, 2m, \"A\" or (0, 0). Calculate the rest below the inputs");
+        }
     }
 
     private List<(Token Name, Expr Value)> ReadBindings(HashSet<string> defined)
@@ -306,11 +329,21 @@ public sealed partial class Parser
         return Located(tokens[index++]);
     }
 
+    private static readonly Comparer<Token> TokenOrder = Comparer<Token>.Create((a, b) => a.Position.CompareTo(b.Position));
+
     private Expr Bind(List<(Token Name, Expr Value)> bindings, Expr result)
     {
         for (int i = bindings.Count - 1; i >= 0; i--)
         {
-            result = new Let(bindings[i].Name.Text, bindings[i].Value, result);
+            var (name, value) = bindings[i];
+            bool recursive = false;
+            if (value is Lambda)
+            {
+                int end = i + 1 < bindings.Count ? bindings[i + 1].Name.Position : Current.Position;
+                for (int at = tokens.BinarySearch(name, TokenOrder) + 2; tokens[at].Position < end && !recursive; at++)
+                    recursive = tokens[at].Text == name.Text;
+            }
+            result = new Let(name.Text, value, result) { Recursive = recursive };
             declarations?.Add(result, [Located(bindings[i].Name)]);
         }
         return result;

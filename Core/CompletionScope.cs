@@ -120,8 +120,10 @@ public static partial class Editing
         {
             while (expr is Let let)
             {
+                // A function can call itself.
+                if (let.Value is Lambda) bindings.Add((let.Id, let.Value));
                 if (Find(let.Value)) return true;
-                bindings.Add((let.Id, let.Value));
+                if (let.Value is not Lambda) bindings.Add((let.Id, let.Value));
                 expr = let.Body;
             }
             switch (expr)

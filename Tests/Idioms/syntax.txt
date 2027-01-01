@@ -273,3 +273,32 @@ $"{#f80} {#ff880080}"
 
 3x
 => error: Unknown unit 'x'
+
+## Functions that call themselves
+fact = n -> if n < 2 then 1 else n * fact(n - 1)
+fact(5)
+=> 120
+
+count_down = n -> if n == 0 then [0] else [n, ..count_down(n - 1)]
+count_down(3)
+=> [3, 2, 1, 0]
+
+endless = n -> endless(n + 1)
+endless(0)
+=> error: A function that calls itself needs a condition that ends it.
+
+## A built-in function keeps its meaning inside a function of the same name.
+abs = n -> abs(n) + 1
+abs(-3)
+=> 4
+
+## Use another value when a calculation fails
+try(1 / 0, 0)
+=> 0
+
+["12", "x"] |> map(t -> try(number(t), -1))
+=> [12, -1]
+
+endless = n -> endless(n + 1)
+try(endless(0), 0)
+=> error: nesting limit

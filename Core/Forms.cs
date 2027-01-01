@@ -13,7 +13,7 @@ internal sealed partial class Runtime
     private static object Both(object[] args) => Boolean(args[0], "and") & Boolean(args[1], "and") ? BoxedTrue : BoxedFalse;
     private static object Either(object[] args) => Boolean(args[0], "or") | Boolean(args[1], "or") ? BoxedTrue : BoxedFalse;
 
-    private object? EvaluateForm(string id, Expr[] args, Scope env)
+    private object EvaluateForm(string id, Expr[] args, Scope env)
     {
         switch (id)
         {
@@ -38,7 +38,7 @@ internal sealed partial class Runtime
             case "#":
                 int Channel(int i) => (int)((Number)args[i]).Value;
                 return System.Drawing.Color.FromArgb(Channel(3), Channel(0), Channel(1), Channel(2));
-            default: return null;
+            default: throw new InvalidOperationException($"Unknown operator '{id}'.");
         }
     }
 

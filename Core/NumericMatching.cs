@@ -1110,7 +1110,7 @@ internal static class NumericMatching
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ThrowEvaluationBudget() =>
-        throw new InvalidOperationException("Evaluation budget exceeded.");
+        throw new LimitException("Evaluation budget exceeded.");
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ThrowDivisionByZero() =>
