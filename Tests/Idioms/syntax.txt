@@ -194,3 +194,82 @@ x = 5
 ## A dot that starts an argument needs a function there.
 .z
 => error: Write p -> p.z here
+
+## Text with values in it
+i = 2
+$"Room {i + 1}"
+=> "Room 3"
+
+$"{12.3456:0.00} m2"
+=> "12.35 m2"
+
+$"{1 / 3} {2.50} {1 > 0}"
+=> "0.333333 2.5 true"
+
+$"{7:000} {{x}}"
+=> "007 {x}"
+
+## A list inside gives a list of texts.
+$"P{0..3}"
+=> ["P0", "P1", "P2"]
+
+name = "Room"
+$"{name:0.0}"
+=> error: The format '0.0' needs a number, received Text.
+
+$"{1:Q}"
+=> error: Unknown number format 'Q'
+
+$"Room {}"
+=> error: Expected a value between { and }
+
+## Several names at once
+[low, high] = [2, 5]
+high - low
+=> 3
+
+[first, _, last] = [1, 2, 3]
+[first, last]
+=> [1, 3]
+
+[a, b] = [1, 2, 3]
+a
+=> error: 2 names need a list of 2 items, received 3.
+
+## A function with several parameters takes a pair apart.
+zip([1, 2], [3, 4]) |> map((x, y) -> x + y)
+=> [4, 6]
+
+zip([1, 2], [3, 4]) |> map((x, y, z) -> x)
+=> error: Function (x, y, z) cannot take a list of 2 items apart.
+
+## Add the items of a list to another list
+xs = [1, 2, 3]
+[..xs, xs[0]]
+=> [1, 2, 3, 1]
+
+[..tree([[1], [2]])]
+=> error: A tree cannot be spread in a list. Use flatten(tree) first.
+
+## Colors
+$"{#f80} {#ff880080}"
+=> "#ff8800 #ff880080"
+
+#ff88
+=> error: A color has 3, 6 or 8 digits from 0 to f
+
+## Numbers
+1_000 + 1
+=> 1001
+
+[2pi == tau, 0.5turn == pi]
+=> [true, true]
+
+1km + 1m + 1cm
+=> 1001.01
+
+[12in - 1ft, 3ft - 1yd]
+=> [0, 0]
+
+3x
+=> error: Unknown unit 'x'

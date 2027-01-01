@@ -34,7 +34,7 @@ public sealed partial class Script
         catch (FormatException e) { throw new FormatException($"lib: {e.Message}", e); }
         var exports = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
         for (var node = module; node is Let binding; node = binding.Body)
-            if (!binding.Id.StartsWith('_')) exports.Add(binding.Id);
+            if (binding.Id[0] is not ('_' or '$')) exports.Add(binding.Id);
         ModuleExports = exports.ToImmutable();
         foreach (var port in DeclaredInputs)
             if (ModuleExports.Contains(port.Id))
@@ -240,7 +240,7 @@ internal sealed partial class Runtime : IDisposable
         ["overload", "longest", "shortest", "cycle", "strict", "branches", "map", "filter", "sort_by"];
     /// <summary>Built-in names that hold data, so they never become sockets.</summary>
     internal static readonly FrozenSet<string> Constants = new[]
-        { "true", "false", "pi", "meter", "origin", "x", "y", "z", "world_xy", "world_yz", "world_zx" }.ToFrozenSet(StringComparer.Ordinal);
+        { "true", "false", "pi", "tau", "meter", "origin", "x", "y", "z", "world_xy", "world_yz", "world_zx" }.ToFrozenSet(StringComparer.Ordinal);
 
     private static readonly object BoxedTrue = true;
     private static readonly object BoxedFalse = false;
@@ -350,6 +350,7 @@ internal sealed partial class Runtime : IDisposable
             ["true"] = BoxedTrue,
             ["false"] = BoxedFalse,
             ["pi"] = BoxedPi,
+            ["tau"] = Math.Tau,
             ["not"] = (Native)(args =>
             {
                 Arity("not", args, 1);
@@ -801,6 +802,11 @@ internal sealed partial class Runtime : IDisposable
             int paramCount = lambda.Parameters.Length;
             if (paramCount == 0 || (paramCount > 1 && lambda.Defaults[1] == null))
             {
+                // A pair from zip or group_by fills (x, y) -> ... by itself.
+                if (arg is object[] { Length: > 1 } items && items.Length <= paramCount
+                    && (items.Length == paramCount || lambda.Defaults[items.Length] != null)) return Call(items);
+                if (arg is object[] { Length: > 1 } other)
+                    throw new InvalidOperationException($"Function {lambda.Signature} cannot take a list of {other.Length} items apart.");
                 if (lambda.Defaults.LastOrDefault() == null) Arity("Function", [arg], paramCount);
                 throw new InvalidOperationException($"Function expects {lambda.Signature}, received 1 arguments.");
             }
@@ -1287,11 +1293,7 @@ internal sealed partial class Runtime : IDisposable
     private object EvalNode(Expr expr, Scope env) => expr switch
     {
         Text t => t.Value,
-        Number n => n.Value * (n.Unit switch
-        {
-            "mm" => meter / 1000, "cm" => meter / 100, "m" => meter,
-            "deg" => Math.PI / 180, _ => 1
-        }),
+        Number n => n.Unit.Length == 0 ? n.Value : n.Value * Number.Scale(n.Unit, meter)!.Value,
         Name n => env.TryGetValue(n.Id, out var local) ?
             local is MissingInput missing
                 ? throw Located($"{n.Location}: Missing input: {missing.Id}. Connect data or reapply after changing lib.")

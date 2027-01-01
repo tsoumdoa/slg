@@ -290,11 +290,8 @@ public sealed partial class Parser
             if (Current.Text is not ("X" or "Y" or "Z")) throw Error(Current, "Expected a world axis :X, :Y or :Z");
             return Located(token, ":" + tokens[index++].Text);
         }
-        if (token.Kind == TokenKind.Text)
-        {
-            index++;
-            return new Text(Unescape(token, token.Text));
-        }
+        if (token.Kind is TokenKind.Text or TokenKind.TextStart) return ReadText();
+        if (token.Kind == TokenKind.Color) return Color();
         if (token.Text == "cache" && tokens[index + 1].Text == "{")
         {
             index += 2;
@@ -318,9 +315,9 @@ public sealed partial class Parser
         int end = token.Text.Length;
         while (end > 0 && char.IsAsciiLetter(token.Text[end - 1])) end--;
         var unit = token.Text[end..];
-        if (unit is not ("" or "mm" or "cm" or "m" or "deg" or "rad"))
-            throw Error(token, $"Unknown unit '{unit}'");
-        if (!double.TryParse(token.Text.AsSpan(0, end), NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+        if (Number.Scale(unit, 1) == null)
+            throw Error(token, $"Unknown unit '{unit}'. Use {Number.Units.Replace(" ", ", ")}, or write {token.Text[..end]} * {unit} to multiply");
+        if (!double.TryParse(token.Text[..end].Replace("_", ""), NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
             || !double.IsFinite(number))
             throw Error(token, $"Invalid number '{token.Text}'");
         return new Number(number, unit);
@@ -402,9 +399,49 @@ public sealed partial class Parser
         return new Call(site, [condition, yes, no]);
     }
 
+    // #ff8800cc has its alpha last.
+    private Call Color()
+    {
+        var token = tokens[index++];
+        string hex = token.Text[1..];
+        if (hex.Length is not (3 or 6 or 8) || !hex.All(char.IsAsciiHexDigit))
+            throw Error(token, "A color has 3, 6 or 8 digits from 0 to f, e.g. #f80 or #ff8800");
+        if (hex.Length == 3) hex = string.Concat(hex.Select(c => new string(c, 2)));
+        if (hex.Length == 6) hex += "ff";
+        return new Call(Located(token, "#"), Enumerable.Range(0, 4)
+            .Select(i => (Expr)new Number(Convert.ToInt32(hex.Substring(i * 2, 2), 16))).ToArray());
+    }
+
+    // $"Room {n:0.0} m" becomes $("Room ", n, "0.0", " m"): texts with a value and its format between them.
+    private Expr ReadText()
+    {
+        var token = tokens[index++];
+        if (token.Text[0] == '"') return new Text(Unescape(token, token.Text[1..^1]));
+        var parts = new List<Expr> { new Text(Plain(token, token.Text[2..^1])) };
+        if (token.Kind == TokenKind.Text) return parts[0];
+        do
+        {
+            if (Current.Kind is TokenKind.TextMiddle or TokenKind.TextEnd) throw Error(Current, "Expected a value between { and }. Write {{ for a brace in the text");
+            parts.Add(Expression());
+            var piece = Current;
+            if (piece.Kind is not (TokenKind.TextMiddle or TokenKind.TextEnd)) throw Error(piece, "Expected '}' after the value in the text");
+            index++;
+            int brace = piece.Text.IndexOf('}');
+            parts.Add(new Text(piece.Text[0] == ':' ? piece.Text[1..brace] : ""));
+            parts.Add(new Text(Plain(piece, piece.Text[(brace + 1)..^1])));
+        } while (tokens[index - 1].Kind == TokenKind.TextMiddle);
+        return new Call(Located(token, "$"), parts.ToArray());
+    }
+
+    private static string Plain(Token token, string literal)
+    {
+        string text = Unescape(token, literal.Replace("{{", "{").Replace("}}", "\\u007d"));
+        return !literal.Replace("}}", "").Contains('}') ? text : throw Error(token, "Write }} for a brace in the text");
+    }
+
     private static string Unescape(Token token, string literal)
     {
-        try { return JsonSerializer.Deserialize<string>(literal)!; }
+        try { return JsonSerializer.Deserialize<string>($"\"{literal}\"")!; }
         catch (JsonException) { throw Error(token, @"Invalid text escape. Use \n, \t, \"" or \\"); }
     }
 

@@ -7,7 +7,20 @@ public sealed record InvalidInput(string Message);
 
 public abstract record Expr;
 public sealed record Text(string Value) : Expr;
-public sealed record Number(double Value, string Unit = "") : Expr;
+public sealed record Number(double Value, string Unit = "") : Expr
+{
+    internal const string Units = "mm cm m km in ft yd deg rad turn pi tau";
+
+    /// <summary>What to multiply the value by, where a meter has this many model units. Null for an unknown unit.</summary>
+    internal static double? Scale(string unit, double meter) => unit switch
+    {
+        "" or "rad" => 1,
+        "mm" => meter / 1000, "cm" => meter / 100, "m" => meter, "km" => meter * 1000,
+        "in" => meter * 0.0254, "ft" => meter * 0.3048, "yd" => meter * 0.9144,
+        "deg" => Math.PI / 180, "turn" or "tau" => Math.Tau, "pi" => Math.PI,
+        _ => null
+    };
+}
 public sealed record Name(string Id) : Expr
 {
     public int Line { get; init; }

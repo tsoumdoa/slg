@@ -236,18 +236,51 @@ public sealed partial class Parser
     private List<(Token Name, Expr Value)> ReadBindings(HashSet<string> defined)
     {
         var bindings = new List<(Token Name, Expr Value)>();
-        while (Identifier(Current.Text) && tokens[index + 1].Text == "=")
+        while (true)
         {
+            if (Current.Text == "[" && tokens[closing[index] + 1].Text == "=")
+            {
+                Destructure(defined, bindings);
+                continue;
+            }
+            if (!Identifier(Current.Text) || tokens[index + 1].Text != "=") break;
             var name = Current;
             if (!defined.Add(name.Text)) throw Error(name, $"Duplicate binding '{name.Text}'");
             index += 2;
             plain |= name.Text == "_";
             if (Current.Text is "" or ";" or "}") throw Error(Current, $"Expected a value after '{name.Text} ='");
             bindings.Add((name, BindingValue()));
-            if (!Take(";") && Current.Text is not ("" or "}") && Current.Line == tokens[index - 1].Line)
-                throw Error(Current, "Expected a newline or ';' after binding");
+            EndBinding();
         }
         return bindings;
+    }
+
+    private void EndBinding()
+    {
+        if (!Take(";") && Current.Text is not ("" or "}") && Current.Line == tokens[index - 1].Line)
+            throw Error(Current, "Expected a newline or ';' after binding");
+    }
+
+    // [low, high] = extent(xs) names the list, checks its length and then names its items.
+    private void Destructure(HashSet<string> defined, List<(Token Name, Expr Value)> bindings)
+    {
+        var open = tokens[index++];
+        var names = new List<Token>();
+        do
+        {
+            var name = Current;
+            ReadName();
+            if (name.Text != "_" && !defined.Add(name.Text)) throw Error(name, $"Duplicate binding '{name.Text}'");
+            names.Add(name);
+        } while (Take(","));
+        if (!Take("]")) throw Error(Current, "Expected ',' between names or ']', e.g. [low, high] = extent(xs)");
+        index++;
+        if (Current.Text is "" or ";" or "}") throw Error(Current, "Expected a list after '='");
+        var list = Hidden();
+        bindings.Add((open with { Text = list.Id }, new Call(Located(open, "[=]"), [Expression(), new Number(names.Count)])));
+        for (int i = 0; i < names.Count; i++)
+            if (names[i].Text != "_") bindings.Add((names[i], new Call(Located(names[i], "[]"), [list, new Number(i)])));
+        EndBinding();
     }
 
     // Try multiline prefix negation first. If it swallowed the required

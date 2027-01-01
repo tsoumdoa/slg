@@ -31,7 +31,7 @@ public static partial class Editing
         {
             for (var node = program; node is Let binding; node = binding.Body)
                 Exports.Bind(binding.Id, binding.Value);
-            foreach (var key in Exports.Symbols.Keys.Where(k => k.StartsWith('_')).ToArray())
+            foreach (var key in Exports.Symbols.Keys.Where(k => k[0] is '_' or '$').ToArray())
                 Exports.Symbols.Remove(key);
             // Probe once per module snapshot, under the same bounded abstract
             // interpreter used for hover. No user function or geometry runs here.

@@ -43,3 +43,16 @@ circle((5, 0), 2) |> .center |> .x
 points = [(1, 2), (3, 4)]
 total(.x)
 => error: '.x' needs something in front of it
+
+#ff8800
+=> #ff8800
+
+#ff880080 |> .alpha
+=> 128
+
+$"{(1.5, 2)}"
+=> "1.5,2,0"
+
+[x1, y1] = [(1, 2).x, (1, 2).y]
+(y1, x1)
+=> (2, 1, 0)

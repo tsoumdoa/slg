@@ -7,7 +7,7 @@ namespace Slg;
 internal sealed partial class Runtime
 {
     /// <summary>Operators beyond arithmetic. Their errors speak for themselves, so they are not named.</summary>
-    internal static readonly FrozenSet<string> Forms = new[] { "..", "...", "[]" }.ToFrozenSet(StringComparer.Ordinal);
+    internal static readonly FrozenSet<string> Forms = new[] { "..", "...", "[]", "[=]", "$", "#" }.ToFrozenSet(StringComparer.Ordinal);
 
     private static object Choose(object[] args) => Boolean(args[0], "if") ? args[1] : args[2];
     private static object Both(object[] args) => Boolean(args[0], "and") & Boolean(args[1], "and") ? BoxedTrue : BoxedFalse;
@@ -25,8 +25,68 @@ internal sealed partial class Runtime
                 var source = Eval(args[0], env);
                 return args.Length == 2 ? Pick(source, Eval(args[1], env))
                     : Slice(source, Eval(args[1], env), Eval(args[2], env), args.Length == 4 ? Eval(args[3], env) : null);
+            case "[=]":
+                Tick();
+                var value = Eval(args[0], env);
+                int count = value is object[] items ? items.Length : value is Tree ? -1 : 1, names = (int)((Number)args[1]).Value;
+                if (count == names) return value is object[] ? value : new[] { value };
+                throw new InvalidOperationException($"{names} name{(names == 1 ? " needs" : "s need")} a list of {names} item{(names == 1 ? "" : "s")}, received "
+                    + (count < 0 ? "a tree." : $"{count}."));
+            case "$":
+                Tick();
+                return Interpolate(args, env);
+            case "#":
+                int Channel(int i) => (int)((Number)args[i]).Value;
+                return System.Drawing.Color.FromArgb(Channel(3), Channel(0), Channel(1), Channel(2));
             default: return null;
         }
+    }
+
+    private object Interpolate(Expr[] parts, Scope env)
+    {
+        // A text, and then for each value the value, its format and the text after it.
+        var values = new object[parts.Length / 3];
+        bool lift = false;
+        for (int i = 0; i < values.Length; i++)
+        {
+            values[i] = Eval(parts[i * 3 + 1], env);
+            lift |= values[i] is object[] or Tree;
+        }
+        return lift ? Lift(Join, values) : Join(values);
+
+        object Join(object[] items)
+        {
+            var text = new System.Text.StringBuilder(((Text)parts[0]).Value);
+            for (int i = 0; i < items.Length; i++)
+                text.Append(Write(items[i], ((Text)parts[i * 3 + 2]).Value)).Append(((Text)parts[i * 3 + 3]).Value);
+            return text.ToString();
+        }
+    }
+
+    private static string Write(object value, string format)
+    {
+        switch (value)
+        {
+            case string or bool when format.Length > 0:
+                throw new InvalidOperationException($"The format '{format}' needs a number, received {ValueKind(value)}.");
+            case string text: return text;
+            case bool flag: return flag ? "true" : "false";
+            case Delegate: throw new InvalidOperationException("A function has no text. Call it first, for example f(2).");
+            case System.Drawing.Color c: return $"#{c.R:x2}{c.G:x2}{c.B:x2}{(c.A == 255 ? "" : c.A.ToString("x2"))}";
+        }
+        try
+        {
+            if (!Numeric(value)) return value is IFormattable host
+                ? host.ToString(format.Length > 0 ? format : "0.######", CultureInfo.InvariantCulture) : ValueKind(value);
+            double n = Num(value);
+            // Formats such as D3, which adds leading zeros, exist for whole numbers only.
+            if (format.Length > 0 && format[0] is 'D' or 'd' or 'X' or 'x' && n == Math.Truncate(n) && Math.Abs(n) < 1e15)
+                return ((long)n).ToString(format, CultureInfo.InvariantCulture);
+            // Adding zero turns -0 into 0.
+            return format.Length > 0 ? n.ToString(format, CultureInfo.InvariantCulture)
+                : ((Math.Abs(n) < 1e9 ? Math.Round(n, 6) : n) + 0.0).ToString("0.######", CultureInfo.InvariantCulture);
+        }
+        catch (FormatException) { throw new InvalidOperationException($"Unknown number format '{format}'. Use 0.00 for two decimals or 000 for leading zeros."); }
     }
 
     private object[] EvalSpread(Expr[] values, Scope env)

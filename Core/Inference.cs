@@ -65,7 +65,7 @@ public static partial class Editing
             var env = ImmutableDictionary<string, Hint>.Empty;
             for (var node = module; node is Let binding; node = binding.Body)
                 env = env.SetItem(binding.Id, probe.Visit(binding.Value, env));
-            return env.RemoveRange(env.Keys.Where(key => key.StartsWith('_')));
+            return env.RemoveRange(env.Keys.Where(key => key[0] is '_' or '$'));
         }
 
         public Dictionary<string, string> Analyze(Expr program, ModuleInfo? moduleInfo = null, Expr? module = null)
@@ -81,7 +81,7 @@ public static partial class Editing
                 {
                     for (var node = moduleProgram; node is Let binding; node = binding.Body)
                         env = env.SetItem(binding.Id, Visit(binding.Value, env));
-                    env = env.RemoveRange(env.Keys.Where(key => key.StartsWith('_')));
+                    env = env.RemoveRange(env.Keys.Where(key => key[0] is '_' or '$'));
                 }
             }
             if (types != null)
@@ -180,7 +180,7 @@ public static partial class Editing
                         {
                             "origin" => "Point", "x" or "y" or "z" or ":X" or ":Y" or ":Z" => "Vector",
                             "world_xy" or "world_yz" or "world_zx" => "Plane",
-                            "pi" or "meter" => "Number",
+                            "pi" or "tau" or "meter" => "Number",
                             "true" => new Hint("Boolean", Truth: true),
                             "false" => new Hint("Boolean", Truth: false),
                             _ => new Hint("", (probe, args) => probe.Invoke(name.Id, args), Shape: IsFunction(name.Id) ? "Function" : "")
@@ -219,6 +219,8 @@ public static partial class Editing
                         var captured = env;
                         Hint Apply(TypeProbe probe, Hint[] args)
                         {
+                            if (args is [{ Shape: "List" } list] && lambda.Parameters.Length > 1 && lambda.Defaults[1] == null)
+                                args = lambda.Parameters.Select((_, i) => i == 0 ? list.Head : list.Item).ToArray();
                             if (args.Length > lambda.Parameters.Length) return "";
                             var inner = captured;
                             for (int i = 0; i < lambda.Parameters.Length; i++)
@@ -365,6 +367,7 @@ public static partial class Editing
             if (name == "[]" && args.Length > 2) return first.Item.Wrapped(collection);
             if (name is "at" or "[]" && args.Length == 2 && args[1].Rank > 0) return first.Item.Wrapped("List", args[1].Length);
             if (name == "[]") name = "at";
+            if (name == "[=]") return first;
             if (name is "first" or "last" or "at")
             {
                 var selected = name == "first" || (name == "at" && args.Length == 2 && args[1].Integer == 0) ? first.Head : first.Item;
@@ -467,13 +470,13 @@ public static partial class Editing
             Hint result = name switch
             {
                 "is_type" or "not" or "and" or "or" or "any" or "all" or "contains" => "Boolean",
-                "type_of" or "text" or "upper" or "lower" or "join" or "split" => "Text",
+                "type_of" or "text" or "$" or "upper" or "lower" or "join" or "split" => "Text",
                 "range" or "series" or "number" or "min" or "max" or "round" or "clamp"
                     or "atan2" or "pow" or "abs" or "sin" or "cos" or "tan" or "asin" or "acos" or "atan"
                     or "sqrt" or "floor" or "ceil" or "radians" or "degrees" => "Number",
                 "plane" => "Plane", "interval" => "Interval", "arc" => "Arc", "ellipse" => "Ellipse",
                 "sphere" => "Sphere", "box" or "bounds" or "bounds_all" => "Box", "cylinder" => "Cylinder",
-                "translation" or "scaling" or "compose" => "Transform", "rgb" => "Color",
+                "translation" or "scaling" or "compose" => "Transform", "rgb" or "#" => "Color",
                 "point_at" or "divide" or "surface_at" or "local_point" => "Point",
                 "normal_at" or "unit" or "amplitude" or "cross" or "project_vector" => "Vector",
                 "distance" or "angle" or "dot" => "Number",

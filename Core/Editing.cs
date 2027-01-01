@@ -145,7 +145,7 @@ public static partial class Editing
     };
 
     private static readonly string[] BuiltinConstants =
-        ["origin", "x", "y", "z", "world_xy", "world_yz", "world_zx", "pi", "true", "false", "not", "out", "cache"];
+        ["origin", "x", "y", "z", "world_xy", "world_yz", "world_zx", "pi", "tau", "true", "false", "not", "out", "cache"];
 
     public static IReadOnlyList<string> TypeNames => SlgTypes.Names;
 
@@ -199,18 +199,23 @@ public static partial class Editing
     {
         if (!prefix.Contains('"') && !prefix.Contains("//", StringComparison.Ordinal)) return prefix;
         var code = new StringBuilder(prefix.Length);
-        for (int i = 0; i < prefix.Length; i++)
+        var texts = new Stack<int>();
+        var lexer = new Lexer(prefix);
+        while (lexer.Next())
         {
-            if (prefix[i] == '/' && i + 1 < prefix.Length && prefix[i + 1] == '/')
+            var token = prefix.AsSpan(lexer.Start, lexer.Length);
+            bool last = lexer.Start + lexer.Length == prefix.Length;
+            switch (lexer.Kind)
             {
-                i = prefix.IndexOf('\n', i);
-                if (i < 0) return null;
+                case TokenKind.Comment: if (last) return null; break;
+                case TokenKind.Text: code.Append("\"\""); break;
+                // The values of $"{a} and {b" read as a list until the text is complete.
+                case TokenKind.TextStart: texts.Push(code.Length); code.Append('['); break;
+                case TokenKind.TextMiddle: code.Append(','); break;
+                case TokenKind.TextEnd: code.Length = texts.Pop(); code.Append("\"\""); break;
+                case TokenKind.Unknown when token[0] is '"' or '$' or '}' or ':': if (last) return null; code.Append("\"\""); break;
+                default: code.Append(token); break;
             }
-            if (prefix[i] != '"') { code.Append(prefix[i]); continue; }
-            while (++i < prefix.Length && prefix[i] != '"')
-                if (prefix[i] == '\\') i++;
-            if (i >= prefix.Length) return null;
-            code.Append("\"\"");
         }
         return code.ToString();
     }
