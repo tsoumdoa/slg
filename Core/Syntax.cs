@@ -13,9 +13,15 @@ public sealed record Name(string Id) : Expr
     public int Line { get; init; }
     public int Column { get; init; }
     internal bool InModule { get; init; }
+    /// <summary>False for operators and members, which a script cannot define.</summary>
+    internal bool IsIdentifier => Id.Length > 0 && (char.IsAsciiLetter(Id[0]) || Id[0] is '_' or '$' && Id.Length > 1);
     internal string Location => $"{(InModule ? "lib: " : "")}Line {Line}, column {Column}";
 }
-public sealed record Items(Expr[] Values) : Expr;
+public sealed record Items(Expr[] Values) : Expr
+{
+    /// <summary>Some value is a call to "...", which adds the items of a list instead of the list.</summary>
+    internal bool Spreads { get; init; }
+}
 public sealed record Let(string Id, Expr Value, Expr Body) : Expr;
 public sealed record Lambda(string[] Parameters, Expr Body) : Expr
 {

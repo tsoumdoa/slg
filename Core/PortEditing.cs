@@ -219,7 +219,7 @@ public static class PortEditing
                 // Inserting an independent output between two stages needs a
                 // shared local so the original pipeline still evaluates once.
                 var used = tokens.Select(t => t.Text).Concat(script.ModuleExports).ToHashSet();
-                foreach (System.Text.RegularExpressions.Match match in Parser.Lexeme.Matches(expression)) used.Add(match.Value);
+                foreach (var token in Lexer.Tokens(expression)) used.Add(token.Text);
                 var prefix = new StringBuilder();
                 string? prior = null;
                 int start = resultStart;

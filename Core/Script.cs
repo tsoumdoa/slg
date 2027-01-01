@@ -233,7 +233,7 @@ public sealed partial class Script
     }
 }
 
-internal sealed class Runtime : IDisposable
+internal sealed partial class Runtime : IDisposable
 {
     private static readonly string[] Operators = ["+", "-", "*", "/", "%", "==", "!=", "<", ">", "<=", ">=", "neg"];
     private static readonly string[] InstanceBuiltinNames =
@@ -448,6 +448,7 @@ internal sealed class Runtime : IDisposable
         builder.UnionWith(DefaultOperators.Keys);
         builder.UnionWith(InstanceBuiltinNames);
         builder.UnionWith(ext.Keys);
+        builder.UnionWith(Forms);
         builder.UnionWith(Catalog.CoreFunctions.Keys);
         return builder.ToImmutable();
     }
@@ -573,13 +574,9 @@ internal sealed class Runtime : IDisposable
             return value as object[] ?? [value];
         });
 
-    private static object ApplyAt(object source, object index)
-    {
-        if (source is Tree) throw new InvalidOperationException("at expects a list. Use branch or item_at for trees.");
-        var list = source as object[] ?? [source];
-        int i = Count(index);
-        return i < list.Length ? list[i] : throw new InvalidOperationException($"Index {i} outside list of length {list.Length}.");
-    }
+    // A wire with one text or one index carries it without a list, so neither means anything else here.
+    private static object ApplyAt(object source, object index) =>
+        Pick(source is string ? new object[] { source } : source, index is object[] { Length: 1 } one ? one[0] : index);
 
     private static object[] ApplyReverseItems(object[] items)
     {
@@ -1005,7 +1002,7 @@ internal sealed class Runtime : IDisposable
         {
             // Special forms must select a branch before evaluating arguments.
             // Keep user-defined functions with these names valid in old scripts.
-            if (call.Target is Name op && !env.ContainsKey(op.Id))
+            if (call.Target is Name op && (!op.IsIdentifier || !env.ContainsKey(op.Id)))
             {
                 string id = op.Id;
                 if (id is "if" or "and" or "or")
@@ -1135,6 +1132,7 @@ internal sealed class Runtime : IDisposable
                         return ApplyAt(Eval(call.Args[0], env), Eval(call.Args[1], env));
                     }
                 }
+                if (!op.IsIdentifier && EvaluateForm(op.Id, call.Args, env) is { } formed) return formed;
             }
 
             var fn = ResolveCallable(call.Target, env);
@@ -1158,7 +1156,7 @@ internal sealed class Runtime : IDisposable
         {
             // Keep the innermost location when a map or other higher-order function calls a lambda.
             string context = call.IsPipe ? " (pipe supplies the first argument)" : "";
-            string message = name.Id is "+" or "-" or "*" or "/" or "%" or "==" or "!=" or ">" or "<" or ">=" or "<="
+            string message = Forms.Contains(name.Id) ? $"{name.Location}: {ex.Message}" : name.Id is "+" or "-" or "*" or "/" or "%" or "==" or "!=" or ">" or "<" or ">=" or "<="
                 ? $"{ex.Message} {name.Location}: '{name.Id}'"
                 : $"{name.Location}: {name.Id}: {ex.Message}";
             throw Located(message + context, ex);
@@ -1199,7 +1197,7 @@ internal sealed class Runtime : IDisposable
         bool member = name.Id.StartsWith('.');
         var candidates = available
             .Where(k => k.StartsWith('.') == member && k.Length > 0 &&
-                (member || char.IsAsciiLetter(k[0]) || k[0] == '_'))
+                (member ? k.Length > 1 && char.IsAsciiLetter(k[1]) : char.IsAsciiLetter(k[0]) || k[0] == '_'))
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
         int best = name.Id.TrimStart('.').Length switch { < 2 => 0, < 6 => 1, _ => 2 };
         string? suggestion = null;
@@ -1295,7 +1293,7 @@ internal sealed class Runtime : IDisposable
             TryGlobal(n.Id, out var global) ? global :
             throw Unknown(n, env),
         Outputs outputs => EvaluateOutputs(outputs, env),
-        Items items => EvalItems(items.Values, env),
+        Items items => items.Spreads ? EvalSpread(items.Values, env) : EvalItems(items.Values, env),
         Call call => EvaluateCall(call, env),
         Lambda lambda => (Raw)new Closure(this, lambda, env).Call,
         _ => throw new InvalidOperationException("Unknown expression.")

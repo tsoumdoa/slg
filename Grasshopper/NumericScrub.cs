@@ -96,6 +96,7 @@ public sealed partial class BlockComponent
                 var text = BigInteger.Abs(number).ToString(CultureInfo.InvariantCulture)
                     .PadLeft(places + (whole.StartsWith('0') ? whole.Length : 1), '0');
                 string integral = text[..^places];
+                if (whole.Contains('_')) integral = Regex.Replace(integral, @"\B(?=(\d{3})+$)", "_");
                 if (whole.Length == 0 && integral == "0") integral = "";
                 Value = (number.Sign < 0 ? "-" : "") + integral + dot + text[^places..] + tail;
             }
@@ -120,22 +121,20 @@ public sealed partial class BlockComponent
                 // A leading minus can continue the preceding expression. Keep
                 // subtraction intact when a multiline right operand crosses zero.
                 if (start > 0 && display.TrimStart().StartsWith('-'))
-                    foreach (Match token in PanelSyntax.Tokens.Matches(source[..start]))
-                        if (!token.Value.StartsWith("//", StringComparison.Ordinal)) previous = token.Value;
+                    previous = Lexer.Tokens(source[..start]).LastOrDefault(token => token.Kind != TokenKind.Comment).Text ?? "";
                 int minus = -1;
-                foreach (Match token in PanelSyntax.Tokens.Matches(display))
+                foreach (var token in Lexer.Tokens(display))
                 {
-                    if (token.Index > col) break;
-                    if (col < token.Index + token.Length)
+                    if (token.Start > col) break;
+                    if (col < token.Start + token.Text.Length)
                     {
-                        if (token.Index + token.Length > visible || token.Length > 512) return null;
-                        var m = Regex.Match(token.Value,
-                            @"^([0-9]*)(\.?)([0-9]*)((?:[eE][+-]?[0-9]+)?(?:mm|cm|m|deg|rad)?)$");
-                        if (!m.Success || !BigInteger.TryParse(m.Groups[1].Value + m.Groups[3].Value,
+                        if (token.Start + token.Text.Length > visible || token.Text.Length > 512) return null;
+                        var m = Regex.Match(token.Text, @"^([0-9_]*)(\.?)([0-9]*)((?:[eE][+-]?[0-9]+)?[a-z]*)$");
+                        if (!m.Success || !BigInteger.TryParse(m.Groups[1].Value.Replace("_", "") + m.Groups[3].Value,
                             NumberStyles.None, CultureInfo.InvariantCulture, out var digits)) return null;
 
-                        int column = token.Index;
-                        int width = token.Length;
+                        int column = token.Start;
+                        int width = token.Text.Length;
                         if (minus == column - 1 && minus >= 0)
                         {
                             column--;
@@ -147,9 +146,10 @@ public sealed partial class BlockComponent
                         return new(source, start + offset, width, row, column, controlX, digits,
                             m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Length, m.Groups[4].Value);
                     }
-                    minus = token.Value == "-" && previous is "" or "=" or "(" or "[" or "," or ":" or "->"
-                        or "+" or "-" or "*" or "/" or "%" or "|>" or "<" or ">" or ";" ? token.Index : -1;
-                    previous = token.Value;
+                    minus = token.Text == "-" && previous is "" or "=" or "(" or "[" or "," or ":" or "->"
+                        or "+" or "-" or "*" or "/" or "%" or "^" or ".." or "|>" or "<" or ">" or ";"
+                        or "then" or "else" or "by" ? token.Start : -1;
+                    previous = token.Text;
                 }
                 return null;
             }

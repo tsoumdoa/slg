@@ -189,13 +189,16 @@ public static partial class Editing
                         int itemCount = items.Values.Length;
                         if (itemCount == 0) return new Hint("", Shape: "List", Length: 0);
                         var children = new Hint[itemCount];
-                        for (int i = 0; i < itemCount; i++) children[i] = Visit(items.Values[i], env);
-                        if (itemCount == 1) return children[0].Wrapped("List", 1);
+                        for (int i = 0; i < itemCount; i++)
+                            children[i] = items.Spreads && items.Values[i] is Call { Target: Name { Id: "..." } } spread
+                                ? Visit(spread.Args[0], env).Item : Visit(items.Values[i], env);
+                        int? size = items.Spreads ? null : itemCount;
+                        if (itemCount == 1) return children[0].Wrapped("List", size);
                         int firstRank = children[0].Rank;
                         string firstShape = children[0].Shape;
                         for (int i = 1; i < itemCount; i++)
                             if (children[i].Rank != firstRank || children[i].Shape != firstShape)
-                                return new Hint("", Shape: "List", Length: itemCount);
+                                return new Hint("", Shape: "List", Length: size);
                         // A literal empty branch does not contradict the other branches'
                         // leaf type. An unknown expression still prevents a guess.
                         var child = children[0];
@@ -211,7 +214,7 @@ public static partial class Editing
                                 uniform = false;
                                 break;
                             }
-                        return new Hint(uniform ? child.Type : "", Shape: child.Shape, Nested: child.Nested).Wrapped("List", itemCount);
+                        return new Hint(uniform ? child.Type : "", Shape: child.Shape, Nested: child.Nested).Wrapped("List", size);
                     case Lambda lambda:
                         var captured = env;
                         Hint Apply(TypeProbe probe, Hint[] args)
@@ -312,6 +315,7 @@ public static partial class Editing
                     }
                     return selected?.Apply?.Invoke(probe, supplied) ?? new Hint("");
                 }, Shape: "Function");
+            if (name == "..") return Invoke("range", args);
             if (name.StartsWith('.'))
             {
                 string member = name[1..];
@@ -354,6 +358,10 @@ public static partial class Editing
                     .Wrapped("List", args[1].Integer).Wrapped("List", first.Integer);
             if (name is "filter" or "sort_by" or "group_by" or "indices" or "partition" && args.Length == 2)
                 predicate = args[1].Apply?.Invoke(this, [first.Item]); // Visit a cursor inside a predicate/key.
+            if (name == "[]" && first is { Rank: 0, Type: "Text" }) return args[1].Rank > 0 && args.Length == 2 ? first.Wrapped("List") : first;
+            if (name == "[]" && args.Length > 2) return first.Item.Wrapped(collection);
+            if (name is "at" or "[]" && args.Length == 2 && args[1].Rank > 0) return first.Item.Wrapped("List", args[1].Length);
+            if (name == "[]") name = "at";
             if (name is "first" or "last" or "at")
             {
                 var selected = name == "first" || (name == "at" && args.Length == 2 && args[1].Integer == 0) ? first.Head : first.Item;

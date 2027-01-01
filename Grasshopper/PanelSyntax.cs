@@ -43,35 +43,48 @@ internal static class PanelSyntax
         Color.FromArgb(184, 208, 148), Color.FromArgb(161, 157, 145)
     ];
 
-    internal static readonly Regex Tokens = new(
-        @"""(?:\\.|[^""\\])*""|//.*|:[XYZ]\b|[a-zA-Z_]\w*|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[a-zA-Z]*|\|>|->|\S",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
     internal readonly record struct Run(int Start, string Text, int ColorIndex);
 
-    internal static IEnumerable<Run> Runs(string text)
+    internal static List<Run> Runs(string text)
     {
+        var runs = new List<Run>();
         int start = 0, end = 0, color = -1;
-        foreach (Match token in Tokens.Matches(text))
+        string previous = "";
+        bool value = false;
+        foreach (var (kind, at, word) in Lexer.Tokens(text))
         {
-            string word = token.Value;
-            int next = word switch
+            bool axis = previous == ":" && end == at && word is "X" or "Y" or "Z" && !value;
+            int next = kind switch
             {
-                "in" or "from" or "out" or "|>" or "->" or "if" or "and" or "or" or "not" or "true" or "false" => 2,
-                _ when word[0] is '"' or ':' && word.Length > 1 => 1,
-                _ when word.StartsWith("//") => 3,
-                _ when char.IsDigit(word[0]) || word.Length > 1 && word[0] == '.' => 1,
-                _ when char.IsLetter(word[0]) && text.AsSpan(token.Index + word.Length).StartsWith("(") => 2,
-                _ => 0
+                TokenKind.Comment => 3,
+                TokenKind.Symbol => word is "|>" or "->" ? 2 : word == ":" && !value && IsAxis(text, at) ? 1 : 0,
+                TokenKind.Name when axis => 1,
+                TokenKind.Name => word is "in" or "from" or "out" or "if" or "and" or "or" or "not" or "true" or "false"
+                    // Only names outside the form that they belong to.
+                    || value && word is "then" or "else" or "by"
+                    || text.AsSpan(at + word.Length).StartsWith("(") ? 2 : 0,
+                TokenKind.Unknown => word[0] is '"' or '$' ? 1 : 0,
+                _ => 1
             };
+            if (kind != TokenKind.Comment)
+            {
+                // A colon after a value separates a type or a label, so it starts no axis.
+                if (word != ":") value = kind == TokenKind.Name ? next != 2 || word is "true" or "false"
+                    : kind is TokenKind.Number or TokenKind.Text or TokenKind.TextEnd or TokenKind.Color || word is ")" or "]" or "}";
+                previous = word;
+            }
             if (next != color)
             {
-                if (color >= 0) yield return new(start, text[start..end], color);
+                if (color >= 0) runs.Add(new(start, text[start..end], color));
                 color = next;
-                start = token.Index;
+                start = at;
             }
-            end = token.Index + token.Length;
+            end = at + word.Length;
         }
-        if (color >= 0) yield return new(start, text[start..end], color);
+        if (color >= 0) runs.Add(new(start, text[start..end], color));
+        return runs;
     }
+
+    private static bool IsAxis(string text, int colon) => colon + 1 < text.Length && text[colon + 1] is 'X' or 'Y' or 'Z'
+        && (colon + 2 == text.Length || !char.IsAsciiLetterOrDigit(text[colon + 2]) && text[colon + 2] != '_');
 }
