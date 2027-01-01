@@ -40,6 +40,7 @@ In the headless audit, all 17 construction probes produced a value. **13 retaine
 | Rectangle | rec with an optional point or plane | corners, center, mid, width, height, area, length, plane | Four corners, no repeated endpoint |
 | Circle, arc, ellipse | circle, arc, ellipse | plane, center, start, mid, end, length, closed, point_at, trim, divide, extrude | Circle and arc expose radius and diameter. Arc exposes angle. Ellipse exposes radius_x and radius_y. |
 | General curve | From wire, polyline, trim, split_curve, offset, join_curves, fillet | start, mid, end, length, closed, reverse_curve, point_at, trim, divide, divide_length, extrude, closest_point, intersections | Planar offsets, corner fillets, no NURBS control-point authoring |
+| Closed outlines | Any closed planar curve, or a list of them with holes | union, difference, intersection, offset, split_region, contains, hatch, area, center, convex_hull and fit_rectangle from points | Results are polylines. Circles and freeform curves are divided finely |
 | Box | box with dimensions or three increasing intervals, bounds | width, depth, height, area, volume, center, plane, corners | bounds computes a world-aligned box per item |
 | Sphere, cylinder | sphere, cylinder | plane, center, radius, diameter, area, volume. Cylinder adds axis and height. | Cylinder area includes the two caps. Boolean operations return Breps. |
 | Surface | From wire, extrude, subdivide_uv | area, surface_at, normal_at, closest_point, bounds, cap | UV grid requires an untrimmed surface or untrimmed single-face Brep |

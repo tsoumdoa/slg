@@ -13,7 +13,7 @@ The arguments are the name, one sentence of help, a complete example script and 
 | Project | Kits |
 | --- | --- |
 | `Core/Ops` (no Rhino) | `Numbers`, `Colors`, `Lists`, `Texts` |
-| `Grasshopper/Ops` | `Vectors`, `Curves`, `Surfaces`, `Meshes`, `Fields`, `Spatial` |
+| `Grasshopper/Ops` | `Vectors`, `Curves`, `Regions`, `Surfaces`, `Meshes`, `Fields`, `Spatial` |
 
 Several kits can declare the same name. Their overloads combine, so `distance` can measure points in one kit and meshes in another. A name that starts with a dot is a property: `new(".edges", …, (PolyMesh mesh) => …)`.
 
@@ -67,6 +67,8 @@ These are shared, so an operation does not need its own version:
 | --- | --- |
 | `VectorMath` | Unit vectors, frames and rotation without calls into Rhino |
 | `PlanarRegion` | A parameter type for a closed planar curve: corners in its plane, area, center, inside test |
+| `OutlineSet` | A parameter type for a list of closed outlines that describe one area, with a fast inside test |
+| `Arrangement` | Booleans of outlines and their division along lines |
 | `Rng` | Random numbers that depend only on the seed |
 | `Derived` | One search tree or similar per list and evaluation, however often a callback asks |
 

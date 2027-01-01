@@ -7,7 +7,8 @@ namespace Slg;
 /// divided finely. Its SLG type is Curve.</summary>
 public sealed class PlanarRegion : IImmutable
 {
-    private const int CurvedSides = 256;
+    /// <summary>Sides of a full circle.</summary>
+    internal const int CurvedSides = 256;
 
     /// <summary>An outline parallel to the world XY plane keeps its world coordinates.</summary>
     public Plane Plane { get; }
@@ -36,25 +37,28 @@ public sealed class PlanarRegion : IImmutable
             Max = new(Math.Max(Max.X, a.X), Math.Max(Max.Y, a.Y));
         }
         Area = area / 2;
-        Center = new(o.X + x / (3 * area), o.Y + y / (3 * area));
+        // The halves of a figure eight can cancel out.
+        Center = area > 0 ? new(o.X + x / (3 * area), o.Y + y / (3 * area)) : new((Min.X + Max.X) / 2, (Min.Y + Max.Y) / 2);
     }
 
-    public static PlanarRegion? From(object profile)
+    public static PlanarRegion? From(object profile) => profile is PlanarRegion region ? region
+        : profile is Line or Arc { IsCircle: false } ? throw Open()
+        : Divide(profile) is { } points ? Of(points) : null;
+
+    /// <summary>The corners of a polyline, or points that follow a curved profile closely. Null for anything else.</summary>
+    internal static Point3d[]? Divide(object profile)
     {
         switch (profile)
         {
-            case PlanarRegion region: return region;
-            case Circle circle: return Round(circle.Plane, circle.Radius, circle.Radius);
-            case Ellipse ellipse: return Round(ellipse.Plane, ellipse.Radius1, ellipse.Radius2);
-            case Line or Arc { IsCircle: false }: throw Open();
-            case Arc arc: return Round(arc.Plane, arc.Radius, arc.Radius);
+            case Circle circle: return Round(circle.Plane, circle.Radius, circle.Radius, 0, Math.Tau);
+            case Ellipse ellipse: return Round(ellipse.Plane, ellipse.Radius1, ellipse.Radius2, 0, Math.Tau);
+            case Arc arc: return Round(arc.Plane, arc.Radius, arc.Radius, arc.StartAngle, arc.IsCircle ? Math.Tau : arc.Angle);
         }
-        if (Geometry.AsPath(profile) is { } path) return Of(path.Points);
+        if (Geometry.AsPath(profile) is { } path) return path.Points;
         if (profile is not Curve curve) return null;
-        if (!curve.IsClosed) throw Open();
         using var divided = curve.ToPolyline(curve.GetLength() * 1e-5, 0.05, 0, 0)
-            ?? throw new ArgumentException("The outline could not be divided.");
-        return Of(divided.ToPolyline().ToArray());
+            ?? throw new ArgumentException("The curve could not be divided.");
+        return divided.ToPolyline().ToArray();
     }
 
     /// <summary>A region from corners in order. The last may repeat the first.</summary>
@@ -64,12 +68,11 @@ public sealed class PlanarRegion : IImmutable
         outline = outline[..^1];
         var normal = VectorMath.AreaVector(outline);
         double size = Size(outline);
+        // The halves of a figure eight can cancel out. Its widest corner still has a normal.
+        if (!(normal.Length > 1e-9 * size * size)) normal = WidestCorner(outline);
         if (!(normal.Length > 1e-12 * size * size)) throw new ArgumentException("The outline has no area.");
-        // The same side is up for both directions of the same outline.
-        bool flipped = Math.Abs(normal.Z) > 1e-9 * normal.Length ? normal.Z < 0
-            : Math.Abs(normal.Y) > 1e-9 * normal.Length ? normal.Y < 0 : normal.X < 0;
-        var z = VectorMath.Unit(flipped ? -normal : normal);
-        var plane = VectorMath.Frame(Point3d.Origin + z * (z * (outline[0] - Point3d.Origin)), z);
+        var plane = Upright(outline[0], normal, out bool flipped);
+        var z = plane.ZAxis;
         var corners = new Point2d[outline.Length];
         for (int i = 0; i < corners.Length; i++)
         {
@@ -80,19 +83,42 @@ public sealed class PlanarRegion : IImmutable
         return new(plane, corners);
     }
 
-    private static PlanarRegion Round(Plane plane, double radiusX, double radiusY)
+    /// <summary>A plane through a point, with the same side up for a normal and its opposite. It has the origin
+    /// closest to the world origin, so all outlines in one plane share their coordinates.</summary>
+    internal static Plane Upright(Point3d point, Vector3d normal, out bool flipped)
     {
-        var corners = new Point3d[CurvedSides + 1];
-        for (int i = 0; i < CurvedSides; i++)
-        {
-            var (sin, cos) = Math.SinCos(Math.Tau * i / CurvedSides);
-            corners[i] = plane.Origin + plane.XAxis * (radiusX * cos) + plane.YAxis * (radiusY * sin);
-        }
-        corners[^1] = corners[0];
-        return Of(corners);
+        flipped = Math.Abs(normal.Z) > 1e-9 * normal.Length ? normal.Z < 0
+            : Math.Abs(normal.Y) > 1e-9 * normal.Length ? normal.Y < 0 : normal.X < 0;
+        var z = VectorMath.Unit(flipped ? -normal : normal);
+        return VectorMath.Frame(Point3d.Origin + z * (z * (point - Point3d.Origin)), z);
     }
 
-    private static double Size(ReadOnlySpan<Point3d> points)
+    private static Vector3d WidestCorner(ReadOnlySpan<Point3d> outline)
+    {
+        var far = Vector3d.Zero;
+        foreach (var p in outline)
+            if (p - outline[0] is var v && v.SquareLength > far.SquareLength) far = v;
+        var widest = Vector3d.Zero;
+        foreach (var p in outline)
+            if (Vector3d.CrossProduct(far, p - outline[0]) is var v && v.SquareLength > widest.SquareLength) widest = v;
+        return widest;
+    }
+
+    private static Point3d[] Round(Plane plane, double radiusX, double radiusY, double start, double angle)
+    {
+        bool full = angle == Math.Tau;
+        int sides = full ? CurvedSides : Math.Max(1, (int)Math.Ceiling(CurvedSides * Math.Abs(angle) / Math.Tau));
+        var points = new Point3d[sides + 1];
+        for (int i = 0; i <= sides; i++)
+        {
+            var (sin, cos) = Math.SinCos(start + angle * i / sides);
+            points[i] = plane.Origin + plane.XAxis * (radiusX * cos) + plane.YAxis * (radiusY * sin);
+        }
+        if (full) points[^1] = points[0];
+        return points;
+    }
+
+    internal static double Size(ReadOnlySpan<Point3d> points)
     {
         double size = 0;
         foreach (var p in points) size = Math.Max(size, p.DistanceTo(points[0]));

@@ -19,15 +19,6 @@ internal static class ProfileOps
             catch { (first as IDisposable)?.Dispose(); throw; }
         });
 
-        lib["offset"] = (Native)(args => args switch
-        {
-            [var profile, double d] => Offset(profile, d, null, Geometry.Tolerance(null, meter)),
-            [var profile, double d, Plane plane] => Offset(profile, d, plane, Geometry.Tolerance(null, meter)),
-            [var profile, double d, double tol] => Offset(profile, d, null, Geometry.Tolerance(tol, meter)),
-            [var profile, double d, Plane plane, double tol] => Offset(profile, d, plane, Geometry.Tolerance(tol, meter)),
-            _ => throw new ArgumentException("Expected offset(profile, distance [, plane] [, tolerance]).")
-        });
-
         lib["fillet"] = (Native)(args =>
         {
             if (args.Length is < 2 or > 3 || args[1] is not double radius || !(radius > 0 && double.IsFinite(radius)))
@@ -47,32 +38,6 @@ internal static class ProfileOps
         lib["join_curves"] = (Raw)(args => args.Length is 1 or 2
             ? Join(args[0], Geometry.Tolerance(args.ElementAtOrDefault(1), meter))
             : throw new ArgumentException("Expected join_curves(profiles [, tolerance])."));
-    }
-
-    private static object[] Offset(object profile, double distance, Plane? supplied, double tolerance)
-    {
-        if (distance == 0 || !double.IsFinite(distance))
-            throw new ArgumentException("Offset distance must be finite and nonzero.");
-        return Geometry.WithCurve(profile, curve =>
-        {
-            Plane plane = supplied ?? (profile switch
-            {
-                Circle circle => circle.Plane,
-                Arc arc => arc.Plane,
-                Ellipse ellipse => ellipse.Plane,
-                Rectangle3d rectangle => rectangle.Plane,
-                _ when curve.IsLinear(tolerance) => Plane.WorldXY,
-                _ when curve.TryGetPlane(out var detected, tolerance) => detected,
-                _ => throw new ArgumentException("Offset requires a planar profile.")
-            });
-            // Only the orientation matters. Work through the start point so elevated
-            // XY profiles can use world_xy without being projected onto the ground.
-            plane.Origin = curve.PointAtStart;
-            if (!plane.IsValid || !curve.IsInPlane(plane, tolerance))
-                throw new ArgumentException("Expected a plane parallel to the profile. For tilted lines supply an explicit plane.");
-            return Checked(curve.Offset(plane, distance, tolerance, CurveOffsetCornerStyle.Sharp),
-                "Offset failed. Check distance, tolerance and self-intersections.");
-        });
     }
 
     private static object Join(object profiles, double tolerance)
