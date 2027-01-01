@@ -6,14 +6,15 @@ public static partial class Editing
     {
         // The declared signature decides everything: take the overload the runtime would call, bind its type
         // variables, run the callbacks over them and wrap the result in the lists or trees that matching adds.
-        private Hint Invoke(Op op, Hint[] args)
+        // Null means that no overload takes these types, so an older function may.
+        private Hint? Invoke(Op op, Hint[] args)
         {
             // An empty list calls nothing, so the types next to it do not matter.
             bool empty = Array.Exists(args, a => a is { Rank: > 0, Length: 0 });
             var kinds = Array.ConvertAll(args, a => new ArgumentKind(empty ? "" : a.Shape == "Function" ? a.Shape : a.Type, a.Rank, a.Shape == "Tree", Outside(a)));
+            if (OpSignature.Choose(op.Signatures, kinds, out bool tied) is not { } signature) return null;
             // An unknown argument only settles a result that the candidates share.
-            if (OpSignature.Choose(op.Signatures, kinds, out bool tied) is not { } signature
-                || tied && Array.Exists(kinds, k => k.Type.Length == 0)) return "";
+            if (tied && Array.Exists(kinds, k => k.Type.Length == 0)) return new Hint("");
 
             var bound = new Bindings();
             int lifted = 0;

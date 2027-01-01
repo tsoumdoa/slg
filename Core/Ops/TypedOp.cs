@@ -21,7 +21,7 @@ internal sealed class TypedOp
         this.fallback = fallback;
         Functions = op.Typed;
         overloads = Array.ConvertAll(Functions, f => f.Signature);
-        bool items = overloads.All(o => o.Parameters.All(p => p.Rank == 0 && !p.IsWhole && !p.IsCallback));
+        bool items = fallback is not Raw && overloads.All(o => o.Parameters.All(p => p.Rank == 0 && !p.IsWhole && !p.IsCallback));
         Callable = items ? (Native)Invoke : (Raw)Match;
     }
 
@@ -60,13 +60,17 @@ internal sealed class TypedOp
         if (chosen?.Invoke(args, ref exact) is { } same) return same;
         bool single = !Array.Exists(args, a => a is object[] or Tree);
         if ((single || chosen == null) && TryInvoke(args) is { } direct) return direct;
-        if (single) throw Mismatch(args);
+        if (single) return fallback is Raw older ? older(args) : throw Mismatch(args);
 
         var kinds = Array.ConvertAll(args, ArgumentKind.Of);
         // An empty list calls nothing, so the types next to it do not matter.
         if (Array.Exists(kinds, k => k.Type.Length == 0)) kinds = Array.ConvertAll(kinds, k => k with { Type = "" });
         if (chosen == null || !chosen.Signature.Suits(kinds))
-            chosen = OpSignature.Choose(overloads, kinds, out _) is { } closest ? Functions[Array.IndexOf(overloads, closest)] : throw Mismatch(args);
+        {
+            if (OpSignature.Choose(overloads, kinds, out _) is not { } closest)
+                return fallback != null ? Callback.Invoke(fallback, args) : throw Mismatch(args);
+            chosen = Functions[Array.IndexOf(overloads, closest)];
+        }
         var parameters = chosen.Signature.Parameters;
 
         Tree? tree = null;

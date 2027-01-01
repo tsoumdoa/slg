@@ -14,7 +14,7 @@ public static partial class Editing
     internal static string[] KnownOperations => Known.Names;
 
     /// <summary>What the editor shows for the built-in names of one catalogue. Declared functions
-    /// replace the older hand-written entries below and declared members add to them.</summary>
+    /// replace the older hand-written entries for the receivers they take and declared members add to them.</summary>
     internal sealed class Tables
     {
         internal Overload[] Signatures { get; }
@@ -28,8 +28,9 @@ public static partial class Editing
 
         internal Tables(Catalog.Snapshot catalog)
         {
-            Signatures = [.. Editing.Signatures.Where(s => !catalog.ByName.ContainsKey(s.Name)),
-                .. catalog.Ops.Where(op => char.IsAsciiLetter(op.Name[0])).SelectMany(op => op.Signatures).Select(s => new Overload(s, Receivers(s)))];
+            var declared = catalog.Ops.Where(op => char.IsAsciiLetter(op.Name[0])).SelectMany(op => op.Signatures)
+                .Select(s => new Overload(s, Receivers(s))).ToArray();
+            Signatures = [.. Editing.Signatures.Select(s => catalog.ByName.ContainsKey(s.Name) ? s.Without(declared) : s).OfType<Overload>(), .. declared];
             ByName = Signatures.GroupBy(s => s.Name, StringComparer.Ordinal)
                 .ToFrozenDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
 
@@ -109,6 +110,14 @@ public static partial class Editing
             Rank = first?.Rank ?? 0;
             FollowsReceiver = signature.Result is "same type" || Name is "trim" or "reverse_curve" or "split_curve"
                 || first?.Leaves is ["Geometry"] or ["Item"];
+        }
+
+        /// <summary>The same for the receivers that no newer overload takes, or null when none are left.</summary>
+        internal Overload? Without(Overload[] newer)
+        {
+            string left = string.Join(' ', receivers.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Where(type => !Array.Exists(newer, o => o.Name == Name && o.Accepts(type))));
+            return left.Length == 0 ? null : new(signature.Text, left);
         }
 
         public bool Accepts(string type) => type.Length == 0 || receivers.Length == 0
