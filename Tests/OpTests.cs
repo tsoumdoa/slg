@@ -36,6 +36,24 @@ public class OpTests
         Assert.Equal([3d], tree.Branches["1"]);
     }
 
+    [Fact]
+    public void ListsMatchAroundTheOverloadThatTakesTheirItems()
+    {
+        var op = new Op("glue", "", "", (double n, string[] words, double times = 1) => $"{n * times}{string.Concat(words)}",
+            (double n, double m, string[] words) => $"{n}-{m}{string.Concat(words)}");
+        Assert.Equal("[1-3ab, 2-4ab]", Show(Run("glue([1, 2], [3, 4], [\"a\", \"b\"])", op)));
+        Assert.Equal("[10ab, 20ab]", Show(Run("glue([1, 2], [\"a\", \"b\"], 10)", op)));
+    }
+
+    [Fact]
+    public void ASingleItemInABranchStandsForItself()
+    {
+        var op = new Op("repeat_each", "", "", (double n, double[] items) => items.Select(i => i * n).ToArray());
+        var tree = (Tree)Run("repeat_each(tree([[2], [3]]), tree([[1, 2], [5]]))", op);
+        Assert.Equal([2d, 4d], tree.Branches["0"]);
+        Assert.Equal([15d], tree.Branches["1"]);
+    }
+
     [Theory]
     [InlineData("scale_by(\"a\")", "Expected scale_by(n, [factor = 2]). Received Text.")]
     [InlineData("scale_by(1, 2, 3)", "Expected scale_by(n, [factor = 2]). Received Number, Number, Number.")]

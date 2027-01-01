@@ -58,6 +58,29 @@ internal sealed class TypedFunction
         }
     }
 
+    /// <summary>A single item in a branch of a tree stands for itself here.</summary>
+    internal bool TakesItem(int index) => index < ranks.Length && ranks[index] == 0;
+
+    /// <summary>Every parameter can read the items inside its argument, however deep they are.</summary>
+    internal bool Suits(object[] args)
+    {
+        for (int i = 0; i < args.Length; i++)
+            if (!Suits(i, args[i])) return false;
+        return true;
+    }
+
+    private bool Suits(int index, object value)
+    {
+        while (value is object[] items)
+        {
+            if (items.Length == 0) return true;
+            value = items[0];
+        }
+        if (ranks[index] < 0) return true;
+        string expected = Conversions.NameOf(Parameters[index].ParameterType).Replace("[]", "");
+        return !Editing.IsType(expected) || Conversions.Score(Conversions.KindOf(value), expected) >= 0;
+    }
+
     internal string Label(int index) => Snake(Parameters[index].Name!);
 
     internal string Describe()

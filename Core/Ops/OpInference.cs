@@ -7,11 +7,13 @@ public static partial class Editing
         // The declared signature decides everything: pick the overload that fits the arguments,
         // bind its type variables, run the callbacks over them and wrap the result in the lists
         // or trees that matching adds around it.
-        private Hint Invoke(Op op, Hint[] args)
+        // Null means that no overload fits, so an older function may.
+        private Hint? Invoke(Op op, Hint[] args)
         {
             // An empty list calls nothing, so the types next to it do not matter.
             bool empty = Array.Exists(args, a => a is { Rank: > 0, Length: 0 });
-            if (Select(op.Signatures, empty ? Array.ConvertAll(args, _ => new Hint("")) : args) is not { } signature) return "";
+            if (Select(op.Signatures, empty ? Array.ConvertAll(args, _ => new Hint("")) : args, out bool ambiguous) is not { } signature)
+                return ambiguous ? new Hint("") : (Hint?)null;
             var bound = new Dictionary<string, Hint>(StringComparer.Ordinal);
             int lifted = 0;
             bool tree = false;
@@ -60,11 +62,11 @@ public static partial class Editing
         }
 
         // Unknown arguments fit every overload, so they only settle a result all candidates share.
-        private static OpSignature? Select(OpSignature[] signatures, Hint[] args)
+        private static OpSignature? Select(OpSignature[] signatures, Hint[] args, out bool ambiguous)
         {
             OpSignature? best = null;
             int bestScore = -1;
-            bool ambiguous = false;
+            ambiguous = false;
             foreach (var signature in signatures)
             {
                 if (args.Length < signature.Required || args.Length > signature.Parameters.Length) continue;

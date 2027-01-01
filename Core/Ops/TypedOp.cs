@@ -51,7 +51,12 @@ internal sealed class TypedOp
         {
             var row = new object[args.Length];
             for (int i = 0; i < row.Length; i++)
+            {
                 row[i] = ReferenceEquals(args[i], tree) ? items : args[i] is Tree t ? t.Branches[path] : args[i];
+                // One rail per branch next to a list of sections is one sweep, not a list of one sweep.
+                if (args[i] is Tree && row[i] is object[] { Length: 1 } single
+                    && Array.TrueForAll(Functions, f => !f.Accepts(row.Length) || f.TakesItem(i))) row[i] = single[0];
+            }
             var result = Spread(row, 0);
             return result as object[] ?? [result];
         });
@@ -64,7 +69,7 @@ internal sealed class TypedOp
         if (TryInvoke(args) is { } direct) return direct;
         foreach (var f in Functions)
         {
-            if (!f.Accepts(args.Length)) continue;
+            if (!f.Accepts(args.Length) || !f.Suits(args)) continue;
             int shortest = int.MaxValue, count = 0;
             var deeper = new object[]?[args.Length];
             for (int i = 0; i < args.Length; i++)
