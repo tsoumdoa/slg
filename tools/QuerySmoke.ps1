@@ -50,10 +50,10 @@ Assert-Query 'a = line(origin,point(7,0)); len(divide_length(a,a.length / 100000
 Assert-QueryFailure 'divide_length(line(origin,point(7,0)),7 / 100001)' '100000'
 Assert-Query 'c = circle(2); divide_length(c,c.length / 4).x' @(2,0,-2,0)
 Assert-Query 'a = arc(2,90deg); divide_length(a,a.length / 2).y' @(0,([Math]::Sqrt(2)),2)
-Assert-QueryFailure 'divide_length(circle(2), 0)' 'positive finite length'
+Assert-QueryFailure 'divide_length(circle(2), 0)' 'length must be positive'
 Assert-QueryFailure 'divide_length(circle(2), 0.000001)' '100000'
-Assert-QueryFailure 'intersections(circle(2),circle(3),-1)' 'positive finite tolerance'
-Assert-QueryFailure 'closest_point(42,origin)' 'Expected a curve'
+Assert-QueryFailure 'intersections(circle(2),circle(3),-1)' 'tolerance must be positive'
+Assert-QueryFailure 'closest_point(42,origin)' 'Expected closest_point(curve'
 Write-Output 'Closest points, segment crossings, overlaps, tolerances and arc-length divisions passed'
 
 if ($Native) {

@@ -1,0 +1,373 @@
+## Shapes
+line(origin, :Y, 300mm).end
+=> (0, 300, 0)
+
+line(origin, origin)
+=> error: start and end must be different points
+
+line(origin, :Y, 0)
+=> error: length must not be zero
+
+rec(point(1, 2), 6, 4).center
+=> (4, 4, 0)
+
+rec(3, 0)
+=> error: height must be positive
+
+[1, 2, 3] |> circle() |> map(c -> c.diameter)
+=> [2, 4, 6]
+
+circle(-1)
+=> error: radius must be positive
+
+arc(2, 90deg).end
+=> (0, 2, 0)
+
+arc(point(2, 0), origin, point(1, 1)).center
+=> (1, 0, 0)
+
+arc(point(2, 0), origin, point(1, 1)).angle * 1rad / 1deg
+=> 270
+
+arc(origin, point(1, 0), point(2, 0))
+=> error: not on one line
+
+arc(1, 400deg)
+=> error: sweep must be more than 0 and at most 360deg
+
+ellipse(4, 2).area / pi
+=> 8
+
+ellipse(4, 0)
+=> error: radius_y must be positive
+
+interval(4, 2).min
+=> 2
+
+star(2, 1, 2)
+=> Curve [(2, 0, 0), (0, 1, 0), (-2, 0, 0), (0, -1, 0), (2, 0, 0)]
+
+star(point(10, 0), 2, 1, 5).vertices |> len()
+=> 10
+
+star(2, 1, 1)
+=> error: at least 2 tips
+
+## Polylines
+polyline([origin, point(1, 0), point(1, 2)]).length
+=> 3
+
+polyline([origin, point(1, 0), point(1, 2)], true)
+=> Curve [(0, 0, 0), (1, 0, 0), (1, 2, 0), (0, 0, 0)]
+
+## Points that repeat the one before draw nothing, so they are left out
+polyline([origin, origin, point(1, 0), point(1, 0), point(1, 2)]) |> explode() |> len()
+=> 2
+
+polyline([origin, origin])
+=> error: at least 2 different points
+
+polyline([origin, point(1, 0)], true)
+=> error: at least 3 different points
+
+## One polyline for each row
+[[origin, point(1, 0)], [origin, point(0, 2)], []] |> polyline()
+=> [Curve [(0, 0, 0), (1, 0, 0)], Curve [(0, 0, 0), (0, 2, 0)], []]
+
+## Smooth curves
+bezier([origin, point(0, 4), point(4, 4), point(4, 0)]) |> point_at(0.5)
+=> (2, 3, 0)
+
+bezier([origin])
+=> error: 2 to 100 points
+
+nurbs([origin, point(0, 4), point(4, 4), point(4, 0)]) |> tangent_at(0)
+=> (0, 1, 0)
+
+nurbs(rec(4, 4).corners, 2, true) |> point_at(0)
+=> (2, 0, 0)
+
+nurbs([origin, point(1, 0)], 12)
+=> error: degree must be from 1 to 11
+
+interpolate([origin, point(1, 2), point(3, 0)]) |> closest_point(point(1, 2))
+=> (1, 2, 0)
+
+interpolate(rec(4, 4).corners, true).closed
+=> true
+
+interpolate([origin, point(1, 2)], true)
+=> error: at least 3 different points
+
+helix(1, 3, 2).end
+=> (1, 0, 6)
+
+helix(world_yz, 1, 3, 2).end
+=> (6, 1, 0)
+
+helix(1, 3, 0)
+=> error: turns must be positive
+
+catenary(origin, point(4, 0), 5).length
+=> 5
+
+catenary(origin, point(4, 0), 5) |> point_at(0.5)
+=> (2, 0, -1.327188)
+
+catenary(origin, point(4, 0), 3)
+=> error: length must be at least the distance between the points, 4.
+
+## Every pair of supports, with a chain a tenth longer than the way
+catenary(point(range(3) * 2, 0), point(range(3) * 2, 5, 1), 6) |> len()
+=> 3
+
+turtle("F+F+F+F", 90deg, 1)
+=> [Curve [(0, 0, 0), (0, 1, 0), (-1, 1, 0), (-1, 0, 0), (0, 0, 0)]]
+
+turtle("F[+F]F[-F]F", 30deg, 1) |> map(c -> c.length)
+=> [3, 1, 1]
+
+turtle("FfF", 0, 1) |> len()
+=> 2
+
+turtle("F^F/+F", 90deg, 1) |> first()
+=> Curve [(0, 0, 0), (0, 1, 0), (0, 1, 1), (0, 0, 1)]
+
+turtle("F]F", 30deg, 1)
+=> error: a ] without a [
+
+turtle("F", 30deg, 0)
+=> error: step must be positive
+
+## Properties
+polyline([origin, point(4, 0), point(4, 2)]).mid
+=> (3, 0, 0)
+
+polyline([origin, point(4, 0)]).closed
+=> false
+
+nurbs([origin, point(0, 4), point(4, 4), point(4, 0)]).vertices |> len()
+=> 4
+
+circle(1).vertices
+=> error: has no vertices. Use divide
+
+## Positions follow the parameter: each side of a rectangle takes a quarter, whatever its length
+rec(8, 2) |> point_at([0, 0.25, 0.5, 0.625])
+=> [(0, 0, 0), (8, 0, 0), (8, 2, 0), (4, 2, 0)]
+
+circle(1) |> point_at(1.5)
+=> error: t must be between 0 and 1
+
+## Lengths follow the curve
+rec(8, 2) |> point_at_length([1, 9])
+=> [(1, 0, 0), (8, 1, 0)]
+
+rec(8, 2) |> point_at_length(21)
+=> error: between 0 and the length of the curve, 20.
+
+rec(3, 1) |> divide(4)
+=> [(0, 0, 0), (2, 0, 0), (3, 1, 0), (1, 1, 0)]
+
+line(origin, point(6, 0)) |> divide(3) |> len()
+=> 4
+
+circle(1) |> divide(0)
+=> error: count must be from 1 to 100000
+
+line(origin, point(5, 0)) |> divide_length(2)
+=> [(0, 0, 0), (2, 0, 0), (4, 0, 0), (5, 0, 0)]
+
+circle(1) |> divide_length(0)
+=> error: length must be positive
+
+circle(2) |> tangent_at(0.25)
+=> (-1, 0, 0)
+
+circle(2) |> tangent_at(2)
+=> error: t must be between 0 and 1
+
+circle(4) |> curvature_at(0.1)
+=> 0.25
+
+rec(3, 2) |> curvature_at(0.1)
+=> 0
+
+circle(4) |> curvature_at(-1)
+=> error: t must be between 0 and 1
+
+line(origin, point(0, 5)) |> frame_at(0.5)
+=> Plane (0, 2.5, 0) (-1, 0, 0) (0, 0, 1)
+
+circle(4) |> frame_at(-1)
+=> error: t must be between 0 and 1
+
+## Ribs along a path stand square to it
+circle(5) |> frames(8) |> rec(1, 2) |> map(r -> r.normal.z) |> sum()
+=> 0
+
+circle(5) |> frames(0)
+=> error: count must be from 1 to 100000
+
+circle(2) |> closest_point(point(5, 0, 3))
+=> (2, 0, 0)
+
+world_xy |> closest_point(point(5, 1, 3))
+=> (5, 1, 0)
+
+closest_point(5, origin)
+=> error: Expected closest_point(curve: Curve, point: Point)
+
+rec(8, 2) |> closest_parameter(point(4, -3))
+=> 0.125
+
+closest_parameter(origin, origin)
+=> error: Expected closest_parameter(curve: Curve, point: Point)
+
+distance(origin, point(3, 4))
+=> 5
+
+## Distance works from either side
+[distance(circle(2), origin), distance(point(5, 0), circle(2))]
+=> [2, 3]
+
+distance(1, 2)
+=> error: Expected distance(from: Point, to: Point)
+
+circle(5) |> intersections(line(point(-9, 3), point(9, 3)))
+=> [(4, 3, 0), (-4, 3, 0)]
+
+line(point(-9, 3), point(9, 3)) |> intersections(circle(5))
+=> [(-4, 3, 0), (4, 3, 0)]
+
+polygon(5, 4) |> intersections(circle(50))
+=> []
+
+## Where two curves run together, both ends of that stretch
+rec(4, 2) |> intersections(line(point(1, 0), point(3, 0)))
+=> [(1, 0, 0), (3, 0, 0)]
+
+circle(5) |> intersections(circle(point(5, 0), 5), 0)
+=> error: tolerance must be positive
+
+intersections(ellipse(4, 2), circle(3))
+=> native: Point
+
+## Editing
+line(origin, point(10, 0)) |> trim(0.2, 0.5)
+=> Line
+
+line(origin, point(10, 0)) |> trim(0.2, 0.5).length
+=> 3
+
+rec(4, 2) |> trim(0.125, 0.5)
+=> Curve [(2, 0, 0), (4, 0, 0), (4, 2, 0)]
+
+circle(1) |> trim(0.5, 0.2)
+=> error: from must be less than to
+
+circle(1) |> split_curve(0.25) |> map(c -> c.length / pi)
+=> [0.5, 1.5]
+
+circle(1) |> split_curve(1)
+=> error: t must be more than 0 and less than 1
+
+arc(2, 90deg) |> reverse_curve().start
+=> (0, 2, 0)
+
+reverse_curve(origin)
+=> error: Expected reverse_curve(line: Line)
+
+line(origin, point(4, 0)) |> extend_curve(1, 2).length
+=> 7
+
+arc(2, 90deg) |> extend_curve(0, 2 * pi / 2).end
+=> (-2, 0, 0)
+
+bezier([origin, point(0, 4), point(4, 4), point(4, 0)]) |> extend_curve(0, 3).end
+=> (4, -3, 0)
+
+circle(2) |> extend_curve(1, 1)
+=> error: has no end to extend
+
+line(origin, point(4, 0)) |> extend_curve(-1, 0)
+=> error: Use trim to shorten
+
+## Order and direction do not matter
+join_curves([line(origin, point(1, 0)), line(point(2, 2), point(1, 1)), line(point(1, 1), point(1, 0))])
+=> [Curve [(0, 0, 0), (1, 0, 0), (1, 1, 0), (2, 2, 0)]]
+
+join_curves([arc(1, 180deg), line(point(-1, 0), point(1, 0))]) |> map(c -> c.closed)
+=> [true]
+
+join_curves([line(origin, point(1, 0))], 0)
+=> error: tolerance must be positive
+
+polygon(1, 6) |> explode() |> map(side -> side.length)
+=> [1, 1, 1, 1, 1, 1]
+
+explode(5)
+=> error: Expected explode(curve: Curve)
+
+rec(10, 10) |> fillet(1).length - 32
+=> 6.283185
+
+## The largest radius turns a rectangle into a slot
+rec(4, 2) |> fillet(1) |> explode() |> len()
+=> 6
+
+rec(4, 2) |> fillet(1.5)
+=> error: Use at most 1.
+
+ellipse(4, 2) |> trim(0, 0.5) |> fillet(1)
+=> native: Curve
+
+tween(rec(2, 2), rec(4, 6), 0.5)
+=> Curve [(0, 0, 0), (3, 0, 0), (3, 4, 0), (0, 4, 0), (0, 0, 0)]
+
+tween(circle(1), circle(3), [0, 0.5, 1]) |> map(c -> round(c.length / pi, 4))
+=> [2, 4, 6]
+
+tween(circle(1), origin, 0.5)
+=> error: Expected tween(a: Curve, b: Curve, t)
+
+rec(4, 4) |> rebuild(12).vertices |> len()
+=> 12
+
+circle(4) |> rebuild(2)
+=> error: count must be at least 3 for a closed curve
+
+polyline([origin, point(1, 0.01), point(2, 0), point(2, 2)]) |> simplify_curve(0.1)
+=> Curve [(0, 0, 0), (2, 0, 0), (2, 2, 0)]
+
+## A tolerance turns any curve into a polyline
+circle(1) |> simplify_curve(0.01) |> explode() |> len() > 10
+=> true
+
+circle(1) |> simplify_curve(0)
+=> error: tolerance must be positive
+
+polyline([origin, point(4, 0), point(4, 4)]) |> smooth_curve()
+=> Curve [(0, 0, 0), (3, 0, 0), (4, 1, 0), (4, 4, 0)]
+
+circle(1) |> smooth_curve()
+=> error: smooth_curve needs a polyline
+
+## Bounds
+circle(2) |> bounds().width
+=> 4
+
+[circle(1), point(5, 0, 2)] |> bounds_all().corners |> last()
+=> (-1, 1, 2)
+
+bounds_all([])
+=> []
+
+bounds(5)
+=> error: Expected bounds(geometry: Geometry, [plane: Plane])
+
+bounds_all([5])
+=> error: bounds needs geometry, received Number
+
+interpolate([origin, point(3, 1), point(4, 5)]) |> bounds_all(world_yz).height
+=> 4.06366

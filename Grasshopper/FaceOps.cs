@@ -13,17 +13,9 @@ internal static class FaceOps
             [Mesh] => meshFaces(args),
             _ => throw new ArgumentException("Use .faces on a Brep for trimmed faces or a mesh for vertex indices.")
         });
-        lib["explode"] = (Native)(args => args switch
-        {
-            [Brep brep] => Explode(brep),
-            [Mesh mesh] => Explode(mesh),
-            [Box box] => Explode(box),
-            _ => throw new ArgumentException("Expected explode(brep), explode(mesh) or explode(box). Use solid_extrude for a capped profile.")
-        });
         lib[".normal"] = (Native)(args => args switch
         {
             [Surface surface] => GeometrySolveCache.Normal(surface, RepresentativeNormal),
-            [Rectangle3d r] => r.Plane.ZAxis,
             [Brep b] when b.Faces.Count == 1 => GeometrySolveCache.Normal(b, static brep => RepresentativeNormal(brep.Faces[0])),
             [Brep] => throw new ArgumentException("Use .faces.normal for the normals of a multi-face Brep."),
             [Mesh m] when m.Faces.Count == 1 => GeometrySolveCache.Normal(m, static mesh => MeshNormal(mesh, mesh.Faces[0])),
@@ -33,7 +25,7 @@ internal static class FaceOps
     }
 
     // Keep analytic boxes usable without loading the native mesh/Brep kernel.
-    private static object[] Explode(Box box)
+    internal static object[] Explode(Box box)
     {
         if (!box.X.IsIncreasing || !box.Y.IsIncreasing || !box.Z.IsIncreasing)
             throw new ArgumentException("Exploding a box requires three nonzero dimensions.");
@@ -69,7 +61,7 @@ internal static class FaceOps
     }
 
     // Copy just three or four corners per face, never a full mesh per output.
-    private static object[] Explode(Mesh source)
+    internal static object[] Explode(Mesh source)
     {
         var srcVertices = source.Vertices;
         var srcFaces = source.Faces;
@@ -136,7 +128,7 @@ internal static class FaceOps
 
     // Keep trims, holes and face orientation, and avoid handing out references
     // into the source Brep that may vanish when the upstream component expires.
-    private static object[] Explode(Brep brep)
+    internal static object[] Explode(Brep brep)
     {
         var result = new object[brep.Faces.Count];
         try

@@ -50,6 +50,8 @@ public sealed class PlanarRegion : IImmutable
             case Arc arc: return Round(arc.Plane, arc.Radius, arc.Radius);
         }
         if (Geometry.AsPath(profile) is { } path) return Of(path.Points);
+        if (profile is CurvePath curved)
+            return curved.IsClosed ? Of(curved.Flatten(curved.Length * 1e-5).Points) : throw Open();
         if (profile is not Curve curve) return null;
         if (!curve.IsClosed) throw Open();
         using var divided = curve.ToPolyline(curve.GetLength() * 1e-5, 0.05, 0, 0)

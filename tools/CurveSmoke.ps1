@@ -45,6 +45,6 @@ $closed = [Slg.Script]::Compile('[arc(2,90deg),arc(2,360deg),ellipse(2,1),line(o
 if (($closed -join ',') -ne 'False,True,True,False') { throw 'Incorrect closed properties' }
 Assert-CurveFailure 'surface_at(origin,0.2,0.5)' 'single-face Brep'
 Assert-CurveFailure 'normal_at(origin,-1,0.5)' 'between 0 and 1'
-Assert-CurveFailure 'reverse_curve(origin)' 'line or curve'
-Assert-CurveFailure 'bounds(42)' 'finite geometric object'
+Assert-CurveFailure 'reverse_curve(origin)' 'reverse_curve(curve: Curve)'
+Assert-CurveFailure 'bounds(42)' 'bounds(geometry: Geometry'
 Write-Output 'Curve endpoints, sampling, reversal, bounds, closure and validation passed'

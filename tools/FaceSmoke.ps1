@@ -18,8 +18,8 @@ function Assert-FaceFailure([string]$source, [string]$expected) {
     }
     throw "Expected failure for $source"
 }
-Assert-FaceFailure 'explode()' 'Expected explode(brep)'
-Assert-FaceFailure 'explode(5)' 'Expected explode(brep)'
+Assert-FaceFailure 'explode()' 'Expected explode('
+Assert-FaceFailure 'explode(5)' 'Expected explode('
 Assert-FaceFailure 'rec(10, 20).faces' 'trimmed faces'
 Assert-FaceFailure 'origin.normal' 'surface or single-face Brep'
 Assert-FaceFailure 'normal_at(origin, 0.5, 0.5)' 'surface or a single-face Brep'
