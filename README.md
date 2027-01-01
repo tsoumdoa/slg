@@ -9,7 +9,7 @@ centers
   |> extrude(z * 2m)
 ```
 
-This produces four uncapped surfaces. The last three radii are all 200 mm. The pipe inserts its left side as the first argument.
+This produces four uncapped surfaces. The last three radii are all 200 mm. The pipe inserts its left side as the first argument. [Syntax by example](docs/Syntax.md) shows every form on one page.
 
 Use `|> out(name)` in a result pipeline to expose an intermediate value on a Grasshopper output and keep using the same value. Type `|o` and press Tab to insert a suggested name. See [output pipes](docs/Inputs.md#output-pipes).
 
@@ -220,13 +220,13 @@ parts = [circle(1m), rec(1m, 3m), circle(2m), origin]
 large = parts
   |> filter(g -> is_type(g, "Circle") and g.radius > 1m)
 labels = large
-  |> map(g -> if(g.radius >= 2m, "large", "small"))
+  |> map(g -> if g.radius >= 2m then "large" else "small")
 out { items: large, labels: labels, kinds: type_of(parts) }
 ```
 
-Comparisons bind before `not`, then `and`, then `or`. The type check above prevents a radius lookup on a rectangle or point. `if` evaluates only the selected branch. Both branches can introduce sockets, but an unwired input is required only when read. Conditions take a single boolean. Use `map` to choose per item, or `all` and `any` to reduce flags.
+Comparisons bind before `not`, then `and`, then `or`. The type check above prevents a radius lookup on a rectangle or point. `if` evaluates only the selected branch. Both branches can introduce sockets, but an unwired input is required only when read. A list of conditions chooses per item and calculates both branches. Use `all` and `any` to reduce flags to one.
 
-- `partition(items, predicate)` returns two lists in order, passing then failing. For a flat list use `at(groups, 0)` and `at(groups, 1)` to split them into outputs.
+- `partition(items, predicate)` returns two lists in order, passing then failing. Write `[yes, no] = partition(items, predicate)` to name both.
 - `indices(items, predicate)` returns zero-based matching positions. With an existing boolean list use `mask(items, flags)` to keep matches or `dispatch(items, flags)` for both groups. Shorter nonempty lists repeat their final item.
 ## Defining your own overloads
 
@@ -268,7 +268,7 @@ shortest([1,2,3], [10,20], (x,y) -> x+y)  // [11,22]
 - By default a single GH branch at {0} arrives as a list, or a scalar when it has one item. Other paths stay intact. Use `tree(a)` to force a plain list into tree form.
 - `match_parent(children, parents, (v, k) -> v * k)` checks each full child path, then its closest ancestor. `map_index`, `item_at`, `map_branches` and `repath` expose item positions and branch addresses. See the [tree guide](docs/Inputs.md#preserve-the-address).
 - Two trees match by **full path**. If one has {2;4} and the other has {2;5}, the operation fails with a path diagnostic. Plain lists broadcast to every branch. Use `a + branch(b, [2,4])` to reuse a specific branch across a.
-- `paths(a)` returns index lists in numeric order. `at(list, i)` uses zero-based indexing. `branch(a, [2,4])` extracts the list at {2;4}.
+- `paths(a)` returns index lists in numeric order. `list[i]` counts from zero, and `list[-1]` is the last item. `branch(a, [2,4])` extracts the list at {2;4}.
 - `map`, `filter`, `sort_by`, `reverse`, `take`, `chunk`, `len`, `sum` and `average` operate on one list or independently per tree branch. Use `branches(a, row -> sum(row))` to run an entire pipeline per branch.
 - At output, `[[1,2], [], [3]]` becomes {0} with 1 and 2, empty {1}, and {2} with 3. Nested results under an existing branch extend its path. Path collisions are errors. `graft()` adds a level per item. `flatten()` discards paths.
 
@@ -286,7 +286,7 @@ With a width wired to a, write `a |> usable()` in each block. Names starting wit
 ## Language notes
 
 - Bind once with `=`. Separate statements with newlines or semicolons. Use `//` for comments. Lambdas accept one or more parameters, e.g. `(a,b) -> a + b`.
-- Length literals accept mm, cm and m. The host converts them to active model units. deg and rad produce radians. Values are numbers without dimensional type checks.
+- Lengths accept mm, cm, m, km, in, ft and yd. The host converts them to active model units. deg, rad and turn produce radians. Values are numbers without dimensional type checks.
 - Geometry includes `point`, `vector`, `line`, `circle`, `move`, `divide`, `polyline` and `extrude`. Use `origin`, axis vectors `x`, `y`, `z`, and coordinate properties such as `p.z`. A move copies reference geometry before translation.
 - Syntax colors are shown on the saved panel. Draft text is monochrome. Large operations can still occupy the Rhino UI thread.
 

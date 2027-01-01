@@ -317,7 +317,7 @@ internal readonly record struct CodeDiagnostic(int Line, int Column, int Length)
     internal static string Tip(string message) => message switch
     {
         _ when message.Contains("lib: Line ") => "Fix this in the Panel connected to lib.",
-        _ when message.Contains("Unknown unit") => "A unit follows its number, for example 50mm or 30deg.",
+        _ when message.Contains("Unknown unit") => "Use mm, cm, m, km, in, ft, yd or deg, for example 50mm or 30deg.",
         _ when message.Contains("Duplicate output") => "Give each output a different name.",
         _ when message.Contains("Duplicate binding") => "Bindings are immutable. Choose a new name for the next value.",
         _ when message.Contains("Missing input:") => "Connect the input or check the spelling of the variable.",
