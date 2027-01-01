@@ -231,15 +231,20 @@ public sealed partial class Script
                 baseBindings[port.Id] = value;
             }
         }
-        // Compiled callbacks depend on which names the inputs hide. They rarely change between solves.
-        var names = inputNames;
-        bool same = names.Length == (baseBindings?.Count ?? 0);
-        for (int i = 0; same && i < names.Length; i++) same = baseBindings!.ContainsKey(names[i]);
-        runtime.Inputs = same ? names : inputNames = baseBindings?.Keys.ToArray() ?? [];
+        runtime.SetInputs(this, baseBindings);
         var rootScope = baseBindings is { Count: > 0 } ? Runtime.Scope.FromDictionary(baseBindings) : Runtime.Scope.Empty;
         return runtime.EvalProgram(program, rootScope);
 
         static SolveCache.RunScope Activate(out bool active) { active = false; return default; }
+    }
+
+    // Compiled callbacks depend on which names the inputs hide. They rarely change between solves.
+    internal string[] NamesOf(Dictionary<string, object>? bindings)
+    {
+        var names = inputNames;
+        bool same = names.Length == (bindings?.Count ?? 0);
+        for (int i = 0; same && i < names.Length; i++) same = bindings!.ContainsKey(names[i]);
+        return same ? names : inputNames = bindings?.Keys.ToArray() ?? [];
     }
 }
 
@@ -322,7 +327,11 @@ internal sealed class Runtime : IDisposable
     internal double Meter => meter;
     internal object Host => host;
     /// <summary>The names of the inputs. The same array means the same names.</summary>
-    internal string[] Inputs { get; set; } = [];
+    internal string[] Inputs => inputNames ??= script?.NamesOf(inputs) ?? [];
+    private string[]? inputNames;
+    private Script? script;
+    private Dictionary<string, object>? inputs;
+    internal void SetInputs(Script script, Dictionary<string, object>? inputs) => (this.script, this.inputs) = (script, inputs);
     internal void DisableCache() => cache = null;
 
     // Embedders can call returned functions after RunCached has finished.
@@ -663,7 +672,7 @@ internal sealed class Runtime : IDisposable
         {
             ExpansionBudget.Reserve(items.Length);
             if (items.Length == 0) return Array.Empty<object>();
-            return Each.Call<object>(fn, items, Invoke);
+            return Each.Call<object>(fn, items, Caller);
         }
         return source is Tree t ? EachBranch(t, Apply) : Apply(source as object[] ?? [source]);
     }
@@ -674,7 +683,7 @@ internal sealed class Runtime : IDisposable
         {
             ExpansionBudget.Reserve(items.Length);
             if (items.Length == 0) return Array.Empty<object>();
-            return Each.Keep(items, Each.Call(fn, items, Invoke, static v => v is bool ok ? ok
+            return Each.Keep(items, Each.Call(fn, items, Caller, static v => v is bool ok ? ok
                 : throw new InvalidOperationException("filter expects a boolean predicate.")));
         }
         return source is Tree t ? EachBranch(t, Apply) : Apply(source as object[] ?? [source]);
@@ -693,7 +702,7 @@ internal sealed class Runtime : IDisposable
     private object[] SortBy(object[] items, object key)
     {
         bool? text = null;
-        var keys = Each.Call(key, items, Invoke, k =>
+        var keys = Each.Call(key, items, Caller, k =>
         {
             bool isText = k is string;
             if ((!isText && !Numeric(k)) || (text ??= isText) != isText)
@@ -706,6 +715,9 @@ internal sealed class Runtime : IDisposable
         var numbers = Array.ConvertAll(keys, k => (double)k);
         return order.OrderBy(i => numbers[i]).Select(i => items[i]).ToArray();
     }
+
+    private Func<object, object[], object>? caller;
+    private Func<object, object[], object> Caller => caller ??= Invoke;
 
     private object Invoke(object fn, object[] args)
     {
@@ -805,9 +817,16 @@ internal sealed class Runtime : IDisposable
             // A library that can change is copied for every evaluation, so its code would never be used again.
             if (lambda.Parameters.Length == 0 || runtime.host is not FrozenDictionary<string, object>) return null;
             // Short arithmetic already runs without the syntax tree, so compiling it pays off much later.
-            if (numeric != null) count /= 8;
+            if (numeric != null && !always && !LambdaProfile.Eager)
+            {
+                if (IsShort(count)) return null;
+                count /= 8;
+            }
             return compiled = LambdaProfile.Of(lambda).Find(this, count, a, b, wanted, always);
         }
+
+        /// <summary>Plain arithmetic for so few items that binding the captured values would take longer.</summary>
+        internal bool IsShort(long count) => numeric != null && count < 100 && !LambdaProfile.Eager;
 
         // Binding the captured values costs more than a single call saves.
         private object? TryCompiled(object a, object? b)
@@ -855,7 +874,7 @@ internal sealed class Runtime : IDisposable
         }
 
         internal object Call(object[] args) =>
-            args.Length is 1 or 2 && TryCompiled(args[0], args.ElementAtOrDefault(1)) is { } result ? result : Interpret(args);
+            args.Length is 1 or 2 && args[0] is not object[] && TryCompiled(args[0], args.ElementAtOrDefault(1)) is { } result ? result : Interpret(args);
 
         internal object Interpret(object[] args)
         {

@@ -100,6 +100,8 @@ public class CompiledLambdaTests(ITestOutputHelper log)
                 Work.For(count, 1000, (from, to) =>
                 {
                     if (Environment.CurrentManagedThreadId != home) Volatile.Write(ref elsewhere, true);
+                    // On a busy machine the other threads can take a while to arrive.
+                    else if (Environment.ProcessorCount > 1) SpinWait.SpinUntil(() => Volatile.Read(ref elsewhere), 10_000);
                     for (int i = from; i < to; i++) result[i] = field(new Point3d(i, 0, 0));
                 }, field);
                 return result;

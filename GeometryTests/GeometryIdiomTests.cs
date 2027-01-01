@@ -14,7 +14,12 @@ public class GeometryIdiomTests
     [MemberData(nameof(Idioms), DisableDiscoveryEnumeration = true)]
     public void Runs(Idiom idiom) => idiom.Check(Library, Show);
 
-    public static TheoryData<string> Names() => new(Catalog.Current.Declared.Select((op, i) => $"{i} {op.Name}"));
+    public static TheoryData<string> Names()
+    {
+        // The geometry operations are only declared once the library has loaded.
+        _ = Library;
+        return new(Catalog.Current.Declared.Select((op, i) => $"{i} {op.Name}"));
+    }
 
     [Theory]
     [MemberData(nameof(Names), DisableDiscoveryEnumeration = true)]

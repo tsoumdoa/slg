@@ -47,8 +47,15 @@ internal static class Each
     }
 
     internal static R[] Call<R>(object function, object[] items, Func<object, object[], object> invoke,
-        Func<object, R>? read = null, Action<R>? check = null) =>
-        Call(function, items.Length, new Source(items), null, invoke, read, check);
+        Func<object, R>? read = null, Action<R>? check = null)
+    {
+        if (read != null || (function as Raw)?.Target is not Runtime.Closure closure || !closure.IsShort(items.Length))
+            return Call(function, items.Length, new Source(items), null, invoke, read, check);
+        // Here even looking for compiled code would show.
+        var results = new object[items.Length];
+        for (int i = 0; i < items.Length; i++) results[i] = closure.InterpretOne(items[i]);
+        return (R[])(object)results;
+    }
 
     /// <summary>The items whose flag is true.</summary>
     internal static object[] Keep(object[] items, bool[] flags)
