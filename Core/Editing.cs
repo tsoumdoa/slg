@@ -157,6 +157,9 @@ public static partial class Editing
 
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
 
+    // The dots of a range such as xs[1.. read no member.
+    private static bool EndsWithMember(ReadOnlySpan<char> left) => left.EndsWith(".") && !left.EndsWith("..");
+
     private static int WordStart(ReadOnlySpan<char> text)
     {
         int i = text.Length;
@@ -386,7 +389,7 @@ public static partial class Editing
     {
         if (CodePrefix(prefix) is not string code) return "";
         string left = code[..WordStart(code.AsSpan())].TrimEnd();
-        return left.EndsWith('.') || left.EndsWith("|>", StringComparison.Ordinal) ? Receiver(left, types) : "";
+        return EndsWithMember(left) || left.EndsWith("|>", StringComparison.Ordinal) ? Receiver(left, types) : "";
     }
 
     public static string[] Complete(string prefix, IEnumerable<string>? extra = null,
@@ -433,7 +436,7 @@ public static partial class Editing
 
     private static bool EndsWithPipeMember(ReadOnlySpan<char> left)
     {
-        if (left.Length == 0 || left[^1] != '.') return false;
+        if (!EndsWithMember(left)) return false;
         var span = left[..^1].TrimEnd();
         int end = span.Length;
         while (end > 0 && IsWordChar(span[end - 1])) end--;
@@ -499,7 +502,7 @@ public static partial class Editing
         // axis members can start a directional pipe stage (p |> p.x |> 60).
         if (EndsWithPipeMember(leftSpan))
             return FilterPrefix(["x → Vector", "y → Vector", "z → Vector"], word);
-        if (leftSpan.Length > 0 && leftSpan[^1] == '.')
+        if (EndsWithMember(leftSpan))
         {
             string type = receiver = Receiver(left, types, out _, module);
             if (type.Length != 0 && !Known.HasMembers(type)) return [];

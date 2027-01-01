@@ -317,11 +317,11 @@ internal readonly record struct CodeDiagnostic(int Line, int Column, int Length)
     internal static string Tip(string message) => message switch
     {
         _ when message.Contains("lib: Line ") => "Fix this in the Panel connected to lib.",
-        _ when message.Contains("Unknown unit") => "Use mm, cm, m, deg or rad, for example 50mm or 30deg.",
+        _ when message.Contains("Unknown unit") => "A unit follows its number, for example 50mm or 30deg.",
         _ when message.Contains("Duplicate output") => "Give each output a different name.",
         _ when message.Contains("Duplicate binding") => "Bindings are immutable. Choose a new name for the next value.",
         _ when message.Contains("Missing input:") => "Connect the input or check the spelling of the variable.",
-        _ when message.Contains("Division by zero") => "Guard the divisor with if(d == 0, 0, n / d).",
+        _ when message.Contains("Division by zero") => "Guard the divisor with if d == 0 then 0 else n / d.",
         _ when message.Contains("Expected a value after") => "Complete the expression or remove the trailing operator.",
         _ when message.Contains("Expected ',' between values") => "Check for a missing comma or closing bracket.",
         _ when message.Contains("Did you mean") => "Press Ctrl+Space to choose a matching name.",

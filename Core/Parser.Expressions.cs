@@ -309,7 +309,9 @@ public sealed partial class Parser
             item ??= token;
             return Member(new Name(Item));
         }
-        if (token.Kind != TokenKind.Number) throw Error(token, "Expected an expression");
+        if (token.Kind != TokenKind.Number)
+            throw Error(token, token.Text == "=" && index > 0 && Precedence(tokens[index - 1].Text) > 0
+                ? "A name keeps its value. Give the new value a new name" : "Expected an expression");
 
         index++;
         int end = token.Text.Length;
@@ -357,7 +359,7 @@ public sealed partial class Parser
     {
         var next = tokens[index + 1];
         if (next.Text != "(") return next.Kind is not TokenKind.Symbol and not TokenKind.TextEnd and not TokenKind.TextMiddle
-            && next.Text is not ("and" or "or" or "then" or "else") || next.Text is "[" or "-" or "+" or ".";
+            && next.Text is not ("and" or "or" or "then" or "else") || next.Text is "[" or "-" or "+" or "." or ":";
         bool list = false;
         int close = closing[index + 1];
         for (int i = index + 2; i < close && !list; i++)
@@ -368,7 +370,11 @@ public sealed partial class Parser
         if (list && tokens[close + 1].Text == "then") return false;
         for (int i = index + 1; ; i++)
         {
-            while (closing[i] > 0) i = closing[i];
+            if (closing[i] > 0)
+            {
+                while (closing[i] > 0) i = closing[i];
+                continue;
+            }
             if (tokens[i].Text == "then") return tokens[i + 1].Text is not ("=" or "->");
             if (tokens[i].Text is "" or "," or ";" or "=" or "if" or "else" or ")" or "]" or "}" || tokens[i].Kind is TokenKind.TextMiddle or TokenKind.TextEnd)
                 // if (x > 0) x else y lacks only its "then".
@@ -386,6 +392,7 @@ public sealed partial class Parser
         // The editor analyzes a draft up to the caret, where the branches are still missing.
         if (Current.Position >= syntheticStart) return new Call(site, [condition, new Number(0), new Number(0)]);
         int then = index;
+        if (Current.Text == "=") throw Error(Current, "Use '==' to compare");
         if (Current.Text != "then") throw Error(Current, "Expected 'then' after the condition, e.g. if x > 0 then x else 0");
         Word();
         var yes = Expression();
@@ -499,10 +506,12 @@ public sealed partial class Parser
                 (spread, site) = (true, new("", range.Line, range.Column));
             spreads |= spread;
             values.Add(spread ? new Call(Located(site, "..."), [value]) : value);
-            if (!Take(",") && Current.Text != "]") throw Error(Current, "Expected ',' between values or ']'");
+            if (!Take(",") && Current.Text != "]") throw Error(Current, Current.Text == ";" ? Commas : "Expected ',' between values or ']'");
         }
         return new Items(values.ToArray()) { Spreads = spreads };
     }
+
+    private const string Commas = "Use ',' between values. ';' ends a statement";
 
     /// <param name="offset">How many arguments a pipe has supplied.</param>
     private Expr[] Arguments(Expr function, int offset)
@@ -523,7 +532,7 @@ public sealed partial class Parser
             item = outer ?? item;
             args.Add(value);
         } while (Take(",") && Current.Text != ")");
-        if (!Take(")")) throw Error(Current, "Expected ',' between values or ')'");
+        if (!Take(")")) throw Error(Current, Current.Text == ";" ? Commas : "Expected ',' between values or ')'");
         return args.ToArray();
     }
 

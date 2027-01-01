@@ -24,11 +24,13 @@ public sealed partial class Script
             {
                 case Name { Id: "if" or "and" or "or" } n when !scope.Contains(n.Id):
                     throw new FormatException(Runtime.BareConditional(n));
+                case Name n when !scope.Contains(n.Id) && Foreign.Value(n.Id) is string help:
+                    throw new FormatException($"{n.Location}: {help}");
                 case Name n when !scope.Contains(n.Id) && !known.Contains(n.Id)
                     && (library || callable || n.Id.StartsWith('.')) && !n.Id.StartsWith(':'):
                     var message = Runtime.UnknownMessage(n, known.Concat(scope));
                     if (callable && !library && !n.Id.StartsWith('.'))
-                        message += " Define the function above or supply it through lib.";
+                        message += message.EndsWith(" in SLG.", StringComparison.Ordinal) ? "" : " Define the function above or supply it through lib.";
                     throw new FormatException(message);
                 case Call call:
                     if (call is { IsPipe: true, Target: Name { Id: "out" } tap } && !scope.Contains("out") && !known.Contains("out"))

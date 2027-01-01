@@ -109,6 +109,13 @@ if false then 0 else 1 + 2
 (if false then 0 else 1) + 2
 => 3
 
+## Parentheses around the first part of a condition are only parentheses.
+if(1 > 0) then "yes" else "no"
+=> "yes"
+
+if (1 + 1) * 2 > 3 and 2 > 1 then "yes" else "no"
+=> "yes"
+
 ## then and else stay ordinary names everywhere else.
 then = 1
 then + 1
@@ -302,3 +309,51 @@ try(1 / 0, 0)
 endless = n -> endless(n + 1)
 try(endless(0), 0)
 => error: nesting limit
+
+## Habits from other languages
+1 > 0 && 2 > 1
+=> error: Line 1, column 7: Use 'and' instead of '&&'.
+
+!true
+=> error: Use 'not' instead of '!'
+
+3**2
+=> error: Use '^' for a power, e.g. x^2
+
+true ? 1 : 2
+=> error: Use if c then a else b instead of '? :'
+
+'A'
+=> error: Use double quotes for text
+
+let width = 3
+width
+=> error: A name needs no 'let'. Write width = 3
+
+def area(r): r^2
+=> error: Write area = x -> x * 2 instead of 'def'
+
+for i in 0..3
+=> error: SLG has no loops. Use map for every item of a list
+
+x -> { return x }
+=> error: The last line is the result. Remove 'return'
+
+if 1 = 1 then 2 else 3
+=> error: Use '==' to compare
+
+n = 1
+n += 1
+=> error: A name keeps its value. Give the new value a new name
+
+[1; 2]
+=> error: Use ',' between values
+
+2 == 1 + 1 == 2
+=> error: Compare in two steps, e.g. a == b and b == c.
+
+reduce([1, 2], 0, (a, b) -> a + b)
+=> error: reduce is called fold in SLG.
+
+[1, null]
+=> error: SLG has no null. Use an empty list []

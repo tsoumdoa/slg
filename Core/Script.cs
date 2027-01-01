@@ -1034,7 +1034,7 @@ internal sealed partial class Runtime : IDisposable
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ArithmeticException
             && call.Site is { Line: > 0 } && !ex.Data.Contains(typeof(Runtime)))
         {
-            throw Describe(ex, call);
+            throw Describe(ex, call, env);
         }
     }
 
@@ -1055,14 +1055,27 @@ internal sealed partial class Runtime : IDisposable
         return Invoke(fn, args);
     }
 
-    private static InvalidOperationException Describe(Exception ex, Call call)
+    private static InvalidOperationException Describe(Exception ex, Call call, Scope env)
     {
         // Keep the innermost location when a map or other higher-order function calls a lambda.
         var name = call.Site!;
-        string message = call.Operation == Operation.Form ? $"{name.Location}: {ex.Message}"
-            : call.Operation == Operation.Binary || name.Id == "-" ? $"{ex.Message} {name.Location}: '{name.Id}'"
-            : $"{name.Location}: {name.Id}: {ex.Message}";
+        string reason = ex.Message;
+        if (name.Id is "==" or "!=" && call.Args[0] is Call { Target: Name { Id: "==" or "!=" } })
+            reason += " Compare in two steps, e.g. a == b and b == c.";
+        else if ((reason.StartsWith("Expected", StringComparison.Ordinal) || reason.Contains("Number", StringComparison.Ordinal)) && call.Args.Select(Axis).FirstOrDefault(axis => axis != null) is string axis)
+            reason += $" Here {axis} is the world {axis.ToUpperInvariant()} axis. To use it as a number, define {axis} or declare it with in {{ {axis}: Number }}.";
+        string message = call.Operation == Operation.Form ? $"{name.Location}: {reason}"
+            : call.Operation == Operation.Binary || name.Id == "-" ? $"{reason} {name.Location}: '{name.Id}'"
+            : $"{name.Location}: {name.Id}: {reason}";
         return Located(message + (call.IsPipe ? " (pipe supplies the first argument)" : ""), ex);
+
+        // People from shaders and mathematics expect x to be a number.
+        string? Axis(Expr expr) => expr switch
+        {
+            Name { Id: "x" or "y" or "z" } axis when !env.ContainsKey(axis.Id) => axis.Id,
+            Call { Operation: Operation.Binary or Operation.Unary } inner => inner.Args.Select(Axis).FirstOrDefault(axis => axis != null),
+            _ => null
+        };
     }
 
     // Scalar operators avoid an argument array and a delegate.
@@ -1205,6 +1218,8 @@ internal sealed partial class Runtime : IDisposable
     internal static string UnknownMessage(Name name, IEnumerable<string> available)
     {
         if (name.Id is "if" or "and" or "or") return BareConditional(name);
+        string prefix = name.Line == 0 ? "" : name.Location + ": ";
+        if (Foreign.Name(name.Id, available) is string foreign) return prefix + foreign;
         bool member = name.Id.StartsWith('.');
         var candidates = available
             .Where(k => k.StartsWith('.') == member && k.Length > 0 &&
@@ -1225,7 +1240,6 @@ internal sealed partial class Runtime : IDisposable
             : member && candidates.Any() ? " Available members: " + string.Join(", ", candidates) + "."
             : name.InModule ? " Module functions can only use built-ins and earlier bindings. Pass canvas values as arguments."
             : "";
-        string prefix = name.Line == 0 ? "" : name.Location + ": ";
         return $"{prefix}Unknown {(member ? "member" : "name")} '{name.Id}'.{help}";
     }
 
@@ -1307,7 +1321,7 @@ internal sealed partial class Runtime : IDisposable
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ArithmeticException
             && call.Site is { Line: > 0 } && !ex.Data.Contains(typeof(Runtime)))
         {
-            throw Describe(ex, call);
+            throw Describe(ex, call, env);
         }
     }
 

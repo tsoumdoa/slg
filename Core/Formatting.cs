@@ -158,7 +158,7 @@ public static partial class Editing
             }
             output.Append(text == ":axis" ? ":" : text);
             unary = text is "+" or "-" && (pipe || previous.StartsValue);
-            if (conditionals.Remove(i, out var conditional))
+            if (inText == 0 && conditionals.Remove(i, out var conditional))
             {
                 int line = output.ToString().LastIndexOf('\n') + 1, width = Width(i, conditional.End);
                 if (width > 0) joined = Math.Max(joined, conditional.End);

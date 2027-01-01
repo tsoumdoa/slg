@@ -56,3 +56,14 @@ $"{(1.5, 2)}"
 [x1, y1] = [(1, 2).x, (1, 2).y]
 (y1, x1)
 => (2, 1, 0)
+
+## Names from other languages
+mix(1, 2, 0.5)
+=> error: mix is called lerp in SLG.
+
+length([1, 2])
+=> error: length is called .length or len in SLG.
+
+## x, y and z are the axes of the world.
+sin(x * 2)
+=> error: Here x is the world X axis. To use it as a number, define x or declare it with in { x: Number }.

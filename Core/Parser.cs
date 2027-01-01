@@ -35,7 +35,7 @@ public sealed partial class Parser
                 continue;
             }
             var text = source.AsSpan(at, lexer.Length);
-            if ((lexer.Kind == TokenKind.Unknown || text is "=" or "*") && Foreign(source.AsSpan(at)) is string help)
+            if ((lexer.Kind == TokenKind.Unknown || text is "=" or "*") && Foreign.Symbol(source.AsSpan(at)) is string help)
                 throw Error(new("", line, at - start + 1), help);
             tokens.Add(new(Symbol(text) ?? text.ToString(), line, at - start + 1, at, lexer.Kind));
             if (tokens.Count > 16384)
@@ -55,18 +55,6 @@ public sealed partial class Parser
             if (text.SequenceEqual(symbol)) return symbol;
         return null;
     }
-
-    // What SLG writes instead of a symbol from another language.
-    private static string? Foreign(ReadOnlySpan<char> rest) => rest[0] switch
-    {
-        '=' when rest.StartsWith("=>") => "Use '->' for a function, e.g. x -> x * 2",
-        '&' when rest.StartsWith("&&") => "Use 'and' instead of '&&'",
-        '|' when rest.StartsWith("||") => "Use 'or' instead of '||'",
-        '"' or '}' or ':' => "Unterminated text literal. Close it with a double quote",
-        '$' when rest.StartsWith("$\"") => "Unterminated text literal. Close it with a double quote",
-        '=' or '*' => null,
-        var c => $"Unexpected character '{c}'"
-    };
 
     private int[] Pair()
     {
@@ -256,6 +244,15 @@ public sealed partial class Parser
         }
     }
 
+    // A name and a value in a row are never valid, so "let x" and "for i" can only come from another language.
+    private void CheckStatement()
+    {
+        var next = tokens[index + 1];
+        bool value = next.Line == Current.Line && next.Kind is TokenKind.Name or TokenKind.Number or TokenKind.Text && next.Text is not ("and" or "or");
+        if ((value || next.Text == "(" && Current.Text is "for" or "while" or "function" or "return")
+            && Foreign.Statement(Current.Text, next.Text) is string help) throw Error(Current, help);
+    }
+
     private List<(Token Name, Expr Value)> ReadBindings(HashSet<string> defined)
     {
         var bindings = new List<(Token Name, Expr Value)>();
@@ -266,7 +263,9 @@ public sealed partial class Parser
                 Destructure(defined, bindings);
                 continue;
             }
-            if (!Identifier(Current.Text) || tokens[index + 1].Text != "=") break;
+            if (!Identifier(Current.Text)) break;
+            CheckStatement();
+            if (tokens[index + 1].Text != "=") break;
             var name = Current;
             if (!defined.Add(name.Text)) throw Error(name, $"Duplicate binding '{name.Text}'");
             index += 2;

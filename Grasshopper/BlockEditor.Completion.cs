@@ -90,7 +90,7 @@ internal sealed partial class BlockEditor
         }
         string word = Word(prefix);
         string left = prefix[..(prefix.Length - word.Length)].TrimEnd();
-        bool member = left.EndsWith('.');
+        bool member = left.EndsWith('.') && !left.EndsWith("..", StringComparison.Ordinal);
         bool pipe = left.EndsWith("|>", StringComparison.Ordinal);
         var rename = left.EndsWith("from", StringComparison.Ordinal) ? RenameRegex.Match(left) : Match.Empty;
         bool annotation = left.EndsWith(':') && (!ColonWordRegex.IsMatch(left) ||
