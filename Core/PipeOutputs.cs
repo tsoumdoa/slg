@@ -17,7 +17,7 @@ public sealed partial class Parser
         Expr last;
         while (true)
         {
-            last = Expression(resultPipe: !customOut);
+            last = Expression(1, customOut ? Tail.None : Tail.Output);
             if (pipes == null) return last;
             if (!ReferenceEquals(last, pipes[^1].Reference) || Current.Text == "") break;
             if (!Take(";") && Current.Line == tokens[index - 1].Line) break;

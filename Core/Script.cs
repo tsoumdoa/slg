@@ -902,7 +902,7 @@ internal sealed partial class Runtime : IDisposable
     }
 
     private static bool Boolean(object value, string op) => value is bool flag ? flag :
-        throw new InvalidOperationException($"{op} requires a boolean, got {ValueKind(value)}. Use map or filter for collections.");
+        throw new InvalidOperationException($"{op} expects a boolean, received {ValueKind(value)}.");
 
     internal object EvalBinding(Let binding, Expr valueExpr, Scope env)
     {
@@ -1008,10 +1008,17 @@ internal sealed partial class Runtime : IDisposable
                 if (id is "if" or "and" or "or")
                 {
                     Arity(id, call.Args, id == "if" ? 3 : 2);
-                    bool first = Boolean(Eval(call.Args[0], env), id);
+                    var test = Eval(call.Args[0], env);
+                    // A list of conditions needs every branch.
+                    if (test is object[] or Tree)
+                        return id == "if" ? Lift(Choose, [test, Eval(call.Args[1], env), Eval(call.Args[2], env)])
+                            : Lift(id == "and" ? Both : Either, [test, Eval(call.Args[1], env)]);
+                    bool first = Boolean(test, id);
                     if (id == "if") return Eval(call.Args[first ? 1 : 2], env);
                     if (id == "and" ? !first : first) return first ? BoxedTrue : BoxedFalse;
-                    return Boolean(Eval(call.Args[1], env), id) ? BoxedTrue : BoxedFalse;
+                    var second = Eval(call.Args[1], env);
+                    if (second is object[] or Tree) return Lift(id == "and" ? Both : Either, [test, second]);
+                    return Boolean(second, id) ? BoxedTrue : BoxedFalse;
                 }
 
                 // Inline scalar operator fast paths (avoiding object[] and delegate dispatch).

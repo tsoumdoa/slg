@@ -9,6 +9,10 @@ internal sealed partial class Runtime
     /// <summary>Operators beyond arithmetic. Their errors speak for themselves, so they are not named.</summary>
     internal static readonly FrozenSet<string> Forms = new[] { "..", "...", "[]" }.ToFrozenSet(StringComparer.Ordinal);
 
+    private static object Choose(object[] args) => Boolean(args[0], "if") ? args[1] : args[2];
+    private static object Both(object[] args) => Boolean(args[0], "and") & Boolean(args[1], "and") ? BoxedTrue : BoxedFalse;
+    private static object Either(object[] args) => Boolean(args[0], "or") | Boolean(args[1], "or") ? BoxedTrue : BoxedFalse;
+
     private object? EvaluateForm(string id, Expr[] args, Scope env)
     {
         switch (id)

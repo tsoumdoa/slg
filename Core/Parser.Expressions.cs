@@ -23,7 +23,17 @@ public sealed partial class Parser
         _ => 0
     };
 
-    private Expr Expression(int min = 1, bool resultPipe = false)
+    /// <summary>What "|> out(name)" means at the end of an expression.</summary>
+    private enum Tail
+    {
+        None,
+        /// <summary>It declares an output.</summary>
+        Output,
+        /// <summary>It belongs to the whole conditional, not to its last branch.</summary>
+        Branch
+    }
+
+    private Expr Expression(int min = 1, Tail tail = Tail.None)
     {
         if (++depth > 128 || !System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
             throw Error(Current, "Too many nested expressions");
@@ -40,28 +50,29 @@ public sealed partial class Parser
             left = new Call(Located(minus, "-u"), [Expression(Unary)]) { Site = Located(minus) };
         }
         else if (Take("+")) left = Expression(Unary);
-        else left = Postfix(Atom());
+        else left = Postfix(Atom(tail));
 
         while (Precedence(Current.Text) >= min)
         {
+            if (tail == Tail.Branch && Current.Text == "|>" && tokens[index + 1].Text == "out" && tokens[index + 2].Text == "(") break;
             var op = tokens[index++];
-            if (op.Text == "|>") { left = Stage(left, resultPipe); continue; }
+            if (op.Text == "|>") { left = Stage(left, tail); continue; }
             if (op.Text == "..") { left = Range(op, left); continue; }
             if (Current.Text is "" or ")" or "]" or "}" or "," or ";")
                 throw Error(Current, $"Expected a value after '{op.Text}'");
-            left = new Call(Located(op), [left, Expression(Precedence(op.Text) + 1)]);
+            left = new Call(Located(op), [left, Expression(Precedence(op.Text) + 1, tail)]);
         }
         depth--;
         return left;
     }
 
     // One step of a pipe. It receives the value on its left as its first argument.
-    private Expr Stage(Expr left, bool resultPipe)
+    private Expr Stage(Expr left, Tail tail)
     {
         if (Current.Text is "" or "." or ")" or "]" or "}" or "," or ";" or "|>")
             throw Error(Current, "Expected a function after '|>', e.g. |> move(z)");
         var start = Current;
-        if (resultPipe && start.Text == "out" && tokens[index + 1].Text == "(") return ReadPipeOutput(left);
+        if (tail == Tail.Output && start.Text == "out" && tokens[index + 1].Text == "(") return ReadPipeOutput(left);
         // Direction stages need a second pipe and a distance. Keep ordinary
         // calls such as |> sample().x on the normal postfix path.
         if (start.Text == ":" || Identifier(start.Text) && tokens[index + 1].Text == "."
@@ -167,7 +178,7 @@ public sealed partial class Parser
     // The last value in parentheses. [(0..3), 4] keeps the range as a list of its own.
     private Expr? grouped;
 
-    private Expr Atom()
+    private Expr Atom(Tail tail = Tail.None)
     {
         var token = Current;
         if (Take("("))
@@ -192,6 +203,7 @@ public sealed partial class Parser
             index += 2;
             return CacheBlock();
         }
+        if (token.Text == "if" && IsConditional()) return Conditional(tail);
         if (token.Kind == TokenKind.Name) return Located(tokens[index++]);
         if (token.Kind != TokenKind.Number) throw Error(token, "Expected an expression");
 
@@ -205,6 +217,53 @@ public sealed partial class Parser
             || !double.IsFinite(number))
             throw Error(token, $"Invalid number '{token.Text}'");
         return new Number(number, unit);
+    }
+
+    // "if" alone can be the function of if(c, a, b), so "then" has to follow for a condition in parentheses.
+    private bool IsConditional()
+    {
+        var next = tokens[index + 1];
+        if (next.Text != "(") return next.Kind is not TokenKind.Symbol and not TokenKind.TextEnd and not TokenKind.TextMiddle
+            && next.Text is not ("and" or "or" or "then" or "else") || next.Text is "[" or "-" or "+" or ".";
+        bool list = false;
+        int close = closing[index + 1];
+        for (int i = index + 2; i < close && !list; i++)
+        {
+            while (closing[i] > 0) i = closing[i];
+            list = tokens[i].Text == ",";
+        }
+        if (list && tokens[close + 1].Text == "then") return false;
+        for (int i = index + 1; ; i++)
+        {
+            while (closing[i] > 0) i = closing[i];
+            if (tokens[i].Text == "then") return tokens[i + 1].Text is not ("=" or "->");
+            if (tokens[i].Text is "" or "," or ";" or "=" or "if" or "else" or ")" or "]" or "}" || tokens[i].Kind is TokenKind.TextMiddle or TokenKind.TextEnd)
+                // if (x > 0) x else y lacks only its "then".
+                return !list && next.Position != Current.End;
+        }
+    }
+
+    // if c then a else b is the same call as if(c, a, b).
+    private Call Conditional(Tail tail)
+    {
+        int start = index;
+        Word();
+        var site = Located(tokens[start]);
+        var condition = Expression();
+        // The editor analyzes a draft up to the caret, where the branches are still missing.
+        if (Current.Position >= syntheticStart) return new Call(site, [condition, new Number(0), new Number(0)]);
+        int then = index;
+        if (Current.Text != "then") throw Error(Current, "Expected 'then' after the condition, e.g. if x > 0 then x else 0");
+        Word();
+        var yes = Expression();
+        if (Current.Position >= syntheticStart) return new Call(site, [condition, yes, new Number(0)]);
+        int otherwise = index;
+        if (Current.Text == "elif") throw Error(Current, "Use 'else if' instead of 'elif'");
+        if (Current.Text != "else") throw Error(Current, "Expected 'else'. An if always gives a value, e.g. if x > 0 then x else 0");
+        Word();
+        var no = Expression(1, tail == Tail.None ? Tail.None : Tail.Branch);
+        layout?.Conditionals.Add(start, (then, otherwise, index - 1));
+        return new Call(site, [condition, yes, no]);
     }
 
     private static string Unescape(Token token, string literal)
@@ -305,6 +364,8 @@ public sealed partial class Parser
         internal HashSet<int> Words { get; } = [];
         /// <summary>Brackets of an index, which touch the value before them.</summary>
         internal HashSet<int> Joined { get; } = [];
+        /// <summary>For the "if" of each conditional its "then", its "else" and its last token.</summary>
+        internal Dictionary<int, (int Then, int Else, int End)> Conditionals { get; } = [];
     }
 
     private Layout? layout;

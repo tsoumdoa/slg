@@ -619,6 +619,12 @@ public static partial class Editing
             {
                 if ("and".StartsWith(word, StringComparison.OrdinalIgnoreCase)) Add("and");
                 if ("or".StartsWith(word, StringComparison.OrdinalIgnoreCase)) Add("or");
+                if (code.Contains("if", StringComparison.Ordinal))
+                {
+                    if ("then".StartsWith(word, StringComparison.OrdinalIgnoreCase)) Add("then");
+                    if ("else".StartsWith(word, StringComparison.OrdinalIgnoreCase)) Add("else");
+                }
+                if (code.Contains("..", StringComparison.Ordinal) && "by".StartsWith(word, StringComparison.OrdinalIgnoreCase)) Add("by");
             }
         }
 

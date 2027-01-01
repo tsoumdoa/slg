@@ -76,3 +76,67 @@ xs = [1, 2]
 xs = [1, 2]
 xs [0]
 => error: Remove the space before '['
+
+## Conditions
+width = 5
+if width > 3 then "wide" else "narrow"
+=> "wide"
+
+size = 20
+if size < 10 then "S"
+else if size < 30 then "M"
+else "L"
+=> "M"
+
+## The older form is the same call.
+width = 5
+if(width > 3, "wide", "narrow")
+=> "wide"
+
+a = 1
+if (a > 2) then "yes" else "no"
+=> "no"
+
+## Only the branch that is needed is calculated.
+n = 0
+if n == 0 then 0 else 10 / n
+=> 0
+
+## The last branch goes on to the end of the line.
+if false then 0 else 1 + 2
+=> 3
+
+(if false then 0 else 1) + 2
+=> 3
+
+## then and else stay ordinary names everywhere else.
+then = 1
+then + 1
+=> 2
+
+if 2 > 1 then 5
+=> error: Expected 'else'. An if always gives a value
+
+if 2 > 1 5 else 6
+=> error: Expected 'then' after the condition
+
+if 1 > 2 then 5 elif 1 > 0 then 6 else 7
+=> error: Use 'else if' instead of 'elif'
+
+if 3 then 1 else 2
+=> error: if expects a boolean, received Number
+
+## Conditions match lists item by item.
+xs = [1, 5, 10]
+if xs > 3 then xs else 0
+=> [0, 5, 10]
+
+xs = [1, 5, 10]
+xs > 3 and not xs == 10
+=> [false, true, false]
+
+tree([[1], [2, 3]]) > 1 or false
+=> {0} [false] {1} [true, true]
+
+[true, 1] and true
+=> error: and expects a boolean, received Number

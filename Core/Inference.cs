@@ -284,6 +284,9 @@ public static partial class Editing
             {
                 var yes = args[1];
                 var no = args[2];
+                // A list of conditions chooses item by item.
+                if (first.Rank > 0) return new Hint(yes.Type == no.Type ? yes.Type : "",
+                    Shape: args.Any(arg => arg.Shape == "Tree") ? "Tree" : "List", Nested: args.Max(arg => arg.Rank) - 1);
                 if (first.Truth == true) return yes;
                 if (first.Truth == false) return no;
                 // Matching function shapes do not imply matching closures. Keep
