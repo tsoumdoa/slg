@@ -34,8 +34,11 @@ internal sealed class TypedFunction
     private static int RankOf(Type type)
     {
         if (type == typeof(Tree) || typeof(Delegate).IsAssignableFrom(type)) return -1;
+        // A host type can also hold a whole list. Its name says so.
+        string name = Conversions.NameOf(type);
         int rank = 0;
-        for (; type.IsArray; type = type.GetElementType()!) rank++;
+        while (name.EndsWith("[]", StringComparison.Ordinal)) { rank++; name = name[..^2]; }
+        while (type.IsArray) type = type.GetElementType()!;
         return rank > 0 && type == typeof(object) ? -1 : rank;
     }
 

@@ -57,8 +57,20 @@ Never modify or return an argument. Lists and geometry still belong to the wire 
 
 - Prefer a managed algorithm on `Point3d[]` to a call into Rhino for every item. Kernel calls are for what only the kernel can do, such as Booleans on solids.
 - Return `PolyPath` for polylines and `PolyMesh` for meshes. They are immutable plain arrays, can be kept by the solve cache and become Rhino geometry only on a wire. An overload for `PolyPath` next to one for `Curve` gives polylines a fast path.
-- Use a spatial index when the work grows with the square of the input. Use `Parallel.For` above a few thousand independent items, and never let the number of threads change a result.
+- Use a spatial index when the work grows with the square of the input.
+- Spread independent items over the cores with `Work.For(count, cost, (from, to) => …, callbacks)`. It decides whether threads pay off, keeps results independent of their number and stays on one thread when a callback needs the interpreter.
 - Avoid LINQ and allocations inside the innermost loop.
+
+These are shared, so an operation does not need its own version:
+
+| Helper | For |
+| --- | --- |
+| `VectorMath` | Unit vectors, frames and rotation without calls into Rhino |
+| `PlanarRegion` | A parameter type for a closed planar curve: corners in its plane, area, center, inside test |
+| `Rng` | Random numbers that depend only on the seed |
+| `Derived` | One search tree or similar per list and evaluation, however often a callback asks |
+
+A class registered as `Conversions.Register<PointTree>("Point[]", shared: true, from: …)` is a parameter that receives a whole list. It is built once per evaluation.
 
 ## Tests
 

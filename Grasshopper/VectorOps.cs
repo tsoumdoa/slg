@@ -56,14 +56,7 @@ internal static class VectorOps
         args is [Vector3d a, Vector3d b] && a.IsValid && b.IsValid
             ? operation(a, b) : throw Expected($"{name}(a: Vector, b: Vector)");
 
-    // Scale first so lengths for very large or very small directions remain representable.
-    internal static Vector3d Unit(Vector3d v)
-    {
-        if (!v.IsValid || v.IsZero) throw Expected("a nonzero finite direction");
-        double scale = Math.Max(Math.Abs(v.X), Math.Max(Math.Abs(v.Y), Math.Abs(v.Z)));
-        var scaled = new Vector3d(v.X / scale, v.Y / scale, v.Z / scale);
-        return scaled / scaled.Length;
-    }
+    internal static Vector3d Unit(Vector3d v) => VectorMath.Unit(v);
 
     private static ArgumentException Expected(string signature) => new($"Expected {signature}.");
 }

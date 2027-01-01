@@ -20,7 +20,8 @@ public static class Conversions
     /// <param name="also">Other SLG types that users expect to work in its place, such as a Line where a
     /// Curve is needed. An exact type always wins over a converted one.</param>
     /// <param name="from">Converts those types and returns null for everything else.</param>
-    /// <param name="shared">The converted value belongs to its source, so it is not disposed after the call.</param>
+    /// <param name="shared">Convert each value once per evaluation and keep the result, instead of disposing of
+    /// it after the call. A type named "Point[]" receives the whole list, so it can hold a search tree.</param>
     /// <param name="to">The language value of a result, when it differs from the typed one.</param>
     /// <param name="valid">Rejects results such as a point at infinity.</param>
     public static void Register<T>(string name, string also = "", Func<object, object?>? from = null, bool shared = false,
@@ -140,7 +141,12 @@ internal static class Arg
     private static bool Plain<T>(object value, bool convert, out T result)
     {
         if (value is T exact) { result = exact; return true; }
-        if (convert && Arg<T>.From?.Invoke(value) is T converted) { result = converted; return true; }
+        if (convert && Arg<T>.From is { } from
+            && (Arg<T>.Shared ? Derived.Of(value, typeof(T), from) : from(value)) is T converted)
+        {
+            result = converted;
+            return true;
+        }
         result = default!;
         return false;
     }

@@ -8,6 +8,9 @@ internal static class Callback
 {
     internal static T Create<T>(object function) where T : Delegate => Factory<T>.Create(function);
 
+    /// <summary>The delegate needs no interpreter, so any thread can call it.</summary>
+    internal static bool IsCompiled(Delegate function) => false;
+
     private static class Factory<T> where T : Delegate
     {
         internal static readonly Func<object, T> Create = Build();

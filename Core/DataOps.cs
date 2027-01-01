@@ -5,33 +5,11 @@ namespace Slg;
 
 public static class DataOps
 {
-    private static readonly Native MinBinary = a => Math.Min(Num(a[0]), Num(a[1]));
-    private static readonly Native MaxBinary = a => Math.Max(Num(a[0]), Num(a[1]));
-
     // Native functions participate in normal recursive scalar matching.
     // Raw collection functions consume one whole branch per call.
     // Stateless ops are shared across all evaluations to avoid per-solve closure churn.
     private static readonly KeyValuePair<string, object>[] StaticOps =
     [
-        Unary("abs", Math.Abs),
-        Unary("sqrt", Math.Sqrt),
-        Unary("floor", Math.Floor),
-        Unary("ceil", Math.Ceiling),
-        Unary("sin", Math.Sin),
-        Unary("cos", Math.Cos),
-        Unary("tan", Math.Tan),
-        Unary("asin", Math.Asin),
-        Unary("acos", Math.Acos),
-        Unary("atan", Math.Atan),
-        Unary("radians", n => n * (Math.PI / 180)),
-        Unary("degrees", n => n * (180 / Math.PI)),
-        Scalar("atan2", 2, a => Math.Atan2(Num(a[0]), Num(a[1]))),
-        Scalar("pow", 2, a => Finite(Math.Pow(Num(a[0]), Num(a[1])))),
-        Scalar("clamp", 3, a => Math.Clamp(Num(a[0]), Num(a[1]), Num(a[2]))),
-        new("round", (Native)(a => a.Length is 1 or 2
-            ? Math.Round(Num(a[0]), a.Length == 1 ? 0 : Count(a[1], 15), MidpointRounding.AwayFromZero)
-            : throw new ArgumentException("Expected round(n[, digits])."))),
-
         Collect("first", 1, (b, _) => b.Length == 0 ? b : b[0]),
         Collect("last", 1, (b, _) => b.Length == 0 ? b : b[^1]),
         Collect("drop", 2, (b, a) =>
@@ -39,11 +17,6 @@ public static class DataOps
             int skip = Math.Min(b.Length, Count(Single(a[1]), int.MaxValue));
             ExpansionBudget.Reserve(b.Length - skip);
             return b[skip..];
-        }),
-        Collect("distinct", 1, (b, _) =>
-        {
-            ExpansionBudget.Reserve(b.Length);
-            return b.Distinct(ItemEquality.Instance).ToArray();
         }),
         Collect("all", 1, (b, _) => b.Select(Flag).Aggregate(true, (x, y) => x && y)),
         Collect("any", 1, (b, _) => b.Select(Flag).Aggregate(false, (x, y) => x || y)),
@@ -55,7 +28,6 @@ public static class DataOps
             ? Finite(n) : throw new ArgumentException("Expected text containing a number.")),
         Scalar("upper", 1, a => Text(a[0]).ToUpperInvariant()),
         Scalar("lower", 1, a => Text(a[0]).ToLowerInvariant()),
-        Scalar("contains", 2, a => Text(a[0]).Contains(Text(a[1]), StringComparison.Ordinal)),
         Scalar("split", 2, a =>
         {
             string text = Text(a[0]), sep = Text(a[1]);
@@ -70,8 +42,6 @@ public static class DataOps
     {
         foreach (var (name, op) in StaticOps) globals.TryAdd(name, op);
         var state = new Instance(invoke);
-        globals.TryAdd("min", (Raw)state.Min);
-        globals.TryAdd("max", (Raw)state.Max);
         globals.TryAdd("series", (Native)state.SeriesOp);
         globals.TryAdd("range", (Native)state.RangeOp);
         globals.TryAdd("indices", (Raw)state.IndicesOp);
@@ -87,9 +57,6 @@ public static class DataOps
 
     private static KeyValuePair<string, object> Scalar(string name, int count, Native f) =>
         new(name, (Native)(a => a.Length == count ? f(a) : throw Arity(count)));
-
-    private static KeyValuePair<string, object> Unary(string name, Func<double, double> f) =>
-        Scalar(name, 1, a => Finite(f(Num(a[0]))));
 
     private static KeyValuePair<string, object> Collect(string name, int count, Func<object[], object[], object> f) =>
         new(name, (Raw)(a => a.Length == count ? Across(a, f) : throw Arity(count)));
@@ -120,20 +87,6 @@ public static class DataOps
             for (int i = 0; i < count; i++) result[i] = Finite(start + i * step);
             return result;
         }
-
-        internal object Min(object[] a) => a.Length switch
-        {
-            1 => Across(a, static (items, _) => items.Length == 0 ? Array.Empty<object>() : items.Min(Num)),
-            2 => invoke(MinBinary, a),
-            _ => throw new ArgumentException("Expected min(items) or min(a, b).")
-        };
-
-        internal object Max(object[] a) => a.Length switch
-        {
-            1 => Across(a, static (items, _) => items.Length == 0 ? Array.Empty<object>() : items.Max(Num)),
-            2 => invoke(MaxBinary, a),
-            _ => throw new ArgumentException("Expected max(items) or max(a, b).")
-        };
 
         internal object SeriesOp(object[] a) => a.Length == 3
             ? BuildSeries(Num(a[0]), Num(a[1]), Count(a[2], 100_000))

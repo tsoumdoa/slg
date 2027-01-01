@@ -5,6 +5,9 @@ internal static class ListKit
 {
     internal static readonly Op[] All =
     [
+        new("distinct", "Keep the first of every group of equal items.", "distinct([1, 2, 2, 1])",
+            (object[] items) => items.Distinct(ItemEquality.Instance).ToArray())
+            { Shows = ["(items: Item[]) → Item[]"] },
         new("window", "Slide a window over a list, one item at a time.", "window([1, 2, 3, 4], 2)", Window)
             { Shows = ["(items: Item[], size) → Item[][]"] },
         new("iterate", "Apply a function to its own result again and again, keeping every state.",

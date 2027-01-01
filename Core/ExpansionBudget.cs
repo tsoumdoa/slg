@@ -9,6 +9,7 @@ public static class ExpansionBudget
     // Zero means outside evaluation. An exhausted allowance must stay active.
     [ThreadStatic] private static long remainingPlusOne;
     internal static long Remaining => remainingPlusOne - 1;
+    internal static bool Active => remainingPlusOne != 0;
     internal const long Limit = 2_000_000;
 
     internal static Scope Enter()
@@ -22,7 +23,9 @@ public static class ExpansionBudget
     {
         public void Dispose()
         {
-            if (owner) remainingPlusOne = 0;
+            if (!owner) return;
+            remainingPlusOne = 0;
+            Derived.Clear();
         }
     }
 

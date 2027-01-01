@@ -324,6 +324,8 @@ public static partial class Editing
                 return new Hint(Leaf(type), Shape: first.Shape == "Tree" ? "Tree" :
                     rank > 0 ? "List" : "", Nested: Math.Max(0, rank - 1));
             }
+            if (first is { Shape: "List", Count: 0 } && args.Length == 1 &&
+                name is "first" or "last" or "average" or "min" or "max") return new Hint("", Shape: "List", Length: 0);
             if (Catalog.Current.ByName.TryGetValue(name, out var op)) return Invoke(op, args);
             static int? Added(int? left, int? right) =>
                 left is int m && right is int n && m <= int.MaxValue - n ? m + n : null;
@@ -349,8 +351,6 @@ public static partial class Editing
                     .Wrapped("List", args[1].Integer).Wrapped("List", first.Integer);
             if (name is "filter" or "sort_by" or "group_by" or "indices" or "partition" && args.Length == 2)
                 predicate = args[1].Apply?.Invoke(this, [first.Item]); // Visit a cursor inside a predicate/key.
-            if (first.Shape == "List" && count == 0 && args.Length == 1 &&
-                name is "first" or "last" or "average" or "min" or "max") return new Hint("", Shape: "List", Length: 0);
             if (name is "first" or "last" or "at")
             {
                 var selected = name == "first" || (name == "at" && args.Length == 2 && args[1].Integer == 0) ? first.Head : first.Item;

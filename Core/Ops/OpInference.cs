@@ -9,7 +9,9 @@ public static partial class Editing
         // or trees that matching adds around it.
         private Hint Invoke(Op op, Hint[] args)
         {
-            if (Select(op.Signatures, args) is not { } signature) return "";
+            // An empty list calls nothing, so the types next to it do not matter.
+            bool empty = Array.Exists(args, a => a is { Rank: > 0, Length: 0 });
+            if (Select(op.Signatures, empty ? Array.ConvertAll(args, _ => new Hint("")) : args) is not { } signature) return "";
             var bound = new Dictionary<string, Hint>(StringComparer.Ordinal);
             int lifted = 0;
             bool tree = false;
@@ -45,7 +47,7 @@ public static partial class Editing
                 if (!IsType(leaf) && (!bound.TryGetValue(leaf, out var known) || known.Kind == "")) bound[leaf] = output;
             }
             var result = signature.Result == "Tree" ? new Hint(args[0].Type, Shape: "Tree") : Resolve(signature.Result, bound);
-            for (int level = 0; level < lifted; level++) result = result.Wrapped("List");
+            for (int level = lifted; level > 0; level--) result = result.Wrapped("List", empty && level == 1 ? 0 : null);
             return tree && result.Shape != "Tree" ? result.AsBranch() : result;
         }
 
