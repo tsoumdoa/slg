@@ -58,6 +58,25 @@ internal sealed class TypedFunction
         }
     }
 
+    /// <summary>The first item in every argument has a type that its parameter takes.</summary>
+    internal bool Suits(object[] args)
+    {
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (ranks[i] < 0) continue;
+            var item = args[i];
+            while (item is object[] items)
+            {
+                if (items.Length == 0) break;
+                item = items[0];
+            }
+            string expected = Conversions.NameOf(Parameters[i].ParameterType).Replace("[]", "");
+            if (item is not object[] && Editing.IsType(expected) && expected != "Geometry"
+                && Conversions.Score(Conversions.KindOf(item), expected) < 0) return false;
+        }
+        return true;
+    }
+
     internal string Label(int index) => Snake(Parameters[index].Name!);
 
     internal string Describe()

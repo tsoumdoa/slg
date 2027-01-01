@@ -62,9 +62,15 @@ internal sealed class TypedOp
     {
         Shapes.CheckDepth(depth);
         if (TryInvoke(args) is { } direct) return direct;
+        // Several kits share a name, so first match around an overload for these types.
+        return Spread(args, depth, true) ?? Spread(args, depth, false) ?? throw Mismatch(args);
+    }
+
+    private object? Spread(object[] args, int depth, bool suited)
+    {
         foreach (var f in Functions)
         {
-            if (!f.Accepts(args.Length)) continue;
+            if (!f.Accepts(args.Length) || suited && !f.Suits(args)) continue;
             int shortest = int.MaxValue, count = 0;
             var deeper = new object[]?[args.Length];
             for (int i = 0; i < args.Length; i++)
@@ -87,7 +93,7 @@ internal sealed class TypedOp
             }
             return output;
         }
-        throw Mismatch(args);
+        return null;
     }
 
     private ArgumentException Mismatch(object[] args)

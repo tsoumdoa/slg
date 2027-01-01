@@ -35,6 +35,15 @@ public static class Conversions
         Result<T>.Valid = valid;
     }
 
+    /// <summary>One line per type, such as "Curve also Line Circle", for tools that run without the host.</summary>
+    internal static IEnumerable<string> Describe() =>
+        Converted.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => $"{c.Key} also {string.Join(' ', c.Value)}");
+
+    internal static void Learn(string line)
+    {
+        if (line.Split(" also ") is [var name, var others]) Converted.TryAdd(name, others.Split(' '));
+    }
+
     /// <summary>2 for the same type, 1 when it converts, otherwise -1.</summary>
     internal static int Score(string actual, string expected) => actual == expected ? 2
         : Converted.TryGetValue(expected, out var others) && Array.IndexOf(others, actual) >= 0 ? 1 : -1;

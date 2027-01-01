@@ -42,7 +42,7 @@ public static partial class Editing
                 // A point also works as a plane, but point.x stays a coordinate.
                 foreach (var s in property.Signatures)
                     foreach (string receiver in Receivers(s).Split(' ', StringSplitOptions.RemoveEmptyEntries))
-                        if (MemberType(name, receiver) == null) Add(receiver, name, s.Result, s.Result);
+                        if (MemberType(name, receiver) == null && !property.Except.Split(' ').Contains(receiver)) Add(receiver, name, s.Result, s.Result);
             }
 
             void Add(string receiver, string name, string type, string any)

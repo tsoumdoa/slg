@@ -49,6 +49,10 @@ public sealed class Op
     /// "(items: Item[], size) → Item[][]". Required for Native and Raw functions.</summary>
     public string[]? Shows { get; init; }
 
+    /// <summary>Types that lack this property although they convert to its parameter, such as "Line" for .area.
+    /// The editor does not offer it there.</summary>
+    public string Except { get; init; } = "";
+
     /// <summary>The example calls the Rhino kernel, so headless tests only compile it.</summary>
     public bool NeedsRhino { get; init; }
 
@@ -79,6 +83,6 @@ public sealed class Op
         if (parts.Length == 1) return parts[0];
         if (!parts.All(p => p.Matches)) throw new InvalidOperationException($"{parts[0].Name} has a Raw declaration, so it cannot gain overloads.");
         return new(parts[0].Name, parts[0].Help, parts[0].Example, parts.Where(p => p.IsTyped).SelectMany(p => p.functions).ToArray())
-            { parts = parts, NeedsRhino = parts[0].NeedsRhino };
+            { parts = parts, NeedsRhino = parts[0].NeedsRhino, Except = string.Join(' ', parts.Select(p => p.Except).Where(e => e.Length > 0)) };
     }
 }
