@@ -264,7 +264,8 @@ internal sealed class LambdaCompiler
     {
         if (known.TryGetValue((place.Home, call, null), out var found)) return found;
         var value = runtime.Eval(call, place.Env);
-        return value is Delegate or Tree ? null
+        // Every item gets its own Rhino object, as it would from the interpreter.
+        return value is Delegate or Tree || Kind.IsDisposable(Kind.Of(value)) ? null
             : Take((place.Home, call, null), i => new Slot.Constant(call, Kind.Of(value)) { Index = i, Home = place.Home }, value);
     }
 

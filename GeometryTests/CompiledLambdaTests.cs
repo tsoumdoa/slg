@@ -62,10 +62,20 @@ public class CompiledLambdaTests(ITestOutputHelper log)
         int compiled = 0, failed = 0;
         for (int seed = first; seed < first + cases; seed++)
         {
-            var (source, inputs) = new Generator(seed).Script();
-            string expected = Run(source, inputs, Interpreted, out _);
-            string actual = Run(source, inputs, Compiled, out bool used);
-            Assert.True(expected == actual, $"Seed {seed}\n{source}\n\nInterpreted: {Short(expected)}\nCompiled:    {Short(actual)}");
+            var generator = new Generator(seed);
+            string source = generator.Script();
+            var program = Parser.Parse(source);
+            var script = new Script(source, null, program);
+            string expected = "";
+            // The second solve changes every input and reuses the code of the first.
+            for (int solve = 1; solve <= 2; solve++)
+            {
+                var inputs = generator.Inputs();
+                expected = Run(() => Script.Compile(source).Run(inputs, Interpreted));
+                string actual = Run(() => script.Run(inputs, Compiled));
+                Assert.True(expected == actual, $"Seed {seed}, solve {solve}\n{source}\n\nInterpreted: {Short(expected)}\nCompiled:    {Short(actual)}");
+            }
+            bool used = HasCode(program);
             if (used) compiled++;
             if (expected.StartsWith("error", StringComparison.Ordinal)) failed++;
         }
@@ -76,17 +86,12 @@ public class CompiledLambdaTests(ITestOutputHelper log)
         static string Short(string text) => text.Length > 1500 ? text[..1500] : text;
     }
 
-    private static string Run(string source, Dictionary<string, object> inputs, IReadOnlyDictionary<string, object> library, out bool compiled)
+    private static string Run(Func<object> script)
     {
-        var program = Parser.Parse(source);
         LambdaProfile.Eager = true;
-        try { return Print(new Script(source, null, program).Run(inputs, library)); }
+        try { return Print(script()); }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or ArithmeticException) { return $"error {e.GetType().Name}: {e.Message}"; }
-        finally
-        {
-            LambdaProfile.Eager = false;
-            compiled = HasCode(program);
-        }
+        finally { LambdaProfile.Eager = false; }
     }
 
     private static bool HasCode(Expr? expr) => expr switch
@@ -119,7 +124,7 @@ public class CompiledLambdaTests(ITestOutputHelper log)
 
         private sealed record Local(string Name, string Type);
 
-        internal (string, Dictionary<string, object>) Script()
+        internal Dictionary<string, object> Inputs()
         {
             int count = random.Next(12) == 0 ? 4000 : random.Next(2, 14);
             var inputs = new Dictionary<string, object>
@@ -129,14 +134,20 @@ public class CompiledLambdaTests(ITestOutputHelper log)
                 ["xs"] = List(count, () => Number()), ["ps"] = List(count, () => new Point3d(Number(), Number(), Number())),
                 ["ts"] = List(count, () => "abc"[..random.Next(4)]), ["few"] = List(random.Next(4), () => new Point3d(Number(), Number(), 0))
             };
+            if (random.Next(10) == 0 && count < 100)
+                inputs["xs"] = new Tree(new Dictionary<string, object[]> { ["0"] = (object[])inputs["xs"], ["1"] = [], ["4"] = [2d, 3d] });
+            return inputs;
+        }
+
+        internal string Script()
+        {
             const string helpers = """
                 half = (n: Number) -> n / 2
                 lift = (p, by = k * 2) -> { up = p.z + by; point(p.x, p.y, up) }
                 size = overload((n: Number) -> n * n, (p: Point) -> distance_sq(p), (t: Text) -> 7)
                 apply = (f, v) -> f(v)
                 """;
-            string source = "distance_sq = q -> q.x * q.x + q.y * q.y\n" + helpers + "\n" + Loop();
-            return (source, inputs);
+            return "distance_sq = q -> q.x * q.x + q.y * q.y\n" + helpers + "\n" + Loop();
         }
 
         private double Number() => random.Next(14) switch
@@ -241,6 +252,9 @@ public class CompiledLambdaTests(ITestOutputHelper log)
                 };
             }
             if (random.Next(12) == 0) return $"if({F()}, {Value(type, scope, depth - 1)}, {Value(random.Next(8) == 0 ? "text" : type, scope, depth - 1)})";
+            // A loop inside the callback makes a closure for every item.
+            if (type == "number" && random.Next(25) == 0)
+                return $"{Pick("sum_by(range(3), ", "sum_by(few, ")}{Lambda([new("r" + names, Pick("number", "point"))], "number")})";
             if (random.Next(25) == 0) return $"cache {{ {Value(type, scope, depth - 1)} }}";
             if (random.Next(25) == 0) return $"(q -> {Value(type, [.. scope, new("q", "number")], depth - 1)})({N()})";
             switch (type)

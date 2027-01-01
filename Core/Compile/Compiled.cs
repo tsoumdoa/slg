@@ -174,7 +174,7 @@ internal abstract class Compiled(LambdaCode code, Runtime.Closure closure, objec
     internal abstract int Run(Source a, Source? b, int from, int to, Array results);
 
     /// <summary>Call it with its own result as the next first argument.</summary>
-    internal virtual int Fold(ref object state, object[] items, int from, object[]? states) => from;
+    internal virtual int Fold(ref object state, object[] items, int from, int to, object[]? states) => from;
 
     internal abstract bool TryCall(object a, object? b, [NotNullWhen(true)] out object? result);
 
@@ -287,7 +287,7 @@ internal sealed class Compiled<A, B, R>(LambdaCode code, Runtime.Closure closure
         return i;
     }
 
-    internal override int Fold(ref object state, object[] items, int from, object[]? states)
+    internal override int Fold(ref object state, object[] items, int from, int to, object[]? states)
     {
         // A state that changes its type needs the interpreter, or other code.
         if (typeof(A) != typeof(R) || state is not A current) return from;
@@ -295,7 +295,7 @@ internal sealed class Compiled<A, B, R>(LambdaCode code, Runtime.Closure closure
         int i = from;
         try
         {
-            for (; i < items.Length; i++)
+            for (; i < to; i++)
             {
                 bool done = false;
                 if (!source.Read<B>(i, out var item)) break;

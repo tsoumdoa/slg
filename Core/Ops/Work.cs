@@ -38,7 +38,7 @@ public static class Work
     internal static void For(int count, int cost, Action<int, int> body, bool threads)
     {
         if (count <= 0) return;
-        int portion = Math.Clamp(Portion / Math.Max(1, cost), 1, count);
+        int portion = PortionOf(count, cost);
         if (threads && count > 1 && (long)count * cost >= Worthwhile && Environment.ProcessorCount > 1
             && Spread(count, Math.Clamp(count / (8 * Environment.ProcessorCount), 1, portion), body)) return;
         for (int from = 0; from < count; from += portion)
@@ -47,6 +47,9 @@ public static class Work
             Runtime.Active?.Poll();
         }
     }
+
+    /// <summary>How many indices take about a millisecond.</summary>
+    internal static int PortionOf(int count, int cost) => Math.Clamp(Portion / Math.Max(1, cost), 1, count);
 
     // False when the work has to be repeated in order, so the first failing index reports its error whatever
     // the timing was.

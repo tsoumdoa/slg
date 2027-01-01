@@ -97,12 +97,13 @@ internal static class Each
         int i = 0;
         while (i < items.Length)
         {
-            if (items.Length - i > 1 && Callback.Find(function, items.Length - i, state.GetType(), items[i].GetType()) is { } code)
+            if (Callback.Find(function, items.Length - i, state.GetType(), items[i].GetType()) is { } code)
             {
-                int start = i;
-                i = code.Fold(ref state, items, i, states);
+                int start = i, end = i + Work.PortionOf(items.Length - i, code.Steps);
+                i = code.Fold(ref state, items, i, end, states);
                 Runtime.Active?.Charge(i - start, code.Steps);
-                if (i == items.Length) break;
+                Runtime.Active?.Poll();
+                if (i == end) continue;
             }
             state = (function as Raw)?.Target is Runtime.Closure closure ? closure.Interpret([state, items[i]]) : invoke(function, [state, items[i]]);
             if (states != null) states[i + 1] = state;
