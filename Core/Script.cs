@@ -99,7 +99,8 @@ public sealed partial class Script
         Visit(program, ModuleExports.ToImmutableHashSet().Union(found));
         return found;
 
-        void Visit(Expr expr, ImmutableHashSet<string> scope, bool receiver = false, bool callback = false)
+        // Where only data makes sense, a name is a wire even if a function also has it.
+        void Visit(Expr expr, ImmutableHashSet<string> scope, bool data = false, bool callback = false)
         {
             // A free name in a sibling expression can also be a lambda local.
             int start = order;
@@ -107,7 +108,7 @@ public sealed partial class Script
             {
                 // A direct pipe receiver such as plane |> out(frame) still
                 // denotes the input even after lowering the output binding.
-                Visit(let.Value, scope, receiver: let.Id.StartsWith('$'));
+                Visit(let.Value, scope, data: let.Id.StartsWith('$'));
                 if (seen.TryGetValue(let.Id, out var reference) && reference.Order >= start)
                     throw new FormatException($"{reference.Site.Location}: '{let.Id}' is used before its binding. Move the binding above this expression.");
                 scope = scope.Add(let.Id);
@@ -118,7 +119,7 @@ public sealed partial class Script
                 case Name { Id: "if" or "and" or "or" } n when !scope.Contains(n.Id):
                     throw new FormatException(Runtime.BareConditional(n));
                 case Name n when !n.Id.StartsWith(':') && !n.Id.StartsWith('.') && !scope.Contains(n.Id)
-                    && (!known.Contains(n.Id) || receiver && n.Id == "plane"
+                    && (!known.Contains(n.Id) || data && !Runtime.Constants.Contains(n.Id)
                         || !callback && n.Id is "offset" or "mesh"):
                     if (!seen.ContainsKey(n.Id)) found.Add(n.Id);
                     seen[n.Id] = (n, order++);
@@ -133,23 +134,22 @@ public sealed partial class Script
                     break;
                 case Call call:
                     if (call.Target is not Name) Visit(call.Target, scope);
-                    // "plane" can be an input receiver in plane.x and plane |> ...
-                    // while plane(...) and map(points, plane) use the constructor.
-                    bool receives = call.IsPipe || call.Target is Name member && member.Id.StartsWith('.');
-                    // Offset and mesh are common GH input names predating these functions.
-                    // Only the built-in owns callback slots. A local or module
-                    // function with the same name can take ordinary wire data.
+                    // In plane.x, plane |> ... and radius * 2 the name can only be data, while
+                    // plane(...) and map(points, plane) use the function. A branch of if, a list
+                    // or an argument of your own function can hold either, so the function wins.
                     bool builtin = call.Target is Name op && !scope.Contains(op.Id);
+                    bool takesData = builtin && call.Target is not Name { Id: "if" or "overload" };
                     for (int i = 0; i < call.Args.Length; i++)
                     {
-                        Visit(call.Args[i], scope, receives && i == 0, builtin && call.IsCallback(i));
+                        bool slot = builtin && call.IsCallback(i);
+                        Visit(call.Args[i], scope, takesData && !slot || call.IsPipe && i == 0, slot);
                     }
                     break;
                 case Items items:
                     foreach (var value in items.Values) Visit(value, scope);
                     break;
                 case Outputs outputs:
-                    foreach (var value in outputs.Values) Visit(value, scope);
+                    foreach (var value in outputs.Values) Visit(value, scope, data: true);
                     break;
             }
         }
@@ -238,6 +238,9 @@ internal sealed class Runtime : IDisposable
     private static readonly string[] Operators = ["+", "-", "*", "/", "%", "==", "!=", "<", ">", "<=", ">=", "neg"];
     private static readonly string[] InstanceBuiltinNames =
         ["overload", "longest", "shortest", "cycle", "strict", "branches", "map", "filter", "sort_by"];
+    /// <summary>Built-in names that hold data, so they never become sockets.</summary>
+    internal static readonly FrozenSet<string> Constants = new[]
+        { "true", "false", "pi", "meter", "origin", "x", "y", "z", "world_xy", "world_yz", "world_zx" }.ToFrozenSet(StringComparer.Ordinal);
 
     private static readonly object BoxedTrue = true;
     private static readonly object BoxedFalse = false;
@@ -305,6 +308,7 @@ internal sealed class Runtime : IDisposable
             .Concat(DefaultOperators.Keys)
             .Concat(InstanceBuiltinNames)
             .Concat(host.Keys)
+            .Concat(Catalog.CoreFunctions.Keys)
             .Concat(Extensions.Keys);
 
     public Runtime(IReadOnlyDictionary<string, object>? library, SolveCache? cache = null, CachePlan? plan = null)
@@ -444,6 +448,7 @@ internal sealed class Runtime : IDisposable
         builder.UnionWith(DefaultOperators.Keys);
         builder.UnionWith(InstanceBuiltinNames);
         builder.UnionWith(ext.Keys);
+        builder.UnionWith(Catalog.CoreFunctions.Keys);
         return builder.ToImmutable();
     }
 
@@ -531,6 +536,7 @@ internal sealed class Runtime : IDisposable
         || TryOperator(id, out value)
         || TryInstanceBuiltin(id, out value)
         || host.TryGetValue(id, out value)
+        || Catalog.CoreFunctions.TryGetValue(id, out value)
         || Extensions.TryGetValue(id, out value);
 
     private static void Arity(string name, object[] args, int n)
@@ -1132,10 +1138,6 @@ internal sealed class Runtime : IDisposable
             }
 
             var fn = ResolveCallable(call.Target, env);
-            if (fn is not (Native or Raw) && call.Target is Name shadow && env.ContainsKey(shadow.Id)
-                && TryGlobal(shadow.Id, out var original) && original is Native or Raw)
-                throw new InvalidOperationException($"'{shadow.Id}' is a {ArgumentType(fn)} here. Rename the binding that hides the built-in function.");
-
             bool builtinRaw = fn is Raw && call.Target is Name opName && !env.ContainsKey(opName.Id);
             if (call.Args.Length == 1 && fn is Raw { Target: Closure singleClosure })
             {
@@ -1163,13 +1165,18 @@ internal sealed class Runtime : IDisposable
         }
     }
 
-    // GH sockets carry data. A socket named offset can still supply the
-    // distance in offset(profile, offset). Callable locals take precedence.
-    private object ResolveCallable(Expr expr, Scope env) =>
-        expr is Name { Id: "offset" or "mesh" or "plane" } target
-            && env.TryGetValue(target.Id, out var data) && data is not Delegate
-            && TryGlobal(target.Id, out var builtin)
-            ? builtin : Eval(expr, env);
+    // Data never hides a function. A socket named offset can supply the distance
+    // in offset(profile, offset). Callable locals take precedence over built-ins.
+    private object ResolveCallable(Expr expr, Scope env)
+    {
+        if (expr is not Name name) return Eval(expr, env);
+        if (env.TryGetValue(name.Id, out var fn) && fn is Delegate || TryGlobal(name.Id, out fn) && fn is Delegate)
+        {
+            Tick();
+            return fn;
+        }
+        return Eval(expr, env);
+    }
 
     private static InvalidOperationException Located(string message, Exception? cause = null)
     {

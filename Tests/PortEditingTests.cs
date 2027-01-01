@@ -132,7 +132,6 @@ public class PortEditingTests
     [InlineData("f = n -> { size = 1; width + size }; f(3)", "width", "size")]
     [InlineData("width + height", "width", "height")]
     [InlineData("width + x", "width", "x")]
-    [InlineData("width + abs(-1)", "width", "abs")]
     [InlineData("width + 1", "width", "lib")]
     [InlineData("width + 1", "width", "bad name")]
     [InlineData("width + 1", "missing", "w")]

@@ -7,6 +7,7 @@ public static partial class Editing
     private static bool SupportsReceiver(Overload candidate, string type, string kind, int rank)
     {
         if (kind.Length == 0) return true;
+        if (rank < candidate.Rank) return false;
         return candidate.Name switch
         {
             "mesh" or "polyline" or "loft" => rank > 0,

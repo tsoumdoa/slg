@@ -59,11 +59,3 @@ public sealed partial class Script
         }
     }
 }
-
-public static partial class Editing
-{
-    internal static readonly Lazy<string[]> CatalogNames = new(() => Signatures.Select(s => s.Name)
-        .Concat(Members.Values.SelectMany(v => v.Split(' ')).Select(x => "." + x))
-        .Concat(["origin", "x", "y", "z", "world_xy", "world_yz", "world_zx", "meter"]).Distinct().ToArray());
-    internal static string[] KnownOperations => CatalogNames.Value;
-}

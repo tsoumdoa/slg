@@ -75,7 +75,7 @@ public static partial class Editing
         }
 
         public bool IsCustom(string name) => Symbols.TryGetValue(name, out var choices)
-            && (choices.Length != 0 || name is not ("offset" or "plane" or "mesh"));
+            && (choices.Length != 0 || !IsFunction(name));
         public bool IsCallback(string op, int index) => index >= 0 && (Symbols.TryGetValue(op, out var choices)
             ? choices.Any(f => index < f.Types.Length && f.Types[index] == "Function")
             : op == "overload" || Call.IsCallback(op, index));

@@ -11,69 +11,6 @@ public static partial class Editing
     private const string Solid = "Brep Sphere Cylinder Box";
     private const string Geometry = SlgTypes.Geometry + " Geometry";
 
-    private static readonly FrozenDictionary<string, FrozenSet<string>> ReceiverSets =
-        new Dictionary<string, FrozenSet<string>>(StringComparer.Ordinal)
-        {
-            [Profile] = Profile.Split(' ').ToFrozenSet(StringComparer.Ordinal),
-            [Solid] = Solid.Split(' ').ToFrozenSet(StringComparer.Ordinal),
-            [Geometry] = Geometry.Split(' ').ToFrozenSet(StringComparer.Ordinal),
-            ["Point Plane"] = new[] { "Point", "Plane" }.ToFrozenSet(StringComparer.Ordinal),
-            ["Surface Brep"] = new[] { "Surface", "Brep" }.ToFrozenSet(StringComparer.Ordinal),
-            ["Line Curve"] = new[] { "Line", "Curve" }.ToFrozenSet(StringComparer.Ordinal),
-            ["Number Point Vector"] = new[] { "Number", "Point", "Vector" }.ToFrozenSet(StringComparer.Ordinal),
-            ["Text Number Boolean"] = new[] { "Text", "Number", "Boolean" }.ToFrozenSet(StringComparer.Ordinal)
-        }.ToFrozenDictionary(StringComparer.Ordinal);
-
-    private sealed class Overload
-    {
-        public string Signature { get; }
-        public string Receivers { get; }
-        public string Name { get; }
-        public int Arity { get; }
-        public string PipeSignature { get; }
-        public bool HasSameType { get; }
-        public bool IsLinePreserving { get; }
-        private readonly string? singleReceiver;
-        private readonly FrozenSet<string>? receiverSet;
-
-        public Overload(string signature, string receivers = "")
-        {
-            Signature = signature;
-            Receivers = receivers;
-            int open = signature.IndexOf('(');
-            int close = signature.IndexOf(')');
-            Name = signature[..open];
-            Arity = signature.AsSpan(0, close).Count(',') + 1;
-            int comma = signature.IndexOf(',', open, close - open);
-            var rest = signature.AsSpan(comma < 0 ? close : comma + 1).TrimStart();
-            if (rest.StartsWith("]")) rest = rest[1..].TrimStart();
-            PipeSignature = string.Concat(signature.AsSpan(0, open + 1), rest);
-            HasSameType = signature.Contains("→ same type", StringComparison.Ordinal);
-            IsLinePreserving = Name is "trim" or "reverse_curve" or "split_curve";
-            if (receivers.Length > 0)
-            {
-                if (!receivers.Contains(' ')) singleReceiver = receivers;
-                else receiverSet = ReceiverSets.TryGetValue(receivers, out var shared)
-                    ? shared : receivers.Split(' ').ToFrozenSet(StringComparer.Ordinal);
-            }
-        }
-
-        public bool Accepts(string type) => type.Length == 0 ||
-            (singleReceiver == null && receiverSet == null) ||
-            (singleReceiver != null ? type == singleReceiver : receiverSet!.Contains(type));
-
-        public string Describe(bool pipe, string receiver)
-        {
-            string text = pipe ? PipeSignature : Signature;
-            if (receiver.Length != 0)
-            {
-                if (HasSameType) text = text.Replace("→ same type", "→ " + receiver);
-                if (IsLinePreserving && receiver == "Line") text = text.Replace("→ Curve", "→ Line");
-            }
-            return text;
-        }
-    }
-
     private static readonly Overload[] Signatures =
     [
         new("point(x, y, [z]) → Point", "Number"), new("point(vector: Vector) → Point", "Vector"),
@@ -207,40 +144,16 @@ public static partial class Editing
         _ => "Number"
     };
 
-    private static readonly FrozenDictionary<string, Overload[]> SignaturesByName =
-        Signatures.GroupBy(s => s.Name, StringComparer.Ordinal)
-            .ToFrozenDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
-
-    private static readonly FrozenDictionary<string, FrozenSet<string>> MemberSets =
-        Members.ToFrozenDictionary(
-            kv => kv.Key,
-            kv => kv.Value.Split(' ').ToFrozenSet(StringComparer.Ordinal),
-            StringComparer.Ordinal);
-
-    private static readonly FrozenSet<string> AllMembers =
-        Members.Values.SelectMany(v => v.Split(' ')).ToFrozenSet(StringComparer.Ordinal);
-
-    private static readonly FrozenDictionary<string, string[]> MemberCompletions =
-        Members.ToFrozenDictionary(
-            kv => kv.Key,
-            kv => kv.Value.Split(' ').Distinct(StringComparer.Ordinal)
-                .Select(m => m + " → " + MemberType(m, kv.Key)).ToArray(),
-            StringComparer.Ordinal);
-
-    private static readonly string[] AllMemberCompletions =
-        Members.Values.SelectMany(v => v.Split(' ')).Distinct(StringComparer.Ordinal)
-            .Select(m => m + " → " + MemberType(m, "")).ToArray();
-
     private static readonly string[] BuiltinConstants =
         ["origin", "x", "y", "z", "world_xy", "world_yz", "world_zx", "pi", "true", "false", "not", "out", "cache"];
 
     public static IReadOnlyList<string> TypeNames => SlgTypes.Names;
 
     public static IReadOnlyList<string> MembersOf(string type) =>
-        MemberCompletions.TryGetValue(type, out var members) ? members : [];
+        Known.MemberCompletions.TryGetValue(type, out var members) ? members : [];
 
     public static bool HasMember(string type, string member) =>
-        MemberSets.TryGetValue(type, out var set) && set.Contains(member);
+        type.Length > 0 && Known.MemberType(member, type) != null;
 
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
 
@@ -329,13 +242,13 @@ public static partial class Editing
 
             var signatures = CustomSignaturesFor(localScope, name);
             bool custom = signatures.Length > 0;
-            if (!custom && !localScope.IsCustom(name) && SignaturesByName.TryGetValue(name, out var builtins))
+            if (!custom && !localScope.IsCustom(name) && Known.ByName.TryGetValue(name, out var builtins))
                 signatures = builtins;
             if (signatures.Length == 0) { commas = 0; firstComma = secondComma = -1; continue; }
 
             var beforeSpan = code.AsSpan(0, tokenStart).TrimEnd();
             bool pipe = beforeSpan.EndsWith("|>", StringComparison.Ordinal);
-            if (signatures.Length == 1 && !signatures[0].HasSameType && !signatures[0].IsLinePreserving)
+            if (signatures.Length == 1 && !signatures[0].FollowsReceiver)
                 return signatures[0].Describe(pipe, "");
 
             string before = beforeSpan.ToString();
@@ -584,8 +497,8 @@ public static partial class Editing
         if (leftSpan.Length > 0 && leftSpan[^1] == '.')
         {
             string type = receiver = Receiver(left, types, out _, module);
-            if (type.Length != 0 && !MemberCompletions.ContainsKey(type)) return [];
-            var pool = type.Length != 0 ? MemberCompletions[type] : AllMemberCompletions;
+            if (type.Length != 0 && !Known.HasMembers(type)) return [];
+            var pool = type.Length != 0 ? Known.MemberCompletions[type] : Known.AllMemberCompletions;
             if (word.Length > 3 && "middle".StartsWith(word, StringComparison.OrdinalIgnoreCase)) word = "mid";
             return FilterPrefix(pool, word);
         }
@@ -653,9 +566,8 @@ public static partial class Editing
                     if (!pipe || overload.Accepts(kind)) Add(overload.Describe(pipe, receiverType));
                 }
             }
-            for (int i = 0; i < Signatures.Length; i++)
+            foreach (var sig in Known.Signatures)
             {
-                var sig = Signatures[i];
                 if (!sig.Name.StartsWith(word, StringComparison.OrdinalIgnoreCase)) continue;
                 if (!scope.IsCustom(sig.Name) && Compatible(sig))
                     Add(sig.Describe(pipe, receiverType));

@@ -1,0 +1,25 @@
+## Lengths and points
+point(1m, 20cm)
+=> (1000, 200, 0)
+
+plane(origin, :Y, :Z).z
+=> (1, 0, 0)
+
+circle(2).area / pi
+=> 4
+
+extrude(circle(1), :Z)
+=> native: Surface
+
+## A point works as a plane, and a polyline as a curve
+polygon(point(1, 0), 1, 4)
+=> Curve [(2, 0, 0), (1, 1, 0), (0, 0, 0), (1, -1, 0), (2, 0, 0)]
+
+[origin, point(5, 0)] |> polygon(1, 3) |> len()
+=> 2
+
+polygon(1, 2)
+=> error: at least 3 sides
+
+polygon(2, 6) |> move(:Z, 3)
+=> native: Curve

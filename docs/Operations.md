@@ -1,0 +1,84 @@
+# Adding an operation
+
+Every operation is declared once, as ordinary typed C# functions. Argument conversion, list and tree matching, completion, signature help, type inference, the F1 reference, insertion templates and callbacks all come from that declaration.
+
+```csharp
+new("polygon", "Draw a regular polygon inside a circle of the given radius.", "polygon(2m, 6)",
+    (double radius, int sides) => Polygon(Plane.WorldXY, radius, sides),
+    (Plane plane, double radius, int sides) => Polygon(plane, radius, sides)),
+```
+
+The arguments are the name, one sentence of help, a complete example script and one function per overload. Put the operation in the kit for its subject:
+
+| Project | Kits |
+| --- | --- |
+| `Core/Ops` (no Rhino) | `Numbers`, `Colors`, `Lists`, `Texts` |
+| `Grasshopper/Ops` | `Vectors`, `Curves`, `Surfaces`, `Meshes`, `Fields`, `Spatial` |
+
+Several kits can declare the same name. Their overloads combine, so `distance` can measure points in one kit and meshes in another. A name that starts with a dot is a property: `new(".edges", …, (PolyMesh mesh) => …)`.
+
+## Parameters
+
+| C# type | Consumes |
+| --- | --- |
+| `T` such as `double`, `Point3d` or `Curve` | One item. Lists and trees are matched around it. |
+| `int` | One whole number. Anything else is an error. |
+| `T[]`, `T[][]` | A list, or a list of rows. Deeper lists and tree branches are matched around it. |
+| `object`, `object[]` | One item, or a whole list of anything. |
+| `Shape` | Any geometry. Return a `Shape` to promise the same type back. |
+| `Func<Point3d, double>` | A function of the language. |
+| `Tree` | A whole tree. |
+| `Units` | Nothing. SLG supplies the model scale and a tolerance, and hides the parameter. |
+
+Optional parameters use ordinary C# defaults. Names appear in snake_case, so `toLow` reads `to_low`. Exact types win over converted ones: a Point also works as a Plane or a Vector, and a Line, Circle, Arc, Ellipse or Rectangle as a Curve. Register a new type or conversion in `HostTypes.cs`.
+
+When the derived signature says too little, describe the result with type variables. `Item` and `State` stand for any type and carry through to the result:
+
+```csharp
+new("window", "Slide a window over a list, one item at a time.", "window([1, 2, 3, 4], 2)", Window)
+    { Shows = ["(items: Item[], size) → Item[][]"] },
+```
+
+## Results and errors
+
+Return the plain value or an array. Results that are not finite are rejected for you. Throw `ArgumentException` with a short sentence that names the parameter and says what it needs, such as `radius must be positive.` The location in the script is added later.
+
+Never modify or return an argument. Lists and geometry still belong to the wire they came from. An operation that may find nothing returns an empty list. Call `ExpansionBudget.Reserve` before allocating from a count that the script controls.
+
+## Conventions
+
+- The value that flows through a pipe comes first. For shapes that is the base: a Point or a Plane.
+- Names are whole English words in snake_case. Each idea has one name and no aliases.
+- Angles are radians, since `45deg` already converts. Positions along something are `t` from 0 to 1.
+- A random operation takes `seed = 0` last and gives the same result on every machine.
+- Lengths are model units. Take a tolerance from `Units`, not from a constant.
+
+## Speed
+
+- Prefer a managed algorithm on `Point3d[]` to a call into Rhino for every item. Kernel calls are for what only the kernel can do, such as Booleans on solids.
+- Return `PolyPath` for polylines and `PolyMesh` for meshes. They are immutable plain arrays, can be kept by the solve cache and become Rhino geometry only on a wire. An overload for `PolyPath` next to one for `Curve` gives polylines a fast path.
+- Use a spatial index when the work grows with the square of the input. Use `Parallel.For` above a few thousand independent items, and never let the number of threads change a result.
+- Avoid LINQ and allocations inside the innermost loop.
+
+## Tests
+
+Add short scripts to `Tests/Idioms/*.txt`, or to `GeometryTests/Idioms/*.txt` when they need points or geometry. They document how the operation is meant to be used. The last line holds the printed result, part of an error message or the type of a result that needs Rhino:
+
+```text
+window([1, 2, 3, 4], 2) |> map(sum)
+=> [3, 5, 7]
+
+window([1, 2], 1.5)
+=> error: size must be a whole number
+
+extrude(circle(1), :Z)
+=> native: Surface
+```
+
+Both test projects run without Rhino. Geometry tests load the real RhinoCommon from NuGet, where points, vectors, planes, lines and transforms work but anything that calls the kernel throws `DllNotFoundException`. The examples of all operations run too. Set `NeedsRhino = true` when one calls the kernel.
+
+```powershell
+dotnet build Slg.sln -c Release
+dotnet test Tests -c Release --no-build
+dotnet test GeometryTests -c Release --no-build
+```

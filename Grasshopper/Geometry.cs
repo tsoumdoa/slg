@@ -167,7 +167,36 @@ public static class Geometry
         SolidOps.Register(lib);
         MeshOps.Register(lib);
         FaceOps.Register(lib);
+        foreach (var (name, value) in lib.ToArray()) lib[name] = ForRhino(value);
+        // Declared operations replace older functions. Members and operators extend them instead,
+        // since each type brings its own.
+        var units = new Units(modelUnitsPerMeter);
+        foreach (var op in Catalog.Ops)
+            lib[op.Name] = op.Bind(units, char.IsAsciiLetter(op.Name[0]) ? null : lib.GetValueOrDefault(op.Name) as Delegate);
         return lib.ToFrozenDictionary(StringComparer.Ordinal);
+    }
+
+    // The functions registered above only know Rhino's own curves and meshes.
+    private static object ForRhino(object value)
+    {
+        return value switch
+        {
+            Native native => (Native)(args => native(Convert(args))),
+            Raw raw => (Raw)(args => raw(Convert(args))),
+            _ => value
+        };
+
+        static object[] Convert(object[] items) => Array.Exists(items, IsManaged) ? Array.ConvertAll(items, Item) : items;
+        static bool IsManaged(object item) => item is PolyPath or PolyMesh || item is object[] items && Array.Exists(items, IsManaged)
+            || item is Tree tree && tree.Branches.Values.Any(branch => Array.Exists(branch, IsManaged));
+        static object Item(object item) => item switch
+        {
+            PolyPath path => path.ToCurve(),
+            PolyMesh mesh => mesh.ToMesh(),
+            object[] items => Convert(items),
+            Tree tree => new Tree(tree.Branches.Select(branch => KeyValuePair.Create(branch.Key, Convert(branch.Value)))),
+            _ => item
+        };
     }
 
     internal static string? TypeName(Type? type)
@@ -179,7 +208,8 @@ public static class Geometry
         if (type == typeof(Transform)) return "Transform";
         if (type == typeof(Color)) return "Color";
         if (type == typeof(string)) return "Text";
-        if (typeof(Mesh).IsAssignableFrom(type)) return "Mesh";
+        if (typeof(Mesh).IsAssignableFrom(type) || type == typeof(PolyMesh)) return "Mesh";
+        if (type == typeof(PolyPath)) return "Curve";
         if (typeof(Brep).IsAssignableFrom(type)) return "Brep";
         if (type == typeof(Sphere)) return "Sphere";
         if (type == typeof(Cylinder)) return "Cylinder";
@@ -300,7 +330,29 @@ public static class Geometry
         Ellipse ellipse => ellipse.ToNurbsCurve() ?? throw Expected("a valid ellipse"),
         Rectangle3d rectangle => new PolylineCurve(rectangle.ToPolyline()),
         Line line => new LineCurve(line),
+        PolyPath path => path.ToCurve(),
         _ => throw Expected("a curve, circle, rectangle, line, arc or ellipse")
+    };
+
+    /// <summary>The value as a polyline, or null when it is curved.</summary>
+    internal static PolyPath? AsPath(object profile) => profile switch
+    {
+        PolyPath path => path,
+        Line line => new PolyPath([line.From, line.To]),
+        Rectangle3d r => new PolyPath([r.Corner(0), r.Corner(1), r.Corner(2), r.Corner(3), r.Corner(0)]),
+        Curve curve when curve.TryGetPolyline(out var points) => new PolyPath([.. points]),
+        _ => null
+    };
+
+    /// <summary>A new Brep for a box, sphere, cylinder or surface. The caller owns it.</summary>
+    internal static Brep? AsBrep(object shape) => shape switch
+    {
+        Box box => Brep.CreateFromBox(box),
+        Sphere sphere => Brep.CreateFromSphere(sphere),
+        Cylinder cylinder when cylinder.IsFinite => Brep.CreateFromCylinder(cylinder, true, true),
+        BrepFace face => face.DuplicateFace(false),
+        Surface surface => surface.ToBrep(),
+        _ => null
     };
 
     internal static T WithCurve<T>(object profile, Func<Curve, T> evaluate)

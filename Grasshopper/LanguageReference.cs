@@ -23,7 +23,7 @@ internal sealed class LanguageReference : Form
     private readonly Label status = new() { AutoSize = true, ForeColor = Ink, Anchor = AnchorStyles.Left };
     private static readonly Lazy<Dictionary<string, (string Help, string Raw)>> RecipeMap = new(ParseRecipes);
     private static readonly ConcurrentDictionary<string, string> FormattedExamples = new(StringComparer.Ordinal);
-    private static readonly Lazy<Entry[]> Index = new(() => Catalog().ToArray());
+    private static readonly Lazy<Entry[]> Index = new(() => Entries().ToArray());
 
     private static Dictionary<string, (string Help, string Raw)> ParseRecipes()
     {
@@ -35,6 +35,8 @@ internal sealed class LanguageReference : Form
             if (first > 0 && second > first)
                 map[line[..first]] = (line[(first + 1)..second], line[(second + 1)..]);
         }
+        foreach (var op in Catalog.Ops)
+            if (char.IsAsciiLetter(op.Name[0])) map[op.Name] = (op.Help, op.Example);
         return map;
     }
 
@@ -202,7 +204,7 @@ internal sealed class LanguageReference : Form
         return base.ProcessCmdKey(ref msg, key);
     }
 
-    private static IEnumerable<Entry> Catalog()
+    private static IEnumerable<Entry> Entries()
     {
         yield return new("Start here", "SLG  /  Quick start\n\nCopy an example into a block. Ctrl+Enter applies it. Unbound values become sockets. Assign once per name and use // for comments. A final expression returns R. Use out for named outputs. A bare field like top means top: top. An explicit value changes only that output. To keep a connected result wire, write out { area from R: value } once. To view the result use Show output in Rhino.\n\nIn signatures, [ ] marks optional arguments and Point[] means a list of points.",
             "pads = point(range(5) * 2m, 0)\n  |> circle(400mm)\nout { geometry: pads, total: sum(pads.area) }");

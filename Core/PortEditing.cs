@@ -345,7 +345,7 @@ public static class PortEditing
             case Call call:
                 // Geometry functions can share a name with a data socket in callable slots.
                 bool builtin = call.Target is Name op && !scope.Contains(op.Id);
-                static bool Shared(Expr expr) => expr is Name { Id: "offset" or "mesh" or "plane" };
+                static bool Shared(Expr expr) => expr is Name name && Editing.IsFunction(name.Id);
                 if (!Shared(call.Target)) Walk(call.Target);
                 for (int i = 0; i < call.Args.Length; i++)
                     if (!(builtin && call.IsCallback(i) && Shared(call.Args[i]))) Walk(call.Args[i]);

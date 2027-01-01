@@ -469,6 +469,7 @@ internal static class CacheValues
         Double,
         Float,
         SafeValueType,
+        Immutable,
         InputSentinel
     }
 
@@ -494,6 +495,7 @@ internal static class CacheValues
             return TypeSafety.Primitive;
         if (type == typeof(MissingInput) || type == typeof(InvalidInput))
             return TypeSafety.InputSentinel;
+        if (typeof(IImmutable).IsAssignableFrom(type)) return TypeSafety.Immutable;
         if (!type.IsValueType || type == typeof(IntPtr) || type == typeof(UIntPtr) || type.IsPointer)
             return TypeSafety.Unsafe;
         if (!visiting.Add(type)) return TypeSafety.Unsafe;
@@ -545,7 +547,7 @@ internal static class CacheValues
             }
             if (item is Delegate or Runtime.GuardedInput) return false;
             var safety = Classify(item.GetType());
-            return safety is TypeSafety.Primitive or TypeSafety.Double or TypeSafety.Float or TypeSafety.SafeValueType;
+            return safety is TypeSafety.Primitive or TypeSafety.Double or TypeSafety.Float or TypeSafety.SafeValueType or TypeSafety.Immutable;
         }
     }
 
@@ -705,7 +707,7 @@ internal static class CacheValues
             return BitConverter.SingleToInt32Bits(fa) == BitConverter.SingleToInt32Bits((float)stored);
 
         var safety = Classify(type);
-        if (safety == TypeSafety.Unsafe) return false;
+        if (safety is TypeSafety.Unsafe or TypeSafety.Immutable) return false;
         if (safety == TypeSafety.SafeValueType)
             return ValueComparers.GetOrAdd(type, BuildValueComparer)(current, stored);
         return object.Equals(current, stored);

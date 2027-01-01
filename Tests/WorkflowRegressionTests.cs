@@ -56,7 +56,6 @@ public class WorkflowRegressionTests
     [Theory]
     [InlineData("chunk([1],0)", "positive chunk size")]
     [InlineData("\"n = \" + 3", "text(3)")]
-    [InlineData("sum = sum([3]); sum([1])", "hides the built-in")]
     public void ActionableErrors(string source, string expected) =>
         Assert.Contains(expected, Assert.Throws<InvalidOperationException>(() => Script.Compile(source).Run()).Message);
 }

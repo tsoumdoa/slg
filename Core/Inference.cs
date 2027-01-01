@@ -16,7 +16,7 @@ public static partial class Editing
 
     // An abstract value is a leaf type or a closure over other abstract values.
     // No host objects or runtime delegates participate in this interpreter.
-    internal sealed class TypeProbe(IReadOnlyDictionary<string, string>? types, bool probing = false,
+    internal sealed partial class TypeProbe(IReadOnlyDictionary<string, string>? types, bool probing = false,
         Action<Expr, int, string>? observe = null, Action<Lambda, string>? declaredReturn = null)
     {
         internal const string Cursor = "__slg_completion_receiver__";
@@ -138,7 +138,7 @@ public static partial class Editing
                 "Point3d" => "Point", "Vector3d" => "Vector", "Rectangle3d" => "Rectangle",
                 "Double" or "Integer" or "Int32" => "Number", "String" => "Text",
                 "Number" or "Boolean" or "Text" or "Surface" or "Transform" or "Geometry" => token,
-                _ => MemberSets.ContainsKey(token) ? token : ""
+                _ => Known.HasMembers(token) ? token : ""
             };
         }
 
@@ -183,7 +183,7 @@ public static partial class Editing
                             "pi" or "meter" => "Number",
                             "true" => new Hint("Boolean", Truth: true),
                             "false" => new Hint("Boolean", Truth: false),
-                            _ => new Hint("", (probe, args) => probe.Invoke(name.Id, args), Shape: SignaturesByName.ContainsKey(name.Id) ? "Function" : "")
+                            _ => new Hint("", (probe, args) => probe.Invoke(name.Id, args), Shape: IsFunction(name.Id) ? "Function" : "")
                         };
                     case Items items:
                         int itemCount = items.Values.Length;
@@ -245,12 +245,11 @@ public static partial class Editing
                         }
                         return new Hint("", Apply, lambda, "Function");
                     case Call call:
-                        // Mirror runtime function resolution for geometry names
-                        // that double as sockets, including built-in callback slots.
+                        // Mirror the runtime: data never hides a function where one is called.
                         Hint Function(Expr expr)
                         {
-                            if (expr is Name { Id: "offset" or "plane" or "mesh" } builtin
-                                && env.TryGetValue(builtin.Id, out var data) && data.Kind != "Function")
+                            if (expr is Name builtin && env.TryGetValue(builtin.Id, out var data)
+                                && data.Kind != "Function" && IsFunction(builtin.Id))
                                 return Visit(expr, env.Remove(builtin.Id), target: true);
                             return Visit(expr, env, target: true);
                         }
@@ -316,11 +315,8 @@ public static partial class Editing
             if (name.StartsWith('.'))
             {
                 string member = name[1..];
-                if (a.Length != 0 && (!MemberSets.TryGetValue(a, out var valid) || !valid.Contains(member))) return "";
-                if (!AllMembers.Contains(member)) return "";
                 // Mesh topology and trimmed Brep faces have different ranks and leaf types.
-                if (member == "faces" && a == "") return "";
-                string type = MemberType(member, a);
+                if (Known.MemberType(member, a) is not string type || type.Contains(" or ")) return "";
                 int brackets = 0;
                 for (int i = 0; i < type.Length; i++)
                     if (type[i] == '[') brackets++;
@@ -328,6 +324,7 @@ public static partial class Editing
                 return new Hint(Leaf(type), Shape: first.Shape == "Tree" ? "Tree" :
                     rank > 0 ? "List" : "", Nested: Math.Max(0, rank - 1));
             }
+            if (Catalog.Current.ByName.TryGetValue(name, out var op)) return Invoke(op, args);
             static int? Added(int? left, int? right) =>
                 left is int m && right is int n && m <= int.MaxValue - n ? m + n : null;
             int? count = first.Count;

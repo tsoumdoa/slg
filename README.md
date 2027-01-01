@@ -303,9 +303,10 @@ With the .NET 8 SDK or later, run from the repository root.
 ```powershell
 dotnet build Slg.sln -c Release
 dotnet test Tests -c Release --no-build
+dotnet test GeometryTests -c Release --no-build
 ```
 
-The plugin outputs are under `Grasshopper/bin/Release/net8.0`. Core tests run without Rhino. With Rhino 8 installed, run these additional checks in PowerShell 7 after the Release build.
+The plugin outputs are under `Grasshopper/bin/Release/net8.0`. Both test projects run without Rhino. [Adding an operation](docs/Operations.md) explains how functions are declared and tested. With Rhino 8 installed, run these additional checks in PowerShell 7 after the Release build.
 
 ```powershell
 pwsh -NoProfile -File tools/PanelSmoke.ps1

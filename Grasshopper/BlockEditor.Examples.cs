@@ -117,7 +117,7 @@ internal sealed partial class BlockEditor
             "move" => "move(world_yz, 40mm)",
             "range" when Has("(stop)") => "range(5)",
             "min" or "max" when Has("(a,") => $"{name}(3, 5)",
-            _ => LanguageReference.ExampleFor(name)
+            _ => Editing.Snippet(signature) ?? LanguageReference.ExampleFor(name)
         };
     }
 
@@ -126,6 +126,7 @@ internal sealed partial class BlockEditor
     private static string? PipeExample(string name, string signature, string type)
     {
         if (signature.StartsWith(name + "()", StringComparison.Ordinal)) return name + "()";
+        if (Editing.Snippet(signature) is string declared) return declared;
         bool face = type is "Brep" or "Surface" or "Mesh" or "Rectangle" or "Circle";
         string? args = name switch
         {

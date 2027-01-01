@@ -1,0 +1,47 @@
+using Xunit;
+
+namespace Slg;
+
+/// <summary>Everything the editor knows about a declared operation comes from its signature.</summary>
+public class OpEditorTests
+{
+    [Theory]
+    [InlineData("remap(3, 0, 10)", "Number")]
+    [InlineData("window([origin], 2)", "Point")]
+    [InlineData("window([\"a\"], 2) |> map(first)", "Text")]
+    [InlineData("iterate(origin, 3, p -> p)", "Point")]
+    [InlineData("iterate(origin, 3, p -> p).x", "Number")]
+    [InlineData("replace([\"a\"], \"a\", \"b\")", "Text")]
+    public void ResultTypesFollowTheSignature(string source, string type) =>
+        Assert.Equal(type, Editing.InferOutputs(source)["R"]);
+
+    [Theory]
+    [InlineData("r = remap([1, 2], 0, 10)\nr", "List<Number>")]
+    [InlineData("r = window([1, 2], 2)\nr", "List<List<Number>>")]
+    [InlineData("r = window(tree([[1, 2], [3]]), 2)\nr", "Tree<List<Number>>")]
+    [InlineData("r = remap(tree([[1, 2], [3]]), 0, 10)\nr", "Tree<Number>")]
+    [InlineData("r = iterate(1, 3, n -> [n])\nr", "List<Number>")]
+    public void HintsShowTheMatchedShape(string source, string type) =>
+        Assert.Equal(type, Editing.InferHints(source, null, out _).First(h => h.Name == "r").Type);
+
+    [Theory]
+    [InlineData("window(items: Item[], size) → Item[][]", "window([1, 2, 3, 4], 2)")]
+    [InlineData("window(size) → Number[][]", "window(2)")]
+    [InlineData("iterate(count, step: State -> State) → State[]", "iterate(5, n -> n * 2)")]
+    [InlineData("remap(n, low, high, [to_low = 0], [to_high = 1]) → Number", "remap(range(5), 0, 4)")]
+    [InlineData("len(items) → Number", null)]
+    public void InsertedCallsReuseTheExample(string signature, string? expected) =>
+        Assert.Equal(expected, Editing.Snippet(signature));
+
+    [Fact]
+    public void CompletionAndHelpUseTheSignature()
+    {
+        Assert.Contains("window(size) → Number[][]", Editing.Complete("[1, 2] |> win"));
+        Assert.Contains("window(items: Item[], size) → Item[][]", Editing.Complete("win"));
+        Assert.DoesNotContain("window(size) → Item[][]", Editing.Complete("3 |> win"));
+        Assert.Equal("remap(low, high, [to_low = 0], [to_high = 1]) → Number", Editing.Signature("3 |> remap("));
+        Assert.Contains("x → Number", Editing.Complete("iterate(origin, 3, p -> p."));
+        Editing.CompleteWithReceiver("iterate(1, 3, ", null, null, out _, null, out _, out bool callback);
+        Assert.True(callback);
+    }
+}
