@@ -1,0 +1,206 @@
+## A surface from a formula: rows of points become quads
+grid(3, 4, (r, c) -> point(c, r)) |> mesh_grid()
+=> Mesh 12 vertices 6 faces
+
+mesh_grid([[origin, point(1, 0)], [point(0, 1)]])
+=> error: Row 0 has 2 and row 1 has 1
+
+mesh_grid([[origin, point(1, 0)]])
+=> error: at least two rows
+
+## Vertices and faces
+m = mesh(rec(3, 2).corners, [[0, 1, 2, 3]])
+[len(m.vertices), m.area, m.normal.z]
+=> [4, 6, 1]
+
+mesh(rec(3, 2).corners, [[0, 1, 2], [0, 2, 3]]).faces
+=> [[0, 1, 2], [0, 2, 3]]
+
+mesh(rec(3, 2).corners, [[0, 1, 4]])
+=> error: face 0 needs integer indices from 0 to 3
+
+mesh(rec(3, 2).corners, [[0, 1, 3, 2]])
+=> error: face 0 is degenerate
+
+set_vertex(mesh(rec(3, 2).corners, [[0, 1, 2, 3]]), 2, point(4, 4)).area
+=> 10
+
+set_vertex(mesh(rec(3, 2).corners, [[0, 1, 2, 3]]), 4, origin)
+=> error: zero-based vertex index up to 3
+
+icosphere(1).normal
+=> error: Use .face_normals
+
+## A sphere, also for each of several centers
+icosphere(1)
+=> Mesh 162 vertices 320 faces
+
+[origin, point(5, 0)] |> icosphere(1, 0)
+=> [Mesh 12 vertices 20 faces, Mesh 12 vertices 20 faces]
+
+icosphere(0)
+=> error: radius must be positive
+
+icosphere(1, 9)
+=> error: level must be from 0 to 8
+
+## The smallest convex shape around points
+m = mesh_hull([origin, point(2, 0), point(0, 2), point(2, 2), point(1, 1), point(1, 1, 3)])
+[len(m.vertices), m.volume, m.solid]
+=> [5, 4, true]
+
+mesh_hull(rec(3, 2).corners)
+=> error: lie in one plane
+
+mesh_hull([origin, point(1, 0), point(0, 1)])
+=> error: at least four points
+
+## Joining keeps vertices apart until they are welded
+parts = mesh_grid(grid(3, 3, (r, c) -> point(c, r))) |> explode()
+joined = join_mesh(parts)
+[len(joined.vertices), len(weld(joined).vertices), len(joined.boundary), len(weld(joined).boundary)]
+=> [16, 9, 1, 1]
+
+join_mesh([])
+=> error: at least one mesh
+
+weld(icosphere(1), -1)
+=> error: tolerance must not be negative
+
+## Edges, borders and measures
+m = mesh_grid(grid(3, 4, (r, c) -> point(c, r)))
+[len(m.edges), len(m.boundary), m.closed, m.center]
+=> [17, 1, false, (1.5, 1, 0)]
+
+icosphere(1).boundary
+=> []
+
+mesh_grid(grid(3, 4, (r, c) -> point(c, r))).volume
+=> error: not closed. 10 edges have a face on one side only
+
+## Color by height
+m = mesh_grid(grid(2, 2, (r, c) -> point(c, r, c)))
+color_mesh(m, map(m.vertices, p -> if(p.z > 0.5, rgb(255, 0, 0), rgb(0, 0, 255)))).colors
+=> [#0000ff, #ff0000, #0000ff, #ff0000]
+
+color_mesh(icosphere(1, 0), [rgb(255, 0, 0), rgb(0, 0, 255)])
+=> error: has 12 vertices, so it needs 12 colors or a single one. Received 2.
+
+icosphere(1).colors
+=> []
+
+## Shaping
+mesh_hull([origin, :X, :Y, :Z]) |> subdivide_mesh(2)
+=> Mesh 50 vertices 48 faces
+
+subdivide_mesh(icosphere(1), 9)
+=> error: count must be from 0 to 8
+
+icosphere(1) |> smooth_mesh(5) |> subdivide_mesh() |> decimate(100)
+=> Mesh 52 vertices 100 faces
+
+smooth_mesh(icosphere(1), 1, 2)
+=> error: strength must be from 0 to 1
+
+decimate(icosphere(1), 0)
+=> error: face_count must be at least 1
+
+m = mesh_grid(grid(3, 4, (r, c) -> point(c, r))) |> thicken(0.5)
+[m.solid, m.volume]
+=> [true, 3]
+
+thicken(icosphere(1), 0)
+=> error: distance must not be zero
+
+mesh_grid(grid(3, 3, (r, c) -> point(c, r))) |> flip_mesh() |> triangulate()
+=> Mesh 9 vertices 8 faces
+
+icosphere(1) |> dual_mesh() |> len()
+=> 162
+
+fins = mesh([origin, point(0, 0, 1), point(1, 0), point(0, 1), point(-1, 0)], [[0, 1, 2], [0, 1, 3], [0, 1, 4]])
+dual_mesh(fins)
+=> error: More than two faces meet at 1 edge
+
+## Fill outlines. The second one is a hole.
+m = triangulate([polygon(2, 4), polygon(1, 4)])
+[m.area, len(m.boundary), m.center]
+=> [6, 2, (0, 0, 0)]
+
+triangulate(rec(3, 2)).area
+=> 6
+
+triangulate([rec(3, 2), rec(point(0, 0, 1), 1, 1)])
+=> error: Outline 1 is not in the plane of outline 0
+
+triangulate(line(origin, point(1, 0)))
+=> error: must be a closed curve
+
+## Shoot rays and measure. No hits give an empty list.
+box_mesh = mesh_hull([origin, point(2, 0), point(0, 2), point(2, 2)] |> map(p -> [p, p + :Z]) |> flatten())
+[raycast(box_mesh, point(-1, 1, 0.5), :X), raycast(box_mesh, point(-1, 1, 5), :X)]
+=> [[(0, 1, 0.5), (2, 1, 0.5)], []]
+
+raycast(icosphere(1), origin, vector(0, 0))
+=> error: nonzero finite direction
+
+slab = mesh_grid(grid(3, 3, (r, c) -> point(c, r))) |> thicken(1)
+[point(1, 1, 0.5), point(1, 1, 1), point(5, 1)] |> map(p -> contains(slab, p))
+=> [true, true, false]
+
+contains(mesh_grid(grid(3, 3, (r, c) -> point(c, r))), origin)
+=> error: not closed
+
+slab = mesh_grid(grid(3, 3, (r, c) -> point(c, r))) |> thicken(1)
+[distance(point(1, 1, 4), slab), closest_point(slab, point(1, 1, 4))]
+=> [3, (1, 1, 1)]
+
+closest_point(icosphere(1), [point(0, 0, 3), point(0, 0, -3)])
+=> [(0, 0, 1), (0, 0, -1)]
+
+## Other shapes keep their closest point and distance
+[closest_point(line(origin, point(10, 0)), point(4, 3)), distance(origin, point(3, 4))]
+=> [(4, 0, 0), 5]
+
+## Cuts
+slab = mesh_grid(grid(2, 2, (r, c) -> point(c, r))) |> thicken(1)
+section(slab, move(world_xy, :Z * 0.5))
+=> [Curve [(0, 0, 0.5), (1, 0, 0.5), (1, 1, 0.5), (0, 1, 0.5), (0, 0, 0.5)]]
+
+section(icosphere(1), move(world_xy, :Z * 5))
+=> []
+
+contours(mesh_grid(grid(2, 2, (r, c) -> point(c, r, c))), 0.5)
+=> [Curve [(0, 1, 0), (0, 0, 0)], Curve [(0.5, 1, 0.5), (0.5, 0, 0.5)], Curve [(1, 1, 1), (1, 0, 1)]]
+
+contours(icosphere(1), 0.5, :X) |> len()
+=> 3
+
+contours(icosphere(1), 0)
+=> error: spacing must be positive
+
+## A net that hangs from its four corners
+net = mesh_grid(grid(5, 5, (r, c) -> point(c, r)))
+hung = relax_mesh(net, [origin, point(4, 0), point(4, 4), point(0, 4)], vector(0, 0, -0.1), 1000)
+hung.vertices |> map(p -> p.z <= 0 and p.z > -1) |> all()
+=> true
+
+relax_mesh(icosphere(1), [], vector(0, 0, -1))
+=> error: at least one anchor
+
+relax_mesh(join_mesh([icosphere(1), icosphere(point(5, 0), 1)]), origin, vector(0, 0, -1))
+=> error: A part of the mesh has no anchor
+
+relax_mesh(icosphere(1), origin, vector(0, 0, -1), 0)
+=> error: stiffness must be positive
+
+## Offset points along the normals
+m = mesh_grid(grid(2, 2, (r, c) -> point(c, r)))
+move(m.vertices, m.normals * 2) |> map(p -> p.z)
+=> [2, 2, 2, 2]
+
+42 |> explode()
+=> error: explode
+
+42 |> flip_mesh()
+=> error: Expected flip_mesh(mesh: Mesh)

@@ -7,6 +7,10 @@ public static partial class Editing
 {
     private static Tables Known => Catalog.Current.Editor;
 
+    // These are declared for some types and still listed by hand for the others. Once every kit has
+    // declared its overloads, this goes together with the older tables.
+    internal static readonly string[] PartlyDeclared = ["closest_point", "distance", "explode"];
+
     /// <summary>A built-in function, as opposed to a constant, a member or an unknown name.</summary>
     internal static bool IsFunction(string name) => Known.ByName.ContainsKey(name);
 
@@ -27,7 +31,7 @@ public static partial class Editing
 
         internal Tables(Catalog.Snapshot catalog)
         {
-            Signatures = [.. Editing.Signatures.Where(s => !catalog.ByName.ContainsKey(s.Name)),
+            Signatures = [.. Editing.Signatures.Where(s => !catalog.ByName.ContainsKey(s.Name) || PartlyDeclared.Contains(s.Name)),
                 .. catalog.Ops.Where(op => char.IsAsciiLetter(op.Name[0])).SelectMany(op => op.Signatures).Select(s => new Overload(s, Receivers(s)))];
             ByName = Signatures.GroupBy(s => s.Name, StringComparer.Ordinal)
                 .ToFrozenDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);

@@ -328,7 +328,7 @@ public static partial class Editing
                 name is "first" or "last" or "average" or "min" or "max") return new Hint("", Shape: "List", Length: 0);
             // The host declares how operators treat its own types.
             static bool IsBasic(string type) => type is "" or "Number" or "Text" or "Boolean";
-            if (Catalog.Current.ByName.TryGetValue(name, out var op)
+            if (Catalog.Current.ByName.TryGetValue(name, out var op) && !PartlyDeclared.Contains(name)
                 && (char.IsAsciiLetter(name[0]) || !IsBasic(a) || !IsBasic(b))) return Invoke(op, args);
             static int? Added(int? left, int? right) =>
                 left is int m && right is int n && m <= int.MaxValue - n ? m + n : null;

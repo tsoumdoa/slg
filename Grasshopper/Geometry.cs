@@ -124,14 +124,13 @@ public static class Geometry
         QueryOps.Register(lib);
         SurfaceOps.Register(lib);
         SolidOps.Register(lib);
-        MeshOps.Register(lib);
         FaceOps.Register(lib);
         foreach (var (name, value) in lib.ToArray()) lib[name] = ForRhino(value);
-        // Declared operations replace older functions. Members and operators extend them instead,
-        // since each type brings its own.
+        // Declared operations replace older functions. One that only knows some types leaves the rest to
+        // the older function of its name.
         var units = new Units(modelUnitsPerMeter);
         foreach (var op in Catalog.Ops)
-            lib[op.Name] = op.Bind(units, char.IsAsciiLetter(op.Name[0]) ? null : lib.GetValueOrDefault(op.Name) as Delegate);
+            lib[op.Name] = op.Bind(units, lib.GetValueOrDefault(op.Name) as Delegate);
         return lib.ToFrozenDictionary(StringComparer.Ordinal);
     }
 

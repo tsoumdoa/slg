@@ -36,7 +36,6 @@ internal static class QueryOps
             case Sphere s:
                 result = s.Center + s.Radius * (point == s.Center ? s.EquatorialPlane.XAxis : VectorOps.Unit(point - s.Center));
                 break;
-            case Mesh m: result = m.ClosestPoint(point); break;
             case Brep b: result = b.ClosestPoint(point); break;
             case BrepFace face:
                 if (face.IsSurface)

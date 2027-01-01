@@ -83,8 +83,6 @@ internal sealed class GeometrySolveCache
         public BoundingBox? WorldBounds;
         public List<(PlaneKey Key, BoundingBox Box)>? PlaneBounds;
         public object[]? Vertices;
-        public object[]? VertexNormals;
-        public object[]? FaceNormals;
         // Owned by GeometrySolveCache.ownedTemporaries; never returned to callers.
         public Brep? TrimmedFacePatch;
     }
@@ -308,27 +306,6 @@ internal sealed class GeometrySolveCache
         if (computed.Length <= MaxCachedArrayLength)
         {
             entry.Vertices = computed;
-            return CloneArray(computed);
-        }
-        return computed;
-    }
-
-    internal static object[] MeshNormals(Mesh mesh, bool faces, Func<Mesh, bool, object[]> compute)
-    {
-        if (current is not { disposed: false } cache) return compute(mesh, faces);
-        var entry = cache.Entries.GetOrCreateValue(mesh);
-        var cached = faces ? entry.FaceNormals : entry.VertexNormals;
-        if (cached != null)
-        {
-            cache.Hits++;
-            return CloneArray(cached);
-        }
-        cache.Misses++;
-        var computed = compute(mesh, faces);
-        if (computed.Length <= MaxCachedArrayLength)
-        {
-            if (faces) entry.FaceNormals = computed;
-            else entry.VertexNormals = computed;
             return CloneArray(computed);
         }
         return computed;

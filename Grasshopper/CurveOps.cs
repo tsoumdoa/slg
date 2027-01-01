@@ -30,26 +30,22 @@ internal static class CurveOps
         Extend(lib, ".closed", item => item switch
         {
             Arc a => a.IsCircle, Ellipse or Circle or Rectangle3d => true,
-            Line => false, Mesh mesh => GeometrySolveCache.IsClosed(mesh, static m => m.IsClosed), _ => null
+            Line => false, _ => null
         });
         Extend(lib, ".solid", item => item switch
         {
-            Brep brep => GeometrySolveCache.IsSolid(brep, static b => b.IsSolid),
-            Mesh mesh => GeometrySolveCache.IsSolid(mesh, static m => m.IsSolid), _ => null
+            Brep brep => GeometrySolveCache.IsSolid(brep, static b => b.IsSolid), _ => null
         });
         Extend(lib, ".area", item => item switch
         {
             Brep b => GeometrySolveCache.Area(b, static brep => Area(AreaMassProperties.Compute(brep))),
             BrepFace face => GeometrySolveCache.Area(face, FaceArea),
-            Surface s => GeometrySolveCache.Area(s, SurfaceArea),
-            Mesh m => GeometrySolveCache.Area(m, static mesh => Area(AreaMassProperties.Compute(mesh))), _ => null
+            Surface s => GeometrySolveCache.Area(s, SurfaceArea), _ => null
         });
         Extend(lib, ".vertices", item => item switch
         {
-            Mesh m => GeometrySolveCache.Vertices(m, MeshVertices),
             Brep b => GeometrySolveCache.Vertices(b, BrepVertices), _ => null
         });
-        Extend(lib, ".faces", item => item is Mesh mesh ? MeshFaces(mesh) : null);
 
         var sample = (Native)lib["point_at"];
         lib["point_at"] = (Native)(args => args switch
@@ -110,33 +106,11 @@ internal static class CurveOps
             ?? throw new ArgumentException($"Unsupported geometry for {name}."));
     }
 
-    private static object[] MeshVertices(Mesh mesh)
-    {
-        var points = mesh.Vertices.ToPoint3dArray();
-        var result = new object[points.Length];
-        for (int i = 0; i < points.Length; i++) result[i] = points[i];
-        return result;
-    }
-
     private static object[] BrepVertices(Brep brep)
     {
         var vertices = brep.Vertices;
         var result = new object[vertices.Count];
         for (int i = 0; i < result.Length; i++) result[i] = vertices[i].Location;
-        return result;
-    }
-
-    private static object[] MeshFaces(Mesh mesh)
-    {
-        var faces = mesh.Faces;
-        var result = new object[faces.Count];
-        for (int i = 0; i < result.Length; i++)
-        {
-            var f = faces[i];
-            result[i] = f.IsTriangle
-                ? new object[] { (double)f.A, (double)f.B, (double)f.C }
-                : new object[] { (double)f.A, (double)f.B, (double)f.C, (double)f.D };
-        }
         return result;
     }
 
