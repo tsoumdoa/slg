@@ -1,4 +1,10 @@
 Written by GeometryTests from Grasshopper/Ops. Do not edit.
+Brep also Box Sphere Cylinder Surface
+Curve also Line Circle Arc Ellipse Rectangle
+Geometry also Line Curve Arc Ellipse Rectangle Circle Plane Point Surface Brep Mesh Box Sphere Cylinder
+Plane also Point
+Point also Vector
+Vector also Point
 
 *
   Multiply per coordinate.
