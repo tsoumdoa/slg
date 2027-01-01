@@ -19,7 +19,7 @@ public static class Catalog
         internal Editing.Tables Editor => editor ??= new Editing.Tables(this);
     }
 
-    private static readonly Op[] Core = [.. NumberKit.All, .. ColorKit.All, .. ListKit.All, .. TextKit.All];
+    private static readonly Op[] Core = [.. NumberKit.All, .. ColorKit.All, .. ListKit.All, .. StatisticsKit.All, .. TextKit.All];
     private static volatile Snapshot? current;
 
     // Without a host, such as in the command line tool, the editor still knows what the plug-in offers.

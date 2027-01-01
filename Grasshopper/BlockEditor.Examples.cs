@@ -187,6 +187,7 @@ internal sealed partial class BlockEditor
             "filter" or "partition" or "indices" => "item -> true",
             "sort_by" when type is not ("Text" or "Number") => "item -> 0",
             "map" or "sort_by" => "item -> item",
+            "fold" or "scan" when !signature.Contains("seed") => type == "Number" ? "(a, b) -> a + b" : "(a, b) -> b",
             "fold" or "scan" when type == "Vector" => "origin, (p, v) -> p + v",
             "fold" or "scan" when type == "Number" => "0, (total, n) -> total + n",
             "fold" or "scan" => "0, (count, item) -> count + 1",

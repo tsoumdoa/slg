@@ -51,7 +51,9 @@ public sealed record Lambda(string[] Parameters, Expr Body) : Expr
 public sealed record Call(Expr Target, Expr[] Args) : Expr
 {
     internal Name? Site { get; init; } = Target as Name;
-    internal bool IsCallback(int i) => Target is Name op && IsCallback(op.Id, i);
+    internal bool IsCallback(int i) => Target is Name op
+        // Without a seed the function moves up.
+        && (Args.Length == 2 && op.Id is "fold" or "scan" ? i == 1 : IsCallback(op.Id, i));
     public static bool IsCallback(string operation, int i) => operation switch
     {
         "min_by" or "max_by" or "sum_by" or "tabulate" => i == 1,

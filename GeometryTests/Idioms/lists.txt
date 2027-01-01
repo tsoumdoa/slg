@@ -1,0 +1,16 @@
+## Order points by row, then along the row
+[point(5, 1), point(2, 0), point(1, 1)] |> sort_by(p -> [p.y, p.x]) |> map(p -> p.x)
+=> [2, 1, 5]
+
+index_of([point(1, 2), point(3, 4)], point(3, 4))
+=> 1
+
+[point(0, 0), point(1, 0), point(0, 0)] |> distinct() |> len()
+=> 2
+
+## Combine any number of solids without a seed
+[box(1, 1, 1), box(2, 2, 0.5)] |> fold(union)
+=> native: Brep
+
+letter(range(3)).length
+=> [1, 1, 1]

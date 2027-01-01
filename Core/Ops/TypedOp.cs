@@ -51,11 +51,18 @@ internal sealed class TypedOp
         {
             var row = new object[args.Length];
             for (int i = 0; i < row.Length; i++)
-                row[i] = ReferenceEquals(args[i], tree) ? items : args[i] is Tree t ? t.Branches[path] : args[i];
-            var result = Spread(row, 0);
-            return result as object[] ?? [result];
+                row[i] = ReferenceEquals(args[i], tree) ? items : args[i] is Tree t ? Supply(t.Branches[path]) : args[i];
+            try
+            {
+                var result = Spread(row, 0);
+                return result as object[] ?? [result];
+            }
+            catch (ArgumentException e) { throw new ArgumentException($"Branch {{{path}}}: {e.Message}", e); }
         });
     }
+
+    // A branch with one value supplies that value, such as its own count for every branch.
+    private static object Supply(object[] branch) => branch is [not object[]] ? branch[0] : branch;
 
     // Match lists nested deeper than a parameter asks for, repeating the last item of a shorter one.
     private object Spread(object[] args, int depth)

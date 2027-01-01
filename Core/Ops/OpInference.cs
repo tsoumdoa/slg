@@ -15,12 +15,14 @@ public static partial class Editing
             var bound = new Dictionary<string, Hint>(StringComparer.Ordinal);
             int lifted = 0;
             bool tree = false;
+            // Beside a list or a function, a parameter for any value takes a list as that value.
+            bool whole = Array.Exists(signature.Parameters, p => p.Rank > 0 || p.IsCallback);
             for (int i = 0; i < args.Length; i++)
             {
                 var parameter = signature.Parameters[i];
                 if (parameter.IsCallback) continue;
                 tree |= args[i].Shape == "Tree" && parameter.Type != "Tree";
-                if (parameter.Leaves is not [var leaf] || leaf == "Tree") continue;
+                if (parameter.Leaves is not [var leaf, ..] || leaf == "Tree") continue;
                 if (IsType(leaf))
                 {
                     // Geometry keeps the type of whatever it receives.
@@ -30,12 +32,16 @@ public static partial class Editing
                 }
                 var item = args[i];
                 for (int level = 0; level < parameter.Rank; level++) item = item.Item;
-                if (parameter.Rank == 0 && op.Matches)
+                if (parameter.Rank == 0 && op.Matches && !whole)
                 {
                     lifted = Math.Max(lifted, item.Rank);
                     item = item.Type;
                 }
-                bound.TryAdd(leaf, item);
+                if (args[i] is { Rank: > 0, Length: 0 }) bound.TryAdd(leaf, item);
+                // Items of different types have no common one.
+                else if (bound.TryGetValue(leaf, out var other) && other.Kind != "" && (other.Type, other.Shape, other.Rank) != (item.Type, item.Shape, item.Rank))
+                    bound[leaf] = new Hint("");
+                else bound[leaf] = item;
             }
             for (int i = 0; i < args.Length; i++)
             {
