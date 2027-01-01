@@ -21,7 +21,7 @@ The marks lie at 0, 2, 4 and 5 meters. The two spans measure 1.25 and 3.75 meter
 | --- | --- |
 | `divide_length(profile, step)` | Points spaced by arc length. Includes the start and the open end, even when the last span is shorter. A closed curve has one seam point. Limit of 100,000 spans. |
 | `split_curve(profile, t)` | Two lines for a line, otherwise two curves. Use a normalized parameter strictly between 0 and 1. A closed profile splits at its seam and at `t`. A list of parameters produces independent pairs. |
-| `closest_point(geometry, point)` | One point on a profile, plane, sphere, mesh, surface or Brep. Rectangles use their boundary, lines use the finite segment and spheres use their surface. |
+| `closest_point(geometry, point)` | One point on a profile, plane, mesh, surface, Brep, box, sphere or cylinder. Rectangles use their boundary, lines use the finite segment and solids use their surface. |
 | `intersections(a, b[, tolerance])` | Points on the first profile, including both ends of an overlap. Separate events may share a point. No hits gives an empty list. |
 
 A **profile** can be a line, rectangle, circle, arc, ellipse or curve. Parameter fractions follow the profile domain, so a quarter of the parameter range can cover more or less than a quarter of its length.
@@ -62,7 +62,37 @@ Each output is a list of Breps. These calls consume a group of profiles as a uni
 | --- | --- |
 | `loft(profiles[, closed])` | Two or more ordered sections for a normal loft. With `true`, the loft connects back to the first section and requires at least three. This option does not cap the ends. |
 | `sweep(rail, sections[, tolerance])` | One rail and one or more cross sections placed in order along it. The sweep runs in open mode. |
+| `sweep(rail_a, rail_b, sections[, tolerance])` | Two rails that guide both sides of the sections. |
 | `planar(boundaries[, tolerance])` | A closed planar loop or a group of closed coplanar loops. Nested loops can define holes. Join open segments first. |
+| `surface(corners)` | Three or four points. |
+| `surface(rows)` | At least two rows of points with the same number in each. The surface goes smoothly through all of them. `u` runs from row to row and `v` along a row. |
+| `ruled(a, b)` | Two curves, connected by straight lines. |
+| `revolve(profile, axis[, angle])` | A curve and a line to turn it around. Without an angle it makes a full turn. |
+| `patch(curves)` | Curves that outline or cross one surface. The result comes close to them but need not touch them exactly. |
+
+## Read and divide a surface
+
+```slg
+wall = surface([
+  [origin, point(4m, 0), point(8m, 0)],
+  [point(0, 1m, 3m), point(4m, 2m, 3m), point(8m, 1m, 3m)]
+])
+out {
+  grid: divide_surface(wall, 4, 8),
+  frame: surface_frame(wall, 0.5, 0.5),
+  line: isocurve(wall, "v", 0.5)
+}
+```
+
+`u` and `v` always run from 0 to 1. A Brep with one face works wherever a surface does. For a Brep with more faces, pick one from `.faces`.
+
+| Call | What comes back |
+| --- | --- |
+| `surface_at(surface, u, v)`, `normal_at(surface, u, v)` | The point and the direction that the surface faces. A place outside the trims is an error. |
+| `surface_frame(surface, u, v)` | The plane that touches the surface there. Its x axis follows `u`. |
+| `surface_uv(surface, point)` | `[u, v]` of the nearest place. Ignores trims. |
+| `divide_surface(surface, u_count, v_count)` | Rows of points, one more in each direction than the count. Ignores trims. |
+| `isocurve(surface, "u" or "v", t)` | The curves that run along that direction. Holes split them, so the result is a list. |
 
 ## Subdivide a surface
 
@@ -92,8 +122,37 @@ The cutter extends beyond both faces to avoid coincident caps. The expected rema
 
 - `solid_extrude(profile, vector[, tolerance])` returns one closed Brep. Use a closed planar profile and a vector whose component normal to the profile exceeds the tolerance in magnitude.
 - `cap(surfaceOrBrep[, tolerance])` closes planar openings and requires a solid result. For example, `circle(1m) |> extrude(:Z * 2m) |> cap()` produces a capped cylinder as a Brep.
-- `union(a, b[, tolerance])`, `difference(a, b[, tolerance])` and `intersection(a, b[, tolerance])` accept closed Breps, boxes, spheres and finite cylinders. Each pair returns a **list of Breps**. Intersection or subtraction can leave zero pieces. Failed geometry calculations raise an error.
+- `union(a, b[, tolerance])`, `difference(a, b[, tolerance])` and `intersection(a, b[, tolerance])` accept closed Breps, boxes, spheres and finite cylinders. `union(solids)` joins a whole list at once, which is faster than one pair after another. Each call returns a **list of Breps**. Intersection or subtraction can leave zero pieces. Failed geometry calculations raise an error.
 - Use `.solid` to check a Brep before reading `.volume`. Use singular `intersection` for solid pieces and plural `intersections` for profile hits.
+- `box`, `sphere`, `cylinder`, `cone` and `torus` start at the origin, or at a point or plane given first. `pipe(curve, radius)` closes its ends. Along a line it gives a cylinder.
+- `thicken(surface, distance)` makes a solid from a surface. A negative distance goes to the other side.
+- `fillet_edges(solid, radius)` rounds all sharp edges.
+
+## Cut and measure solids
+
+```slg
+body = box(4m, 3m, 2m)
+ball = sphere(point(2m, 1.5m, 2m), 1m)
+probe = point(1m, 1m, 1m)
+out {
+  floors: contours(ball, 25cm),
+  inside: contains(body, probe),
+  gap: distance(probe, ball),
+  shell: to_mesh(body, 50cm)
+}
+```
+
+| Call | What comes back |
+| --- | --- |
+| `section(geometry, plane)` | The curves where the plane cuts. None gives an empty list. |
+| `contours(geometry, spacing[, direction])` | Curves at whole multiples of the spacing from the world origin, so separate shapes share their levels. They follow z unless a direction is given. |
+| `split_brep(brep, cutter)` | Open pieces, cut by another Brep or a plane. Without a cut the Brep comes back whole. Use `cap` to close the pieces. |
+| `contains(solid, point)` | `true` inside and on the surface of a closed solid. |
+| `distance(point, geometry)` | The distance to the surface, also from inside. |
+| `to_mesh(geometry[, size])` | One mesh. `size` is the longest edge. Boxes, spheres and cylinders become closed meshes of quads. |
+| `to_brep(geometry)`, `to_curve(profile)` | The same shape as a Rhino Brep or curve. |
+
+Boxes, spheres and cylinders answer `contains`, `closest_point`, `distance` and `to_mesh` by formula. Keep them as they are for large numbers of points, and turn them into Breps only for cuts.
 
 ## Build and edit a mesh
 
