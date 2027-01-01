@@ -33,20 +33,10 @@ public static class TreeAccess
             {
                 ExpansionBudget.Reserve(items.Length);
                 if (items.Length == 0) return Array.Empty<object>();
-                if (!filter)
-                {
-                    var mapped = new object[items.Length];
-                    for (int i = 0; i < items.Length; i++)
-                        mapped[i] = invoke(args[1], [items[i], BoxIndex(i)]);
-                    return mapped;
-                }
-                var kept = new List<object>();
-                for (int i = 0; i < items.Length; i++)
-                {
-                    if (Predicate(invoke(args[1], [items[i], BoxIndex(i)]), "filter_index"))
-                        kept.Add(items[i]);
-                }
-                return kept.Count == 0 ? Array.Empty<object>() : kept.ToArray();
+                var source = new Source(items);
+                return filter
+                    ? Each.Keep(items, Each.Call(args[1], items.Length, source, Source.Index, invoke, v => Predicate(v, "filter_index")))
+                    : Each.Call<object>(args[1], items.Length, source, Source.Index, invoke);
             }
 
             return args[0] is Tree tree
@@ -64,11 +54,7 @@ public static class TreeAccess
                 if (scan) ExpansionBudget.Reserve(items.Length + 1L);
                 object[]? states = scan ? new object[items.Length + 1] : null;
                 if (states != null) states[0] = state;
-                for (int i = 0; i < items.Length; i++)
-                {
-                    state = invoke(args[2], [state, items[i]]);
-                    if (states != null) states[i + 1] = state;
-                }
+                state = Each.Fold(args[2], items, state, states, invoke);
                 return states ?? state;
             }
             if (args[0] is not Tree tree) return Apply(Items(args[0]));
@@ -85,26 +71,38 @@ public static class TreeAccess
             int count = Math.Max(0, items.Length - 1);
             ExpansionBudget.Reserve(count);
             if (count == 0) return Array.Empty<object>();
-            var pairs = new object[count];
-            for (int i = 0; i < count; i++) pairs[i] = invoke(args[1], [items[i], items[i + 1]]);
-            return pairs;
+            return Each.Call<object>(args[1], count, new Source(items), new Source(items, 1), invoke);
         }));
         Add("flat_map", 2, args => PerBranch(args[0], items =>
         {
-            var result = new List<object>();
-            for (int i = 0; i < items.Length; i++)
+            int read = 0, total = 0;
+            void Count(object[] group)
             {
-                if (invoke(args[1], [items[i]]) is not object[] group)
-                    throw new ArgumentException($"flat_map expects a List from the callback at item {i}. Use map for a single value.");
+                read++;
                 ExpansionBudget.Reserve(group.Length);
-                result.AddRange(group);
             }
-            return result.Count == 0 ? Array.Empty<object>() : result.ToArray();
+            var groups = Each.Call(args[1], items, invoke, value =>
+            {
+                if (value is not object[] group)
+                    throw new ArgumentException($"flat_map expects a List from the callback at item {read}. Use map for a single value.");
+                Count(group);
+                return group;
+            }, Count);
+            foreach (var group in groups) total += group.Length;
+            var result = new object[total];
+            total = 0;
+            foreach (var group in groups)
+            {
+                group.CopyTo(result, total);
+                total += group.Length;
+            }
+            return result;
         }));
         Add("group_by", 2, args => PerBranch(args[0], items =>
         {
             ExpansionBudget.Reserve(items.Length);
-            return items.GroupBy(item => invoke(args[1], [item]), ItemEquality.Instance)
+            var keys = Each.Call<object>(args[1], items, invoke);
+            return Enumerable.Range(0, items.Length).GroupBy(i => keys[i], i => items[i], ItemEquality.Instance)
                 .Select(group => { ExpansionBudget.Reserve(1); return (object)group.ToArray(); }).ToArray();
         }));
         Add("concat", 2, args => Combine(args, false));

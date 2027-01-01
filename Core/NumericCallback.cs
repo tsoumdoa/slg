@@ -1,6 +1,7 @@
 namespace Slg;
 
-// Lower short, pure unary callbacks to a numeric stack program once per closure.
+// Lower short, pure unary callbacks to a numeric stack program once per closure. This costs next to
+// nothing, so it serves the loops that are too short for LambdaCompiler.
 // Only the final operation can produce a boolean. Everything else (including
 // division, units, free variables and host calls) keeps interpreter diagnostics.
 internal sealed class NumericCallback

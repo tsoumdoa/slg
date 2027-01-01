@@ -212,7 +212,7 @@ public sealed class SolveCache
         Runtime.Scope env,
         Runtime runtime,
         object result, bool explicitBlock,
-        int tickCost,
+        int tickCost, long work,
         int depthCost, long expansionCost, int sequenceCost)
     {
         RetainedNodes -= entries[slotIndex]?.Nodes ?? 0;
@@ -226,7 +226,7 @@ public sealed class SolveCache
             {
                 if (!env.TryGetValue(name, out var item)) continue;
                 size += UnwrapInput(item) switch { object[] list => list.Length, Tree tree => tree.Count, _ => 0 };
-                if (size >= 64 && tickCost <= size * 2) return;
+                if (size >= 64 && tickCost + work <= size * 2) return;
             }
         }
         if (!CacheValues.TryValidateResult(result, out long children)) return;

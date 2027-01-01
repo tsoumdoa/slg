@@ -564,12 +564,14 @@ public sealed class SolveCacheTests
 
         // Tick budget must still be charged on cache hits inside loops.
         var tickScript = Script.Compile("""
-            heavy = cache { range(500) |> map(x -> x * 2 + 1) |> sum() }
-            range(2000) |> map(i -> cache { range(500) |> map(x -> x * 2 + 1) |> sum() })
+            xs = range(2000)
+            range(10000) |> map(i -> cache { sum_by(xs, x -> x * 2 + 1) })
             """);
+        // A library that can change keeps callbacks in the interpreter, which looks the block up for every item.
+        var mutable = new Dictionary<string, object>();
         var tCache = new SolveCache();
         Assert.Contains("Evaluation budget exceeded",
-            Assert.Throws<InvalidOperationException>(() => tickScript.RunCached(null, null, tCache)).Message);
+            Assert.Throws<InvalidOperationException>(() => tickScript.RunCached(null, mutable, tCache)).Message);
     }
 
     [Fact]

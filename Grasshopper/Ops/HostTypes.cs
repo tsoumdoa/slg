@@ -18,9 +18,12 @@ internal static class HostTypes
     internal static void Register()
     {
         const string profiles = "Line Circle Arc Ellipse Rectangle";
-        Conversions.Register<Point3d>("Point", "Vector", v => v is Vector3d d ? new Point3d(d) : null, valid: p => p.IsValid);
-        Conversions.Register<Vector3d>("Vector", "Point", v => v is Point3d p ? new Vector3d(p) : null, valid: d => d.IsValid);
-        Conversions.Register<Plane>("Plane", "Point", v => v is Point3d p ? At(p) : null, valid: p => p.Origin.IsValid && p.ZAxis.IsValid);
+        Conversions.Register<Point3d>("Point", valid: p => p.IsValid);
+        Conversions.Register<Vector3d>("Vector", valid: d => d.IsValid);
+        Conversions.Register<Plane>("Plane", valid: p => p.Origin.IsValid && p.ZAxis.IsValid);
+        Conversions.Convert<Vector3d, Point3d>(d => new(d));
+        Conversions.Convert<Point3d, Vector3d>(p => new(p));
+        Conversions.Convert<Point3d, Plane>(At);
         Conversions.Register<Line>("Line", valid: l => l.IsValid);
         Conversions.Register<Circle>("Circle");
         Conversions.Register<Arc>("Arc");

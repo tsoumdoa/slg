@@ -9,7 +9,10 @@ internal sealed class TypedOp
     private readonly Delegate? fallback;
     private readonly bool takesTree;
 
+    private Lambda? one, two;
+
     internal Op Op { get; }
+    internal Units Units => units;
     internal TypedFunction[] Functions { get; }
     /// <summary>Native when every parameter takes one item, so the runtime's own matching applies.</summary>
     internal Delegate Callable { get; }
@@ -23,6 +26,11 @@ internal sealed class TypedOp
         takesTree = Functions.Any(f => f.TakesTree);
         Callable = Functions.Any(f => f.Collects) ? (Raw)InvokeLists : (Native)Invoke;
     }
+
+    /// <summary>The operation as a lambda, so passing its bare name to map compiles like calling it.</summary>
+    internal Runtime.Closure? AsClosure(int count) => Runtime.Active is not { } runtime ? null : new(runtime, count == 1
+        ? one ??= new(["a"], new Call(new Operation(this), [new Name("a")]))
+        : two ??= new(["a", "b"], new Call(new Operation(this), [new Name("a"), new Name("b")])), Runtime.Scope.Empty);
 
     private object Invoke(object[] args) => TryInvoke(args) ?? throw Mismatch(args);
 

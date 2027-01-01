@@ -35,6 +35,31 @@ public static class Conversions
         Result<T>.Valid = valid;
     }
 
+    private static readonly ConcurrentDictionary<(Type, Type), Delegate> Typed = new();
+
+    /// <summary>Let a value type work in place of another, such as a Point where a Vector is needed. Compiled
+    /// callbacks convert without boxing. Register both types first.</summary>
+    public static void Convert<TFrom, T>(Func<TFrom, T> convert) where TFrom : struct where T : struct
+    {
+        Typed[(typeof(TFrom), typeof(T))] = convert;
+        var others = Arg<T>.From;
+        Arg<T>.From = v => v is TFrom value ? convert(value) : others?.Invoke(v);
+        string name = NameOf(typeof(T)), from = NameOf(typeof(TFrom));
+        Converted[name] = [.. Converted.GetValueOrDefault(name, []), from];
+    }
+
+    internal static Delegate? Direct(Type from, Type to) => Typed.GetValueOrDefault((from, to));
+
+    /// <summary>Everything registered for a type, for code that only knows it at run time.</summary>
+    internal sealed record Rule(Func<object, object?>? From, Delegate? To, Delegate? Valid, Delegate Box);
+
+    internal static Rule Rules(Type type) =>
+        (Rule)typeof(Conversions).GetMethod(nameof(RulesOf), BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(type).Invoke(null, null)!;
+
+    private static Rule RulesOf<T>() => new(Arg<T>.From, Result<T>.To, Result<T>.Valid, Result<T>.Box);
+
+    internal static bool CanConvert(Type from, Type to) => Rules(to).From != null && Score(NameOf(from), NameOf(to)) > 0;
+
     /// <summary>2 for the same type, 1 when it converts, otherwise -1.</summary>
     internal static int Score(string actual, string expected) => actual == expected ? 2
         : Converted.TryGetValue(expected, out var others) && Array.IndexOf(others, actual) >= 0 ? 1 : -1;
@@ -75,6 +100,25 @@ internal static class Arg<T>
 
 internal static class Arg
 {
+    private delegate bool BoxedReader(object value, bool convert, out object? result);
+    private static readonly ConcurrentDictionary<Type, BoxedReader> Readers = new();
+
+    /// <summary>Read a value as a type that is only known at run time. Lists are read once per evaluation.</summary>
+    internal static bool TryRead(Type type, object value, bool convert, out object? result) => Readers.GetOrAdd(type, static t =>
+        typeof(Arg).GetMethod(nameof(Boxed), BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(t).CreateDelegate<BoxedReader>())
+        (value, convert, out result);
+
+    // A converted list must not pass for an exact one later.
+    private sealed class Loose<T>;
+
+    private static bool Boxed<T>(object value, bool convert, out object? result)
+    {
+        result = value is object[] && !Arg<T>.Shared
+            ? Derived.Of(value, convert ? typeof(Loose<T>) : typeof(Arg<T>), v => Arg<T>.Read(v, convert, out var read) ? read : null)
+            : Arg<T>.Read(value, convert, out var one) ? one : null;
+        return result != null;
+    }
+
     internal static Delegate Create(Type type, Type reader)
     {
         string method = type == typeof(double) ? nameof(Number)

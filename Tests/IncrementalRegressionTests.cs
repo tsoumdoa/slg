@@ -96,7 +96,8 @@ public sealed class IncrementalRegressionTests
         var fixedSite = Script.Compile("values |> map(v -> v - cache { average(values) })");
         var centered = (object[])fixedSite.RunCached(inputs, cache: cache)["R"];
         Assert.Equal(2499.5, centered[^1]);
-        Assert.Equal(4999, cache.Hits);
+        // Compiled callbacks evaluate what does not depend on the item once.
+        Assert.Equal((0, 2), (cache.Hits, cache.Misses));
         values[0] = 5000d;
         centered = (object[])fixedSite.RunCached(inputs, cache: cache)["R"];
         Assert.Equal(2498.5, centered[^1]);

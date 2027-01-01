@@ -188,7 +188,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
                 inputs.TryAdd(name, new MissingInput(name));
 
             using var queries = Geometry.BeginSolve();
-            var results = compiled.RunCached(inputs, library, solveCache);
+            var results = compiled.RunCached(inputs, library, solveCache, GH_Document.IsEscapeKeyDown);
             long evaluated = showPerformance ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             // Convert every result before publishing any of them.
             var trees = results.ToDictionary(pair => pair.Key, pair => OutputTree(pair.Key, pair.Value));
@@ -224,6 +224,13 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
                 int hits = solveCache.Hits + (GeometrySolveCache.Current?.Hits ?? 0);
                 performanceCaption = $"{total:0.000} ms · {hits} hits · outputs {publish:0.000} ms";
             }
+        }
+        catch (OperationCanceledException)
+        {
+            // Esc stops the whole definition, like in Grasshopper's own long components.
+            errorCaption = "Stopped with Esc. Recompute to try again.";
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Error, errorCaption);
+            OnPingDocument()?.RequestAbortSolution();
         }
         catch (Exception ex)
         {

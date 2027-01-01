@@ -37,6 +37,27 @@ public static class ExpansionBudget
         remainingPlusOne -= count;
     }
 
+    internal static bool TryReserve(long count)
+    {
+        if (remainingPlusOne == 0) return true;
+        if (count >= remainingPlusOne) return false;
+        remainingPlusOne -= count;
+        return true;
+    }
+
+    /// <summary>Run part of an evaluation on another thread and return what it reserved.</summary>
+    internal static long Measure(long allowance, Action body)
+    {
+        long outer = remainingPlusOne;
+        remainingPlusOne = allowance + 1;
+        try
+        {
+            body();
+            return allowance + 1 - remainingPlusOne;
+        }
+        finally { remainingPlusOne = outer; }
+    }
+
     internal static void Check(long count)
     {
         if (remainingPlusOne != 0 && (ulong)count >= (ulong)remainingPlusOne)

@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Globalization;
 
 namespace Slg;
@@ -115,8 +114,8 @@ public static class DataOps
             return Across(a, (b, row) =>
             {
                 ExpansionBudget.Reserve(b.Length);
-                return Enumerable.Range(0, b.Length)
-                    .Where(i => Flag(invoke(row[1], [b[i]]))).Select(i => (object)(double)i).ToArray();
+                var flags = Each.Call(row[1], b, invoke, Flag);
+                return Enumerable.Range(0, b.Length).Where(i => flags[i]).Select(i => (object)(double)i).ToArray();
             });
         }
 
@@ -148,22 +147,11 @@ public static class DataOps
         {
             if (a.Length != 2) throw Arity("tabulate", 2, a.Length);
             RequireCallable(a[1]);
-            var closure = a[1] is Raw { Target: Runtime.Closure c } ? c : null;
             object Make(object countValue)
             {
                 int count = Count(countValue, 100_000);
                 ReserveSequence(count);
-                if (count == 0) return Array.Empty<object>();
-                var result = new object[count];
-                if (closure != null)
-                {
-                    for (int i = 0; i < count; i++) result[i] = closure.CallOne((double)i);
-                }
-                else
-                {
-                    for (int i = 0; i < count; i++) result[i] = invoke(a[1], [(double)i]);
-                }
-                return result;
+                return Each.Call<object>(a[1], count, Source.Index, null, invoke);
             }
             return a[0] is object[] or Tree ? Shapes.Lift(row => Make(row[0]), [a[0]]) : Make(a[0]);
         }
@@ -172,7 +160,6 @@ public static class DataOps
         {
             if (a.Length != 3) throw Arity("grid", 3, a.Length);
             RequireCallable(a[2]);
-            var closure = a[2] is Raw { Target: Runtime.Closure c } ? c : null;
             object Make(object rowCount, object colCount)
             {
                 int rows = Count(rowCount, 100_000);
@@ -186,58 +173,8 @@ public static class DataOps
                     Array.Fill(result, Array.Empty<object>());
                     return result;
                 }
-                object[]? colBoxes = rows > 1 ? new object[cols] : null;
-                if (closure != null)
-                {
-                    var callArgs = new object[2];
-                    for (int i = 0; i < rows; i++)
-                    {
-                        var row = new object[cols];
-                        callArgs[0] = (double)i;
-                        if (colBoxes == null || i == 0)
-                        {
-                            for (int j = 0; j < cols; j++)
-                            {
-                                object colBox = (double)j;
-                                if (colBoxes != null) colBoxes[j] = colBox;
-                                callArgs[1] = colBox;
-                                row[j] = closure.Call(callArgs);
-                            }
-                        }
-                        else
-                        {
-                            for (int j = 0; j < cols; j++)
-                            {
-                                callArgs[1] = colBoxes[j];
-                                row[j] = closure.Call(callArgs);
-                            }
-                        }
-                        result[i] = row;
-                    }
-                }
-                else
-                {
-                    for (int i = 0; i < rows; i++)
-                    {
-                        var row = new object[cols];
-                        object rowBox = (double)i;
-                        if (colBoxes == null || i == 0)
-                        {
-                            for (int j = 0; j < cols; j++)
-                            {
-                                object colBox = (double)j;
-                                if (colBoxes != null) colBoxes[j] = colBox;
-                                row[j] = invoke(a[2], [rowBox, colBox]);
-                            }
-                        }
-                        else
-                        {
-                            for (int j = 0; j < cols; j++)
-                                row[j] = invoke(a[2], [rowBox, colBoxes[j]]);
-                        }
-                        result[i] = row;
-                    }
-                }
+                var cells = Each.Call<object>(a[2], rows * cols, new Source(divide: cols), new Source(modulo: cols), invoke);
+                for (int i = 0; i < rows; i++) result[i] = cells[(i * cols)..((i + 1) * cols)];
                 return result;
             }
             return a[0] is object[] or Tree || a[1] is object[] or Tree
@@ -250,48 +187,19 @@ public static class DataOps
             if (a.Length != 3) throw Arity("filter_map", 3, a.Length);
             RequireCallable(a[1]);
             RequireCallable(a[2]);
-            var predClosure = a[1] is Raw { Target: Runtime.Closure pc } ? pc : null;
-            var mapClosure = a[2] is Raw { Target: Runtime.Closure mc } ? mc : null;
             object[] Apply(object[] items)
             {
                 ExpansionBudget.Reserve(items.Length);
-                if (items.Length == 0) return Array.Empty<object>();
-                object[] buffer = ArrayPool<object>.Shared.Rent(items.Length);
-                int count = 0;
-                try
+                if (items.Length == 0) return [];
+                if (Each.TryCall<bool>(a[1], items) is { } flags) return Each.Call<object>(a[2], Each.Keep(items, flags), invoke);
+                // Alternate, so that an error in either function comes at its item.
+                var results = new List<object>();
+                foreach (var item in items)
                 {
-                    if (predClosure != null && mapClosure != null)
-                    {
-                        for (int i = 0; i < items.Length; i++)
-                        {
-                            var item = items[i];
-                            if (predClosure.CallOne(item) is not bool keep)
-                                throw new ArgumentException("filter_map expects a boolean predicate.");
-                            if (keep) buffer[count++] = mapClosure.CallOne(item);
-                        }
-                    }
-                    else
-                    {
-                        for (int i = 0; i < items.Length; i++)
-                        {
-                            var item = items[i];
-                            var ok = predClosure != null ? predClosure.CallOne(item) : invoke(a[1], [item]);
-                            if (ok is not bool keep)
-                                throw new ArgumentException("filter_map expects a boolean predicate.");
-                            if (keep)
-                                buffer[count++] = mapClosure != null ? mapClosure.CallOne(item) : invoke(a[2], [item]);
-                        }
-                    }
-                    if (count == 0) return Array.Empty<object>();
-                    var result = new object[count];
-                    Array.Copy(buffer, result, count);
-                    return result;
+                    if (invoke(a[1], [item]) is not bool keep) throw new ArgumentException("filter_map expects a boolean predicate.");
+                    if (keep) results.Add(invoke(a[2], [item]));
                 }
-                finally
-                {
-                    if (count > 0) Array.Clear(buffer, 0, count);
-                    ArrayPool<object>.Shared.Return(buffer, clearArray: false);
-                }
+                return results.ToArray();
             }
             return a[0] is Tree tree
                 ? tree.MapBranches((_, items) => Apply(items))
@@ -330,56 +238,26 @@ public static class DataOps
     private static object ExtremumBy(object[] items, object keyFn, Func<object, object[], object> invoke, bool findMax, string name)
     {
         if (items.Length == 0) return Array.Empty<object>();
-        var closure = keyFn is Raw { Target: Runtime.Closure c } ? c : null;
-        object Eval(object item) => closure != null ? closure.CallOne(item) : invoke(keyFn, [item]);
-        var firstKey = Eval(items[0]);
-        if (firstKey is string bestText)
+        bool text = false, first = true;
+        var keys = Each.Call(keyFn, items, invoke, key =>
         {
-            var bestItem = items[0];
-            for (int i = 1; i < items.Length; i++)
-            {
-                if (Eval(items[i]) is not string keyText)
-                    throw new ArgumentException($"{name} keys must be all Number or all Text.");
-                int cmp = string.CompareOrdinal(keyText, bestText);
-                if (findMax ? cmp > 0 : cmp < 0)
-                {
-                    bestText = keyText;
-                    bestItem = items[i];
-                }
-            }
-            return bestItem;
-        }
-        if (!TryFiniteNum(firstKey, out double bestNum))
-            throw new ArgumentException($"{name} keys must be all Number or all Text.");
-        var best = items[0];
+            if (first) (text, first) = (key is string, false);
+            return text && key is string ? key : !text && TryFiniteNum(key, out double n) ? n
+                : throw new ArgumentException($"{name} keys must be all Number or all Text.");
+        });
+        int best = 0;
         for (int i = 1; i < items.Length; i++)
         {
-            var key = Eval(items[i]);
-            if (!TryFiniteNum(key, out double keyNum))
-                throw new ArgumentException($"{name} keys must be all Number or all Text.");
-            if (findMax ? keyNum > bestNum : keyNum < bestNum)
-            {
-                bestNum = keyNum;
-                best = items[i];
-            }
+            int order = text ? string.CompareOrdinal((string)keys[i], (string)keys[best]) : ((double)keys[i]).CompareTo((double)keys[best]);
+            if (findMax ? order > 0 : order < 0) best = i;
         }
-        return best;
+        return items[best];
     }
 
     private static double SumBy(object[] items, object selector, Func<object, object[], object> invoke)
     {
-        if (items.Length == 0) return 0d;
         double total = 0d;
-        if (selector is Raw { Target: Runtime.Closure closure })
-        {
-            for (int i = 0; i < items.Length; i++)
-                total += Num(closure.CallOne(items[i]));
-        }
-        else
-        {
-            for (int i = 0; i < items.Length; i++)
-                total += Num(invoke(selector, [items[i]]));
-        }
+        foreach (double n in Each.Call(selector, items, invoke, Num, static n => Finite(n))) total += n;
         return Finite(total);
     }
 
@@ -410,12 +288,13 @@ public static class DataOps
         int count = invoke != null ? items.Length : items.Length == 0 || flags.Length == 0
             ? 0 : Math.Max(items.Length, flags.Length);
         ExpansionBudget.Reserve(count);
+        var chosen = invoke != null ? Each.Call(selector, items, invoke, Flag) : null;
         var yes = new List<object>();
         var no = new List<object>();
         for (int i = 0; i < count; i++)
         {
             var item = items[Math.Min(i, items.Length - 1)];
-            bool keep = Flag(invoke == null ? flags[Math.Min(i, flags.Length - 1)] : invoke(selector, [item]));
+            bool keep = chosen != null ? chosen[i] : Flag(flags[Math.Min(i, flags.Length - 1)]);
             if (keep) yes.Add(item);
             else if (!onlyTrue) no.Add(item);
         }
