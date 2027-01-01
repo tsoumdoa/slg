@@ -35,8 +35,15 @@ public static partial class Editing
             foreach (var (receiver, names) in Members)
                 foreach (string name in names.Split(' ')) Add(receiver, name, Editing.MemberType(name, receiver), Editing.MemberType(name, ""));
             foreach (var property in catalog.Ops.Where(op => op.Name.StartsWith('.')))
+            {
+                string name = property.Name[1..];
                 foreach (var s in property.Signatures)
-                    foreach (string receiver in Receivers(s).Split(' ')) Add(receiver, property.Name[1..], s.Result, s.Result);
+                    foreach (string receiver in s.Parameters[0].Leaves.Where(IsType)) Add(receiver, name, s.Result, s.Result);
+                // A point also works as a plane, but point.x stays a coordinate.
+                foreach (var s in property.Signatures)
+                    foreach (string receiver in Receivers(s).Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                        if (MemberType(name, receiver) == null) Add(receiver, name, s.Result, s.Result);
+            }
 
             void Add(string receiver, string name, string type, string any)
             {
@@ -47,7 +54,7 @@ public static partial class Editing
             MemberCompletions = members.ToFrozenDictionary(m => m.Key,
                 m => m.Value.Select(p => p.Key + " → " + p.Value).ToArray(), StringComparer.Ordinal);
             AllMemberCompletions = anyReceiver.Select(p => p.Key + " → " + p.Value).ToArray();
-            Names = [.. ByName.Keys, .. catalog.Ops.Select(op => op.Name), .. anyReceiver.Keys.Select(m => "." + m),
+            Names = [.. ByName.Keys, .. anyReceiver.Keys.Select(m => "." + m),
                 "origin", "x", "y", "z", "world_xy", "world_yz", "world_zx", "meter"];
             Names = Names.Distinct(StringComparer.Ordinal).ToArray();
         }

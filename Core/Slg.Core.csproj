@@ -6,4 +6,7 @@
     <Version>0.0.1-beta.5</Version>
     <RootNamespace>Slg</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Ops/Host.txt" LogicalName="Slg.Host.txt" />
+  </ItemGroup>
 </Project>

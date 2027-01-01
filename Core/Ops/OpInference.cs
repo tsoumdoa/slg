@@ -30,7 +30,7 @@ public static partial class Editing
                 }
                 var item = args[i];
                 for (int level = 0; level < parameter.Rank; level++) item = item.Item;
-                if (parameter.Rank == 0 && op.IsTyped)
+                if (parameter.Rank == 0 && op.Matches)
                 {
                     lifted = Math.Max(lifted, item.Rank);
                     item = item.Type;

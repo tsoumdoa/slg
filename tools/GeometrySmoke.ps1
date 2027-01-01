@@ -46,5 +46,5 @@ Assert-SlgFailure 'rec(3, 4) |> point_at(2)' '0 <= t <= 1'
 Assert-SlgFailure 'origin |> point_at(0.4)' 'curve, circle, rectangle or line'
 Assert-SlgFailure 'origin.diameter' '.diameter'
 Assert-SlgFailure 'circle(1e308 * 10)' 'positive radius'
-Assert-SlgFailure 'point(1e308 * 10, 0)' 'point('
+Assert-SlgFailure 'point(1e308 * 10, 0)' 'finite number'
 Write-Output "SLG geometry member, sampling, trim and diagnostic checks passed."

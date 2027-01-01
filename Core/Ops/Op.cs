@@ -29,7 +29,8 @@ public sealed class Op
 
     /// <param name="name">Name in the language. Start with a dot to declare a property.</param>
     /// <param name="help">One sentence for the reference.</param>
-    /// <param name="example">A complete script. The tests run it.</param>
+    /// <param name="example">A complete script that calls the first overload. The tests run it and the editor
+    /// inserts it as a template.</param>
     /// <param name="functions">One typed function per overload, or a single Native or Raw.</param>
     public Op(string name, string help, string example, params Delegate[] functions)
     {
@@ -51,8 +52,14 @@ public sealed class Op
     /// <summary>The example calls the Rhino kernel, so headless tests only compile it.</summary>
     public bool NeedsRhino { get; init; }
 
+    /// <summary>Only known from its description, because the host that runs it is not loaded.</summary>
+    internal bool IsDescribed { get; init; }
+
     internal bool IsTyped => functions[0] is not (Native or Raw);
-    internal TypedFunction[] Typed => typed ??= parts?.SelectMany(p => p.Typed).ToArray() ?? Array.ConvertAll(functions, f => new TypedFunction(f));
+    /// <summary>Lists are matched around its parameters.</summary>
+    internal bool Matches => IsTyped || IsDescribed;
+    internal TypedFunction[] Typed => typed ??= parts?.Where(p => p.IsTyped).SelectMany(p => p.Typed).ToArray()
+        ?? Array.ConvertAll(functions, f => new TypedFunction(f));
 
     // Derived on first use, after the host has named its types.
     internal OpSignature[] Signatures => signatures ??= parts != null ? parts.SelectMany(p => p.Signatures).DistinctBy(s => s.Text).ToArray()
@@ -70,8 +77,8 @@ public sealed class Op
     {
         var parts = declarations.ToArray();
         if (parts.Length == 1) return parts[0];
-        if (!parts.All(p => p.IsTyped)) throw new InvalidOperationException($"{parts[0].Name} has a Raw declaration, so it cannot gain overloads.");
-        return new(parts[0].Name, parts[0].Help, parts[0].Example, parts.SelectMany(p => p.functions).ToArray())
+        if (!parts.All(p => p.Matches)) throw new InvalidOperationException($"{parts[0].Name} has a Raw declaration, so it cannot gain overloads.");
+        return new(parts[0].Name, parts[0].Help, parts[0].Example, parts.Where(p => p.IsTyped).SelectMany(p => p.functions).ToArray())
             { parts = parts, NeedsRhino = parts[0].NeedsRhino };
     }
 }

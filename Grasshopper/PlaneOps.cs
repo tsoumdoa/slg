@@ -22,13 +22,6 @@ internal static class PlaneOps
         });
         lib[".origin"] = (Native)(args => args is [Plane p] ? p.Origin :
             throw new ArgumentException("Expected a plane for .origin."));
-        foreach (var key in new[] { ".x", ".y", ".z" })
-        {
-            var previous = (Native)lib[key];
-            lib[key] = (Native)(args => args is [Plane p]
-                ? key switch { ".x" => p.XAxis, ".y" => p.YAxis, _ => p.ZAxis }
-                : previous(args));
-        }
 
         lib["decompose_plane"] = (Native)(args => args is [Plane p]
             ? new object[] { p.Origin, p.XAxis, p.YAxis, p.ZAxis }

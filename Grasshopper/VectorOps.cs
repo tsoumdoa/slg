@@ -6,22 +6,6 @@ internal static class VectorOps
 {
     public static void Register(Dictionary<string, object> lib)
     {
-        var point = (Native)lib["point"];
-        var vector = (Native)lib["vector"];
-        lib["point"] = (Native)(args => args switch
-        {
-            [Vector3d v] when v.IsValid => new Point3d(v.X, v.Y, v.Z),
-            [double, double] or [double, double, double] => point(args),
-            _ => throw Expected("point(x, y[, z]) or point(vector)")
-        });
-        lib["vector"] = (Native)(args => args switch
-        {
-            [Point3d p] when p.IsValid => p - Point3d.Origin,
-            [Point3d a, Point3d b] when a.IsValid && b.IsValid => b - a,
-            [double, double] or [double, double, double] => vector(args),
-            _ => throw Expected("vector(x, y[, z]), vector(point) or vector(from: Point, to: Point)")
-        });
-
         lib["unit"] = (Native)(args => args is [Vector3d v] ? Unit(v) : throw Expected("unit(vector)"));
         lib["amplitude"] = (Native)(args => args is [Vector3d v, double n] && double.IsFinite(n)
             ? Unit(v) * n : throw Expected("amplitude(vector, length)"));

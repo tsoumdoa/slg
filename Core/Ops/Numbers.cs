@@ -6,7 +6,7 @@ internal static class NumberKit
     internal static readonly Op[] All =
     [
         new("abs", "The size of a number without its sign.", "abs(-3)", (double n) => Math.Abs(n)),
-        new("sqrt", "Square root.", "sqrt(16)", (double n) => Math.Sqrt(n)),
+        new("sqrt", "Square root.", "sqrt(25)", (double n) => Math.Sqrt(n)),
         new("floor", "Round down to a whole number.", "floor(2.7)", (double n) => Math.Floor(n)),
         new("ceil", "Round up to a whole number.", "ceil(2.2)", (double n) => Math.Ceiling(n)),
         new("round", "Round to a whole number or to a number of digits. Halves round away from zero.", "round(2.345, 2)",

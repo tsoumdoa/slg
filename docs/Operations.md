@@ -8,7 +8,7 @@ new("polygon", "Draw a regular polygon inside a circle of the given radius.", "p
     (Plane plane, double radius, int sides) => Polygon(plane, radius, sides)),
 ```
 
-The arguments are the name, one sentence of help, a complete example script and one function per overload. Put the operation in the kit for its subject:
+The arguments are the name, one sentence of help, a complete example script and one function per overload. The example calls the first overload, since the editor inserts it as a template. Put the operation in the kit for its subject:
 
 | Project | Kits |
 | --- | --- |

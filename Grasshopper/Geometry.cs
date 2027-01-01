@@ -37,47 +37,6 @@ public static class Geometry
             ["y"] = Vector3d.YAxis,
             ["z"] = Vector3d.ZAxis,
             ["origin"] = Point3d.Origin,
-            ["point"] = (Native)(args => args switch
-            {
-                [double x, double y] when Finite(x, y) => new Point3d(x, y, 0),
-                [double x, double y, double z] when Finite(x, y, z) => new Point3d(x, y, z),
-                _ => throw Expected("point(x, y[, z])")
-            }),
-            ["vector"] = (Native)(args => args switch
-            {
-                [double x, double y] when Finite(x, y) => new Vector3d(x, y, 0),
-                [double x, double y, double z] when Finite(x, y, z) => new Vector3d(x, y, z),
-                _ => throw Expected("vector(x, y[, z])")
-            }),
-            [".x"] = Coordinate(0),
-            [".y"] = Coordinate(1),
-            [".z"] = Coordinate(2),
-            ["+"] = (Native)(args => args switch
-            {
-                [Point3d p, Vector3d v] => p + v,
-                [Vector3d v, Point3d p] => p + v,
-                [Vector3d a, Vector3d b] => a + b,
-                _ => throw Expected("point + vector or vector + vector")
-            }),
-            ["-"] = (Native)(args => args switch
-            {
-                [Vector3d v] => -v,
-                [Point3d p, Vector3d v] => p - v,
-                [Point3d a, Point3d b] => a - b,
-                [Vector3d a, Vector3d b] => a - b,
-                _ => throw Expected("point - vector, point - point or vector - vector")
-            }),
-            ["*"] = (Native)(args => args switch
-            {
-                [Vector3d v, double n] => v * n,
-                [double n, Vector3d v] => v * n,
-                _ => throw Expected("vector * number or number * vector")
-            }),
-            ["/"] = (Native)(args => args switch
-            {
-                [Vector3d v, double n] when n != 0 => v / n,
-                _ => throw Expected("vector / nonzero number")
-            }),
             ["circle"] = (Native)(args => args switch
             {
                 [double r] when r > 0 && double.IsFinite(r) => new Circle(Point3d.Origin, r),
@@ -279,13 +238,6 @@ public static class Geometry
     private static Native Member(string name, Func<object, object?> read) => args =>
         args is [var value] ? read(value) ?? throw Expected($"a valid .{name} receiver, got {TypeName(value.GetType()) ?? value.GetType().Name}")
             : throw Expected($".{name} without arguments");
-
-    private static Native Coordinate(int index) => args => args switch
-    {
-        [Point3d p] => p[index],
-        [Vector3d v] => v[index],
-        _ => throw Expected("a point or vector for coordinate access")
-    };
 
     private static object Move(object[] args)
     {

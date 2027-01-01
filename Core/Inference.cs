@@ -326,7 +326,10 @@ public static partial class Editing
             }
             if (first is { Shape: "List", Count: 0 } && args.Length == 1 &&
                 name is "first" or "last" or "average" or "min" or "max") return new Hint("", Shape: "List", Length: 0);
-            if (Catalog.Current.ByName.TryGetValue(name, out var op)) return Invoke(op, args);
+            // The host declares how operators treat its own types.
+            static bool IsBasic(string type) => type is "" or "Number" or "Text" or "Boolean";
+            if (Catalog.Current.ByName.TryGetValue(name, out var op)
+                && (char.IsAsciiLetter(name[0]) || !IsBasic(a) || !IsBasic(b))) return Invoke(op, args);
             static int? Added(int? left, int? right) =>
                 left is int m && right is int n && m <= int.MaxValue - n ? m + n : null;
             int? count = first.Count;
@@ -460,10 +463,10 @@ public static partial class Editing
                 "plane" => "Plane", "interval" => "Interval", "arc" => "Arc", "ellipse" => "Ellipse",
                 "sphere" => "Sphere", "box" or "bounds" or "bounds_all" => "Box", "cylinder" => "Cylinder",
                 "translation" or "scaling" or "compose" => "Transform", "rgb" => "Color",
-                "point" or "point_at" or "divide" or "surface_at" or "local_point" => "Point",
+                "point_at" or "divide" or "surface_at" or "local_point" => "Point",
                 "normal_at" or "unit" or "amplitude" or "cross" or "project_vector" => "Vector",
                 "distance" or "angle" or "dot" => "Number",
-                "line" => "Line", "vector" => "Vector", "rec" => "Rectangle", "circle" => "Circle",
+                "line" => "Line", "rec" => "Rectangle", "circle" => "Circle",
                 "extrude" or "subdivide_uv" => "Surface",
                 "polyline" or "offset" or "join_curves" or "fillet" => "Curve",
                 "trim" or "reverse_curve" or "split_curve" => a == "Line" ? "Line" : "Curve",
@@ -474,12 +477,6 @@ public static partial class Editing
                 "len" or "sum" or "average" or "paths" => "Number",
                 "==" or "!=" or ">" or "<" or ">=" or "<=" => "Boolean",
                 "+" when a == "Text" && b == "Text" => "Text",
-                "+" when (a,b) is ("Point", "Vector") or ("Vector", "Point") => "Point",
-                "-" when a == "Point" && b == "Vector" => "Point",
-                "-" when a == "Point" && b == "Point" => "Vector",
-                "+" or "-" when a == "Vector" && b == "Vector" => "Vector",
-                "*" when (a,b) is ("Number", "Vector") or ("Vector", "Number") => "Vector",
-                "/" when a == "Vector" && b == "Number" => "Vector",
                 "+" or "-" or "*" or "/" or "%" when a == "Number" && b == "Number" => "Number",
                 "drop" or "mask" or "dispatch" or "partition"
                     or "-u" or "neg" or "move" or "rotate" or "lerp" or "transform" or "tree" or "take" or "chunk"
