@@ -71,6 +71,37 @@ Written by GeometryTests from Grasshopper/Ops. Do not edit.
   (a: Point, b: Vector) → Point
   (a: Vector, b: Point) → Point
 
+cell_noise
+  The distance to the nearest of many scattered points, one in every unit cube. It looks like cells or cracked earth.
+  cell_noise(point(1m, 2m) / 5m)
+  (point: Point, [seed = 0]) → Number
+
+curl_noise
+  A swirling direction, at most one unit long, for flow lines that never bunch up or end.
+  curl_noise(point(1m, 2m) / 5m)
+  (point: Point, [seed = 0]) → Vector
+
+fractal_noise
+  Noise with finer and finer detail, like clouds or terrain. It stays between -1 and 1, mostly within half of that.
+  fractal_noise(point(1m, 2m) / 5m)
+  (point: Point, [octaves = 4], [gain = 0.5], [lacunarity = 2], [seed = 0]) → Number
+
+hash
+  A random number from 0 to 1 that depends only on the point, for use inside a function.
+  hash(point(1, 2))
+  (point: Point, [seed = 0]) → Number
+
+lerp
+  Blend from one point or vector to another.
+  lerp(origin, point(4, 0), 0.5)
+  (a: Point, b: Point, t) → Point
+  (a: Vector, b: Vector, t) → Vector
+
+noise
+  Smooth random waves from -1 to 1, about one unit wide. Divide the point by a size for wider ones.
+  noise(point(1m, 2m) / 5m)
+  (point: Point, [seed = 0]) → Number
+
 point
   A position in space. Without z it lies on the world XY plane.
   point(1m, 2m, 3m)
@@ -82,6 +113,11 @@ polygon
   polygon(2m, 6)
   (radius, sides) → Curve
   (plane: Plane, radius, sides) → Curve
+
+ridged_noise
+  Detailed noise with sharp ridges, like mountains or veins. It runs from 0 to 1, with 1 on the ridges.
+  ridged_noise(point(1m, 2m) / 5m)
+  (point: Point, [octaves = 4], [gain = 0.5], [lacunarity = 2], [seed = 0]) → Number
 
 vector
   A direction with a length, from its coordinates or from one point to another.

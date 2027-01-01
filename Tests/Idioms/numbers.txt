@@ -1,0 +1,157 @@
+## Shaping single numbers
+[sign(-3), trunc(-2.7), fract(2.75), fract(-0.25)]
+=> [-1, -2, 0.75, 0.75]
+
+## mod wraps angles, while % keeps the sign of the number
+degrees(mod([-90deg, 45deg, 450deg], 360deg))
+=> [270, 45, 90]
+
+[mod(-7, 3), mod(7, -3), -7 % 3]
+=> [2, -2, -1]
+
+mod(5, 0)
+=> error: divisor must not be zero
+
+snap([7.3, -7.6, 1.2], 2.5)
+=> [7.5, -7.5, 0]
+
+snap(3, 0)
+=> error: step must be positive
+
+[exp(0), log(exp(2)), log(8, 2), log(1000, 10)]
+=> [1, 2, 3, 3]
+
+log(0)
+=> error: n must be positive
+
+log(5, 1)
+=> error: base must be positive and not 1
+
+exp(1000)
+=> error: not a finite number
+
+[sinh(0), cosh(0), tanh(100)]
+=> [0, 1, 1]
+
+## Without limits, clamp keeps 0 to 1
+clamp([-0.5, 0.5, 1.5])
+=> [0, 0.5, 1]
+
+clamp(12, 0, 10)
+=> 10
+
+clamp(5, 10, 0)
+=> error: low must not be greater than high
+
+## Transitions
+smoothstep([0, 2, 3, 4, 9], 2, 4)
+=> [0, 0, 0.5, 1, 1]
+
+smoothstep(1, 2, 2)
+=> error: low and high must be different
+
+range(8) |> ping_pong(3)
+=> [0, 1, 2, 3, 2, 1, 0, 1]
+
+ping_pong(1, -3)
+=> error: length must be positive
+
+ease([-1, 0, 0.25, 0.5, 1, 2])
+=> [0, 0, 0.0625, 0.5, 1, 1]
+
+map(["in", "out", "in_out", "back", "elastic", "bounce"], style -> ease([0, 0.5, 1], style))
+=> [[0, 0.125, 1], [0, 0.875, 1], [0, 0.5, 1], [0, 1.087698, 1], [0, 1.015625, 1], [0, 0.765625, 1]]
+
+ease(0.5, "smooth")
+=> error: style must be in, out, in_out, back, elastic or bounce
+
+## Blending through a list, like a graph mapper
+lerp(10, 20, [0, 0.25, 2])
+=> [10, 12.5, 30]
+
+linspace(0, 1, 5) |> ramp([0, 10, 0])
+=> [0, 5, 10, 5, 0]
+
+ramp([0, 0.1, 0.6, 2], [5, 10, 20], [0, 0.2, 1])
+=> [5, 7.5, 15, 20]
+
+## A repeated position makes a step
+ramp([0.49, 0.5], [0, 0, 1, 1], [0, 0.5, 0.5, 1])
+=> [0, 1]
+
+ramp(0.5, [[0, 1], [0, 10]])
+=> [0.5, 5]
+
+ramp(0.5, [1, 2, 3], [0, 1])
+=> error: positions needs one number per value, received 2 for 3
+
+ramp(0.5, [1, 2], [1, 0])
+=> error: positions must not go down
+
+ramp(0.5, [])
+=> error: A ramp needs at least one value
+
+## Lists of numbers
+linspace(0, 1, 5)
+=> [0, 0.25, 0.5, 0.75, 1]
+
+linspace(10, 0, 3)
+=> [10, 5, 0]
+
+linspace(0, 1, -1)
+=> error: count must not be negative
+
+linspace(0, 1, 2.5)
+=> error: count must be a whole number, received 2.5
+
+[rescale([2, 5, 8]), rescale([2, 5, 8], 10, 20), rescale([3, 3])]
+=> [[0, 0.5, 1], [10, 15, 20], [0, 0]]
+
+## The same seed gives the same numbers on every machine
+random(3)
+=> [0.652448, 0.701212, 0.387124]
+
+random(3, 10, 20, 1)
+=> [13.681895, 19.435642, 10.45257]
+
+random_normal(3, 10, 2)
+=> [11.996954, 12.635719, 7.715537]
+
+random(-1)
+=> error: count must not be negative
+
+random_normal(3, 0, -1)
+=> error: deviation must not be negative
+
+random(3, 0.5)
+=> error: seed must be a whole number, received 0.5
+
+## hash and noise depend only on the value, so they fit inside a function
+range(3) |> map(i -> hash(i) + 10 * hash(i, 1))
+=> [4.334344, 7.322749, 10.317024]
+
+hash(0) == hash(-0)
+=> true
+
+range(3) |> map(i -> noise(i / 4))
+=> [0.172246, 0.185486, -0.214084]
+
+noise(0.3, 0.7, 0, 5)
+=> -0.224864
+
+## Searching along a function
+find_root(x -> x * x - 2, 0, 2)
+=> 1.414214
+
+find_root(x -> x * x + 1, 0, 2)
+=> error: The function is 1 at low and 5 at high. It must be negative at one end and positive at the other
+
+find_minimum(x -> pow(x - 1, 2), -5, 5)
+=> 1
+
+## With several valleys it finds the deepest
+find_minimum(x -> sin(3 * x) + x / 10, -3, 3)
+=> -2.629107
+
+find_minimum(x -> x, 2, 5)
+=> 2

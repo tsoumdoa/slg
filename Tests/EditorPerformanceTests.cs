@@ -52,7 +52,7 @@ public sealed class EditorPerformanceTests
             Editing.Signature("line(origin, point(1, 0)) |> trim("));
         Assert.Equal("trim(from, to) → Curve   0 ≤ from < to ≤ 1",
             Editing.Signature("circle(2) |> trim("));
-        Assert.Equal("lerp(b, t) → Point", Editing.Signature("origin |> lerp("));
+        Assert.Equal("lerp(b: Point, t) → Point", Editing.Signature("origin |> lerp("));
 
         // Outside any call (inside out/list braces) returns null.
         Assert.Null(Editing.Signature("out { a: rec(1, 2), b: "));
