@@ -105,9 +105,9 @@ if ((Read-SlgTypes $paths)['a'] -ne 'Tree<Number>') { throw 'Lost tree type' }
 $typed = New-SolverBlock 'pts.x'
 $typed.Params.Input[0].AddSource([Grasshopper.Kernel.Parameters.Param_Point]::new())
 if ((Read-SlgTypes $typed)['pts'] -ne 'Point') { throw 'Missing typed GH parameter' }
-$stored = New-SolverBlock 'scale'
+$stored = New-SolverBlock 'factor'
 $stored.Params.Input[0].SetPersistentData([Grasshopper.Kernel.Types.GH_Number]::new(3))
-if ((Read-SlgTypes $stored)['scale'] -ne 'Number') { throw 'Missing stored type' }
+if ((Read-SlgTypes $stored)['factor'] -ne 'Number') { throw 'Missing stored type' }
 Write-Output 'Wire inference passed unsolved chains, rewiring, mixed types, sparse trees and stored values'
 
 $frameSource = New-SolverBlock 'out { f: plane(origin, :Y, :Z), label: "001" }'

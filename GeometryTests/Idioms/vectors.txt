@@ -1,0 +1,280 @@
+## Directions
+unit(vector(3, 4))
+=> (0.6, 0.8, 0)
+
+unit(vector(0, 0))
+=> error: nonzero
+
+amplitude(vector(3, 4), 10)
+=> (6, 8, 0)
+
+amplitude(:X, :Y)
+=> error: Expected amplitude(vector: Vector, length)
+
+vector(3, 4).length
+=> 5
+
+[distance(origin, point(3, 4)), dot(:X, vector(3, 4))]
+=> [5, 3]
+
+distance(:X, 1)
+=> error: Expected distance(from: Point, to: Point)
+
+dot(:X, 2)
+=> error: Expected dot(a: Vector, b: Vector)
+
+cross(:X, :Y)
+=> (0, 0, 1)
+
+cross(:X, 2)
+=> error: Expected cross(a: Vector, b: Vector)
+
+project_vector(vector(2, 3), :X)
+=> (2, 0, 0)
+
+project_vector(:X, :X * 0)
+=> error: nonzero
+
+## Angles
+degrees(angle(:X, [:Y, -:Y, -:X]))
+=> [90, 90, 180]
+
+degrees(angle(:X, [:Y, -:Y], :Z))
+=> [90, -90]
+
+angle(:X, :Z, :Z)
+=> error: must not be parallel to the normal
+
+## Light
+reflect(vector(1, 0, -1), :Z)
+=> (1, 0, 1)
+
+reflect(:X, :X * 0)
+=> error: nonzero
+
+refract(-:Z * 2, :Z, 1 / 1.5)
+=> (0, 0, -2)
+
+round(refract(unit(vector(1, 0, -1)), :Z, 1 / 1.5), 4)
+=> (0.4714, 0, -0.8819)
+
+refract(vector(1, 0, -0.1), :Z, 1.5)
+=> []
+
+refract(:X, :Z, 0)
+=> error: ratio must be positive
+
+slerp(:X, :Y * 3, 0.5) |> round(4)
+=> (1.4142, 1.4142, 0)
+
+slerp(:X, -:X, 0.5).length
+=> 1
+
+slerp(:X, :X * 0, 0.5)
+=> error: nonzero
+
+## Points from angles
+polar(90deg, 2, 5)
+=> (0, 2, 5)
+
+range(4) |> map(i -> polar(i * 90deg, 1))
+=> [(1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0)]
+
+polar(:X, 2)
+=> error: Expected polar(angle, radius, [height = 0])
+
+spherical(90deg, 0, 2)
+=> (0, 2, 0)
+
+spherical(0, 90deg, 2)
+=> (0, 0, 2)
+
+spherical(0, 1)
+=> error: Expected spherical(azimuth, elevation, radius)
+
+## Comparing
+[0.1 + 0.2 == 0.3, near(0.1 + 0.2, 0.3)]
+=> [false, true]
+
+[near(origin, point(0, 2)), near(origin, point(0, 2), 2)]
+=> [false, true]
+
+near(:X, vector(1, 0, 0.001))
+=> true
+
+near(1, 2, -1)
+=> error: tolerance must not be negative
+
+[origin == point(0, 0), :X != :Y, rgb(1, 2, 3) == rgb(1, 2, 3)]
+=> [true, true, true]
+
+[origin, point(1, 0), origin] == origin
+=> [true, false, true]
+
+filter([:X, :Y, :X], v -> v != :X)
+=> [(0, 1, 0)]
+
+origin == 3
+=> error: Expected ==(a: Point, b: Point)
+
+## Coordinates
+[point(1, 2, 3).xy, point(1, 2, 3).yz, point(1, 2, 3).xz]
+=> [(1, 2, 0), (0, 2, 3), (1, 0, 3)]
+
+world_xy.xy
+=> error: Expected .xy(point: Point)
+
+fract(point(2.75, -0.25))
+=> (0.75, 0.75, 0)
+
+mod(point(7, -1), 5)
+=> (2, 4, 0)
+
+mod(point(7, 7), point(5, 4, 1))
+=> (2, 3, 0)
+
+mod(origin, 0)
+=> error: divisor must not be 0
+
+snap(vector(7, 13), 5)
+=> (5, 15, 0)
+
+snap(origin, 0)
+=> error: step must not be 0
+
+[abs(:X * -2), sign(vector(-3, 4)), floor(point(1.5, -1.5)), ceil(point(1.5, -1.5)), trunc(point(1.5, -1.5))]
+=> [(2, 0, 0), (-1, 1, 0), (1, -2, 0), (2, -1, 0), (1, -1, 0)]
+
+abs("a")
+=> error: Expected abs(n) or abs(point: Point) or abs(vector: Vector)
+
+round(point(1.25, 2.5), 1)
+=> (1.3, 2.5, 0)
+
+round(origin, 20)
+=> error: digits must be between 0 and 15
+
+[min(point(1, 5), point(3, 2)), max(point(-1, 5), 0), max(0, vector(-1, 5))]
+=> [(1, 2, 0), (0, 5, 0), (0, 5, 0)]
+
+pts = [point(1, 5), point(3, 2), point(2, 9, 4)]; [min(pts), max(pts)]
+=> [(1, 2, 0), (3, 9, 4)]
+
+clamp(point(-2, 0.5, 12))
+=> (0, 0.5, 1)
+
+clamp(point(-2, 5, 12), point(1, 1, 1), point(4, 4, 4))
+=> (1, 4, 4)
+
+clamp(origin, 2, 1)
+=> error: low must not be greater than high
+
+smoothstep(point(2.5, 5, 20), 0, 10)
+=> (0.15625, 0.5, 1)
+
+smoothstep(origin, 1, 1)
+=> error: low and high must be different
+
+[lerp(origin, point(4, 2), 0.5), lerp(:X, :Y, 0.25)]
+=> [(2, 1, 0), (0.75, 0.25, 0)]
+
+lerp(origin, 2, 0.5)
+=> error: Expected lerp(a: Point, b: Point, t)
+
+## Sums
+sum([point(1, 2), point(3, 4)])
+=> (4, 6, 0)
+
+average([point(1, 2), point(3, 4)])
+=> (2, 3, 0)
+
+[[:X, :Y], [:Z]] |> map(sum)
+=> [(1, 1, 0), (0, 0, 1)]
+
+sum([[1, 2], [3]])
+=> [3, 3]
+
+[sum([1, 2]), average([1, 2])]
+=> [3, 1.5]
+
+sum([origin, 1])
+=> error: Expected sum(items: Number[])
+
+average([circle(1)])
+=> error: Expected average(items: Number[])
+
+## Random
+random_vectors(3).length
+=> [1, 1, 1]
+
+random_vectors(2, 7) == random_vectors(2, 7)
+=> [true, true]
+
+random_vectors(-1)
+=> error: count must not be negative
+
+pts = [origin, point(5, 0)]; distance(pts, jitter(pts, 2)) |> map(d -> d > 0 and d <= 2)
+=> [true, true]
+
+jitter([origin], -1)
+=> error: amount must not be negative
+
+## Planes
+plane(point(1, 2), :X)
+=> Plane (1, 2, 0) (0, 1, 0) (0, 0, 1)
+
+plane(origin, :X, -:X)
+=> error: must not be parallel
+
+world_yz.origin
+=> (0, 0, 0)
+
+decompose_plane(world_yz)
+=> [(0, 0, 0), (0, 1, 0), (0, 0, 1), (1, 0, 0)]
+
+decompose_plane(:X)
+=> error: Expected decompose_plane(plane: Plane)
+
+local_point(world_yz, 1, 2)
+=> (0, 1, 2)
+
+local_point(world_yz, :X)
+=> error: Expected local_point(plane: Plane, u, v, [w = 0])
+
+local_coordinates(point(5, 1, 2), world_yz)
+=> (1, 2, 5)
+
+local_coordinates(origin, 2)
+=> error: Expected local_coordinates(point: Point, plane: Plane)
+
+## Fitting
+fit_plane([point(0, 0, 1), point(4, 0, 1), point(4, 4, 1), point(0, 4, 1)])
+=> Plane (2, 2, 1) (1, 0, 0) (0, 1, 0)
+
+fit_plane([origin, :X, :X * 2])
+=> error: The points lie on one line
+
+fit_plane([origin, origin, origin])
+=> error: All points are in the same place
+
+l = fit_line([point(4, 2), point(2, 1), origin]); [l.start, l.end]
+=> [(4, 2, 0), (0, 0, 0)]
+
+fit_line([origin, origin])
+=> error: All points are in the same place
+
+c = fit_circle([point(3, 2), point(1, 4), point(-1, 2)]); [near(c.center, point(1, 2)), near(c.radius, 2)]
+=> [true, true]
+
+fit_circle([origin, point(1, 0)])
+=> error: A circle needs at least 3 points
+
+## Types
+[type_of(origin), type_of(circle(1))]
+=> ["Point", "Circle"]
+
+is_type(circle(1), "Curve")
+=> true
+
+is_type(origin, 1)
+=> error: Expected is_type(value: Item, name: Text)

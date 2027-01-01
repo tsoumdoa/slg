@@ -23,18 +23,18 @@ internal static class QueryOps
         switch (target)
         {
             case Line l:
-                var direction = VectorOps.Unit(l.Direction);
+                var direction = VectorMath.Unit(l.Direction);
                 result = l.From + direction * Math.Clamp((point - l.From) * direction, 0, l.Length);
                 break;
             case Plane plane: result = plane.ClosestPoint(point); break;
             case Rectangle3d rect: result = rect.ClosestPoint(point, false); break;
             case Circle c:
                 var delta = c.Plane.ClosestPoint(point) - c.Center;
-                result = delta.IsZero ? c.PointAt(0) : c.Center + c.Radius * VectorOps.Unit(delta);
+                result = delta.IsZero ? c.PointAt(0) : c.Center + c.Radius * VectorMath.Unit(delta);
                 break;
             case Arc arc: result = ClosestArc(arc, point); break;
             case Sphere s:
-                result = s.Center + s.Radius * (point == s.Center ? s.EquatorialPlane.XAxis : VectorOps.Unit(point - s.Center));
+                result = s.Center + s.Radius * (point == s.Center ? s.EquatorialPlane.XAxis : VectorMath.Unit(point - s.Center));
                 break;
             case Mesh m: result = m.ClosestPoint(point); break;
             case Brep b: result = b.ClosestPoint(point); break;
@@ -108,8 +108,8 @@ internal static class QueryOps
     // even if the second misses it by less than the requested tolerance.
     private static object[] SegmentHits(Line a, Line b, double tolerance)
     {
-        var u = VectorOps.Unit(a.Direction);
-        var v = VectorOps.Unit(b.Direction);
+        var u = VectorMath.Unit(a.Direction);
+        var v = VectorMath.Unit(b.Direction);
         var normal = Vector3d.CrossProduct(u, v);
         var delta = b.From - a.From;
         double denominator = normal.SquareLength;

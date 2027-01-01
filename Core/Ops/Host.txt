@@ -1,5 +1,12 @@
 Written by GeometryTests from Grasshopper/Ops. Do not edit.
 
+!=
+  Whether two values differ at all. near allows for rounding.
+  origin != point(0, 1)
+  (a: Point, b: Point) → Boolean
+  (a: Vector, b: Vector) → Boolean
+  (a: Color, b: Color) → Boolean
+
 *
   Multiply per coordinate.
   vector(1, 2) * 3
@@ -38,6 +45,16 @@ Written by GeometryTests from Grasshopper/Ops. Do not edit.
   (a: Vector) → Vector
   (a: Point) → Point
 
+.length
+  How long a vector is.
+  vector(3, 4).length
+  (vector: Vector) → Number
+
+.origin
+  The point where the axes of a plane start.
+  world_yz.origin
+  (plane: Plane) → Point
+
 .x
   The first coordinate, or the x axis of a plane.
   point(3, 4, 5).x
@@ -45,12 +62,30 @@ Written by GeometryTests from Grasshopper/Ops. Do not edit.
   (vector: Vector) → Number
   (plane: Plane) → Vector
 
+.xy
+  The x and y coordinates, with z at 0.
+  point(3, 4, 5).xy
+  (point: Point) → Point
+  (vector: Vector) → Vector
+
+.xz
+  The x and z coordinates, with y at 0.
+  point(3, 4, 5).xz
+  (point: Point) → Point
+  (vector: Vector) → Vector
+
 .y
   The second coordinate, or the y axis of a plane.
   point(3, 4, 5).y
   (point: Point) → Number
   (vector: Vector) → Number
   (plane: Plane) → Vector
+
+.yz
+  The y and z coordinates, with x at 0.
+  point(3, 4, 5).yz
+  (point: Point) → Point
+  (vector: Vector) → Vector
 
 .z
   The third coordinate, or the normal of a plane.
@@ -71,17 +106,335 @@ Written by GeometryTests from Grasshopper/Ops. Do not edit.
   (a: Point, b: Vector) → Point
   (a: Vector, b: Point) → Point
 
+==
+  Whether two values are exactly equal. near allows for rounding.
+  origin == point(0, 0)
+  (a: Point, b: Point) → Boolean
+  (a: Vector, b: Vector) → Boolean
+  (a: Color, b: Color) → Boolean
+
+abs
+  Every coordinate without its sign.
+  abs(vector(-3, 4))
+  (point: Point) → Point
+  (vector: Vector) → Vector
+
+amplitude
+  A vector of another length in the same direction.
+  amplitude(:X, 3m)
+  (vector: Vector, length) → Vector
+
+angle
+  The angle between two vectors, from 0 to pi. With a normal, the turn from one to the other seen against the normal, from -pi to pi.
+  degrees(angle(:X, vector(1, 1)))
+  (a: Vector, b: Vector) → Number
+  (a: Vector, b: Vector, normal: Vector) → Number
+
+average
+  The mean of all items. For points it is their center.
+  average([origin, point(4m, 2m)])
+  (items: Number[]) → Number
+  (points: Point[]) → Point
+  (vectors: Vector[]) → Vector
+
+ceil
+  Round every coordinate up.
+  ceil(point(2.7, -1.2))
+  (point: Point) → Point
+  (vector: Vector) → Vector
+
+clamp
+  Keep every coordinate between two limits.
+  clamp(point(-2, 12), 0, 10)
+  (point: Point, [low: Number|Point = 0], [high: Number|Point = 1]) → Point
+  (vector: Vector, [low: Number|Vector = 0], [high: Number|Vector = 1]) → Vector
+
+compose
+  Apply the first transform, then the second.
+  compose(translation(:X), scaling(origin, 2))
+  (first: Transform, second: Transform) → Transform
+
+cross
+  The cross product: a vector perpendicular to two others.
+  cross(:X, :Y)
+  (a: Vector, b: Vector) → Vector
+
+decompose_plane
+  The origin and the x, y and z axes of a plane, as a list.
+  decompose_plane(world_yz)
+  (plane: Plane) → Item[]
+
+distance
+  How far two points are apart.
+  distance(origin, point(3m, 4m))
+  (from: Point, to: Point) → Number
+
+dot
+  The dot product: positive when two vectors point the same way, 0 when they are perpendicular.
+  dot(:X, vector(3, 4))
+  (a: Vector, b: Vector) → Number
+
+fit_circle
+  The circle closest to all points.
+  fit_circle([point(1m, 0), point(0, 1m), point(-1m, 0)])
+  (points: Point[]) → Circle
+
+fit_line
+  The line closest to all points, as long as they reach. It runs from the first points to the last.
+  fit_line([origin, point(1m, 10cm), point(2m, 0)])
+  (points: Point[]) → Line
+
+fit_plane
+  The plane closest to all points, through their center. Its normal points up.
+  fit_plane([origin, point(4m, 0), point(0, 3m, 1m)])
+  (points: Point[]) → Plane
+
+floor
+  Round every coordinate down.
+  floor(point(2.7, -1.2))
+  (point: Point) → Point
+  (vector: Vector) → Vector
+
+fract
+  What remains of every coordinate after rounding it down.
+  fract(point(2.7, -1.2))
+  (point: Point) → Point
+  (vector: Vector) → Vector
+
+inverse
+  The transform that undoes another.
+  inverse(translation(:X))
+  (transform: Transform) → Transform
+
+is_type
+  Whether an item has a type. Curve accepts lines, arcs, circles, ellipses and rectangles too, and Geometry any shape.
+  is_type(line(origin, point(2, 0)), "Curve")
+  (value: Item, name: Text) → Boolean
+
+jitter
+  Move every point by a random amount, up to a distance.
+  jitter([origin, point(2m, 0)], 10cm)
+  (points: Point[], amount, [seed = 0]) → Point[]
+
+lerp
+  Go straight from one value to another. t is 0 at the first and 1 at the second.
+  lerp(origin, point(4m, 2m), 0.5)
+  (a: Point, b: Point, t) → Point
+  (a: Vector, b: Vector, t) → Vector
+  (a, b, t) → Number
+
+local_coordinates
+  The coordinates of a point in a plane, as a point. Its z is the height above the plane.
+  local_coordinates(point(1m, 2m, 3m), world_yz)
+  (point: Point, plane: Plane) → Point
+
+local_point
+  The point at these coordinates of a plane.
+  local_point(world_yz, 1m, 2m)
+  (plane: Plane, u, v, [w = 0]) → Point
+
+max
+  The larger of each coordinate.
+  max(point(1, 5), point(3, 2))
+  (a: Point, b: Number|Point) → Point
+  (points: Point[]) → Point
+  (a: Vector, b: Number|Vector) → Vector
+  (vectors: Vector[]) → Vector
+
+min
+  The smaller of each coordinate.
+  min(point(1, 5), point(3, 2))
+  (a: Point, b: Number|Point) → Point
+  (points: Point[]) → Point
+  (a: Vector, b: Number|Vector) → Vector
+  (vectors: Vector[]) → Vector
+
+mirror
+  Mirror to the other side of a plane.
+  mirror(point(2m, 1m), world_yz)
+  (geometry: Geometry, plane: Plane) → Geometry
+  (vector: Vector, plane: Plane) → Vector
+
+mirroring
+  A transform that mirrors to the other side of a plane.
+  mirroring(world_yz)
+  (plane: Plane) → Transform
+
+mod
+  The remainder of every coordinate, which repeats space like tiles.
+  mod(point(7, -1), 5)
+  (point: Point, divisor: Number|Point) → Point
+  (vector: Vector, divisor: Number|Vector) → Vector
+
+move
+  Move by a vector, along an axis, or by x, y and z. A plane with only a distance moves along its normal.
+  move(origin, :Z * 2m)
+  (geometry: Geometry, offset: Vector) → Geometry
+  (geometry: Geometry, axis: Vector, distance) → Geometry
+  (geometry: Geometry, dx, dy, dz) → Geometry
+  (plane: Plane, distance) → Plane
+
+near
+  Whether two values are equal within a tolerance. Without one, the tolerance of the model applies.
+  near(0.1 + 0.2, 0.3)
+  (a, b, [tolerance]) → Boolean
+  (a: Point, b: Point, [tolerance]) → Boolean
+  (a: Vector, b: Vector, [tolerance]) → Boolean
+
+orient
+  Move and turn from one plane to another. With one plane, start from world XY.
+  orient(circle(1m), world_yz)
+  (geometry: Geometry, to: Plane) → Geometry
+  (vector: Vector, to: Plane) → Vector
+  (geometry: Geometry, from: Plane, to: Plane) → Geometry
+  (vector: Vector, from: Plane, to: Plane) → Vector
+
+orientation
+  A transform that moves and turns from one plane to another.
+  orientation(world_xy, world_yz)
+  (from: Plane, to: Plane) → Transform
+
+plane
+  A flat frame with an origin and axes. Give a normal, or the x and y axes to control how it is turned.
+  plane(origin, :Z)
+  (origin: Point, [normal: Vector]) → Plane
+  (origin: Point, x_axis: Vector, y_axis: Vector) → Plane
+
 point
   A position in space. Without z it lies on the world XY plane.
   point(1m, 2m, 3m)
   (x, y, [z = 0]) → Point
   (vector: Vector) → Point
 
+polar
+  A point at an angle from the x axis and a distance from the z axis.
+  polar(30deg, 2m)
+  (angle, radius, [height = 0]) → Point
+
 polygon
   Draw a regular polygon inside a circle of the given radius.
   polygon(2m, 6)
   (radius, sides) → Curve
   (plane: Plane, radius, sides) → Curve
+
+project
+  Flatten onto a plane, straight down or along a direction.
+  project(point(1m, 2m, 3m), world_xy)
+  (point: Point, plane: Plane, [direction: Vector]) → Point
+  (vector: Vector, plane: Plane, [direction: Vector]) → Vector
+  (geometry: Geometry, plane: Plane, [direction: Vector]) → same or general type
+
+project_vector
+  The part of a vector that runs along an axis.
+  project_vector(vector(2, 3), :X)
+  (vector: Vector, axis: Vector) → Vector
+
+random_vectors
+  Random vectors of length 1. Every direction is equally likely.
+  random_vectors(5)
+  (count, [seed = 0]) → Vector[]
+
+reflect
+  The direction after bouncing off a surface with this normal.
+  reflect(vector(1, 0, -1), :Z)
+  (vector: Vector, normal: Vector) → Vector
+
+refract
+  The direction after entering another material. ratio is the index of refraction before the surface divided by the one behind it. The result is empty when all light reflects.
+  refract(vector(1, 0, -1), :Z, 1 / 1.5)
+  (vector: Vector, normal: Vector, ratio) → Vector
+
+rotate
+  Turn around the vertical axis through a point, the normal of a plane, a line, or a direction through the world origin. Without one, geometry turns around the world z axis and a plane around its own normal.
+  rotate(point(2m, 0), 30deg)
+  (geometry: Geometry, angle, [around: Point|Plane|Line|Vector]) → Geometry
+  (vector: Vector, angle, [around: Point|Plane|Line|Vector]) → Vector
+  (plane: Plane, angle, [axis: Vector]) → Plane
+
+rotation
+  A transform that turns around the vertical axis through a point, the normal of a plane, a line, or a direction through the world origin. Without one, it turns around the world z axis.
+  rotation(45deg)
+  (angle, [around: Point|Plane|Line|Vector]) → Transform
+
+round
+  Round every coordinate to a whole number or to a number of digits.
+  round(point(1.26, 2.5), 1)
+  (point: Point, [digits = 0]) → Point
+  (vector: Vector, [digits = 0]) → Vector
+
+scale
+  Scale from a point, or differently along the axes of a plane. Without one, scale from the world origin.
+  scale(point(2m, 1m), 2)
+  (geometry: Geometry, factor, [center: Point]) → Geometry
+  (point: Point, x, y, z, [base: Plane]) → Point
+  (geometry: Geometry, x, y, z, [base: Plane]) → same or general type
+
+scaling
+  A transform that scales evenly from a point.
+  scaling(origin, 2)
+  (center: Point, factor) → Transform
+
+sign
+  -1, 0 or 1 for every coordinate.
+  sign(vector(-3, 4))
+  (point: Point) → Point
+  (vector: Vector) → Vector
+
+slerp
+  Turn evenly from one vector to another. lerp goes straight instead.
+  slerp(:X, :Y, 0.5)
+  (a: Vector, b: Vector, t) → Vector
+
+smoothstep
+  Rise smoothly from 0 to 1 while a coordinate passes from low to high.
+  smoothstep(point(2, 5), 0, 10)
+  (point: Point, low: Number|Point, high: Number|Point) → Point
+  (vector: Vector, low: Number|Vector, high: Number|Vector) → Vector
+
+snap
+  Move every coordinate to the nearest multiple of a step.
+  snap(point(7, 12), 5)
+  (point: Point, step: Number|Point) → Point
+  (vector: Vector, step: Number|Vector) → Vector
+
+spherical
+  A point on a sphere around the origin. azimuth turns from the x axis and elevation rises from the ground.
+  spherical(45deg, 30deg, 2m)
+  (azimuth, elevation, radius) → Point
+
+sum
+  Add all items.
+  sum([vector(1, 2), vector(3, 4)])
+  (items: Number[]) → Number
+  (points: Point[]) → Point
+  (vectors: Vector[]) → Vector
+
+transform
+  Apply a transform to a copy.
+  transform(origin, translation(:X))
+  (geometry: Geometry, transform: Transform) → Geometry
+  (vector: Vector, transform: Transform) → Vector
+
+translation
+  A transform that moves by a vector.
+  translation(:Y * 3m)
+  (offset: Vector) → Transform
+
+trunc
+  Drop the digits after the point of every coordinate.
+  trunc(point(2.7, -1.2))
+  (point: Point) → Point
+  (vector: Vector) → Vector
+
+type_of
+  The name of an item's type, such as "Point".
+  type_of(origin)
+  (value: Item) → Text
+
+unit
+  A vector of length 1 in the same direction.
+  unit(vector(3, 4))
+  (vector: Vector) → Vector
 
 vector
   A direction with a length, from its coordinates or from one point to another.

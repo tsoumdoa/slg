@@ -40,8 +40,21 @@ internal static class HostTypes
         Conversions.Register<Brep>("Brep", "Box Sphere Cylinder Surface", Geometry.AsBrep);
         Conversions.Register<Surface>("Surface");
         Conversions.Register<Shape>("Geometry", SlgTypes.Geometry, v => IsGeometry(v) ? new Shape(v) : null, to: s => s.Value);
-        Catalog.Add([.. ArithmeticKit.All, .. VectorKit.All, .. CurveKit.All, .. SurfaceKit.All, .. MeshKit.All, .. FieldKit.All, .. SpatialKit.All]);
+        // These only exist as parameters. The signatures name them for the reader.
+        Conversions.Register<Movable>("Geometry", from: v => v is Vector3d || IsGeometry(v) ? new Movable(v) : null);
+        Conversions.Register<ShapeRow>("Geometry[]", from: ShapeRow.From);
+        Conversions.Register<Pivot>(Pivot.Types, from: Pivot.From);
+        Catalog.Add([.. Types, .. ArithmeticKit.All, .. CoordinateKit.All, .. VectorKit.All, .. PlaneKit.All, .. TransformKit.All, .. CurveKit.All, .. SurfaceKit.All, .. MeshKit.All, .. FieldKit.All, .. SpatialKit.All]);
     }
+
+    private static readonly Op[] Types =
+    [
+        new("type_of", "The name of an item's type, such as \"Point\".", "type_of(origin)",
+            (object value) => Geometry.TypeName(value.GetType()) ?? "Unknown"),
+        new("is_type", "Whether an item has a type. Curve accepts lines, arcs, circles, ellipses and rectangles too, and Geometry any shape.",
+            "is_type(line(origin, point(2, 0)), \"Curve\")",
+            (object value, string name) => SlgTypes.Is(Geometry.TypeName(value.GetType()), name)),
+    ];
 
     private static Plane At(Point3d origin)
     {
