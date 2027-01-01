@@ -37,7 +37,8 @@ public static class ExpansionBudget
         remainingPlusOne -= count;
     }
 
-    internal static void Check(long count)
+    /// <summary>Refuse a count that a result could never hold, before work that is not reserved.</summary>
+    public static void Check(long count)
     {
         if (remainingPlusOne != 0 && (ulong)count >= (ulong)remainingPlusOne)
             throw new InvalidOperationException("Collection expansion budget exceeded (2,000,000 items per evaluation). Reduce list sizes or branch counts.");

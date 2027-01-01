@@ -44,6 +44,21 @@ internal sealed class TypedFunction
 
     internal bool Accepts(int count) => count >= Required && count <= Parameters.Length;
 
+    /// <summary>The first item of every argument has a type that its parameter takes, whatever the list levels.</summary>
+    internal bool Fits(object[] args)
+    {
+        if (!Accepts(args.Length)) return false;
+        for (int i = 0; i < args.Length; i++)
+        {
+            object value = args[i];
+            while (value is object[] { Length: > 0 } items) value = items[0];
+            if (value is object[] or Tree or Delegate) continue;
+            string expected = Conversions.NameOf(Parameters[i].ParameterType).Replace("[]", "");
+            if (Editing.IsType(expected) && Conversions.Score(Conversions.NameOf(value.GetType()), expected) < 0) return false;
+        }
+        return true;
+    }
+
     /// <summary>The value has more list levels than the parameter consumes.</summary>
     internal bool IsDeeper(int index, object value)
     {

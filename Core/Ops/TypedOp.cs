@@ -62,9 +62,11 @@ internal sealed class TypedOp
     {
         Shapes.CheckDepth(depth);
         if (TryInvoke(args) is { } direct) return direct;
+        // An overload for lists of points must not take apart the other lists next to a list of curves.
+        bool fits = Functions.Length > 1 && Array.Exists(Functions, f => f.Fits(args));
         foreach (var f in Functions)
         {
-            if (!f.Accepts(args.Length)) continue;
+            if (!f.Accepts(args.Length) || fits && !f.Fits(args)) continue;
             int shortest = int.MaxValue, count = 0;
             var deeper = new object[]?[args.Length];
             for (int i = 0; i < args.Length; i++)
