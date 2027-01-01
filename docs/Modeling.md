@@ -26,6 +26,33 @@ The marks lie at 0, 2, 4 and 5 meters. The two spans measure 1.25 and 3.75 meter
 
 A **profile** can be a line, rectangle, circle, arc, ellipse or curve. Parameter fractions follow the profile domain, so a quarter of the parameter range can cover more or less than a quarter of its length.
 
+## Draw and edit freeform curves
+
+```slg
+rail = interpolate([origin, point(3m, 2m, 1m), point(6m, 0, 2m)])
+out {
+  rail: rail,
+  ribs: frames(rail, 12) |> map(f -> circle(f, 200mm)),
+  between: tween(circle(1m), rec(4m, 3m), 0.5)
+}
+```
+
+| Call | What comes back |
+| --- | --- |
+| `polyline(points[, closed])` | Straight lines. Points that repeat the one before are left out. |
+| `bezier(points)`, `nurbs(points[, degree][, closed])` | Smooth curves pulled towards their points. |
+| `interpolate(points[, closed])` | A smooth curve through all points. |
+| `helix(radius, pitch, turns)`, `catenary(start, end, length)` | A spiral, and a hanging chain of a given length. |
+| `turtle(commands, angle, step)` | Lines drawn by text commands such as `F[+F]F`. |
+| `tangent_at(curve, t)`, `curvature_at(curve, t)`, `frame_at(curve, t)` | The direction, the bend and an upright plane across the curve. |
+| `frames(curve, count)` | Planes at the points of `divide` that turn as little as possible. |
+| `closest_parameter(curve, point)` | The `t` of the closest place, for `point_at` or `split_curve`. |
+| `extend_curve(curve, start, end)` | A longer curve. Arcs keep their radius, other curves continue straight. |
+| `rebuild(curve, count)`, `simplify_curve(curve, tolerance)`, `smooth_curve(polyline[, count])` | A smooth curve with fewer points, a polyline with fewer points, and a polyline with its corners cut. |
+| `explode(curve)`, `curve.vertices` | The parts between corners, and the corners or control points. |
+
+`t` is the curve's own parameter from 0 to 1. Every side of a polyline or a rectangle takes an equal share of it. `divide`, `divide_length`, `point_at_length` and `.mid` measure along the curve instead.
+
 ## Round and offset a footprint
 
 ```slg

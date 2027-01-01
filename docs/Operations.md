@@ -66,6 +66,7 @@ These are shared, so an operation does not need its own version:
 | Helper | For |
 | --- | --- |
 | `VectorMath` | Unit vectors, frames and rotation without calls into Rhino |
+| `CurvePath` | A parameter type for any curve or outline: points, tangents, lengths, closest places and bounds, without calls into Rhino for everything SLG can draw |
 | `PlanarRegion` | A parameter type for a closed planar curve: corners in its plane, area, center, inside test |
 | `Rng` | Random numbers that depend only on the seed |
 | `Derived` | One search tree or similar per list and evaluation, however often a callback asks |
