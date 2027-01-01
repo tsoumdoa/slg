@@ -235,7 +235,7 @@ public sealed partial class Script
 
 internal sealed partial class Runtime : IDisposable
 {
-    private static readonly string[] Operators = ["+", "-", "*", "/", "%", "==", "!=", "<", ">", "<=", ">=", "neg"];
+    private static readonly string[] Operators = ["+", "-", "*", "/", "%", "^", "==", "!=", "<", ">", "<=", ">=", "neg"];
     private static readonly string[] InstanceBuiltinNames =
         ["overload", "longest", "shortest", "cycle", "strict", "branches", "map", "filter", "sort_by"];
     /// <summary>Built-in names that hold data, so they never become sockets.</summary>
@@ -425,7 +425,7 @@ internal sealed partial class Runtime : IDisposable
         {
             "+" => x + y, "-" => x - y, "*" => x * y,
             "/" or "%" when y == 0 => throw new InvalidOperationException("Division by zero."),
-            "/" => x / y, "%" => x % y,
+            "/" => x / y, "%" => x % y, "^" => NumericMatching.Power(x, y),
             "==" => x == y ? BoxedTrue : BoxedFalse,
             "!=" => x != y ? BoxedTrue : BoxedFalse,
             ">" => x > y ? BoxedTrue : BoxedFalse,
@@ -1022,7 +1022,7 @@ internal sealed partial class Runtime : IDisposable
                 }
 
                 // Inline scalar operator fast paths (avoiding object[] and delegate dispatch).
-                if (call.Args.Length == 2 && id is "+" or "-" or "*" or "/" or "%" or "==" or "!=" or "<" or ">" or "<=" or ">=")
+                if (call.Args.Length == 2 && id is "+" or "-" or "*" or "/" or "%" or "^" or "==" or "!=" or "<" or ">" or "<=" or ">=")
                 {
                     var left = Eval(call.Args[0], env);
                     var right = Eval(call.Args[1], env);
@@ -1033,7 +1033,7 @@ internal sealed partial class Runtime : IDisposable
                         {
                             "+" => x + y, "-" => x - y, "*" => x * y,
                             "/" or "%" when y == 0 => throw new InvalidOperationException("Division by zero."),
-                            "/" => x / y, "%" => x % y,
+                            "/" => x / y, "%" => x % y, "^" => NumericMatching.Power(x, y),
                             "==" => x == y ? BoxedTrue : BoxedFalse,
                             "!=" => x != y ? BoxedTrue : BoxedFalse,
                             ">" => x > y ? BoxedTrue : BoxedFalse,
@@ -1163,7 +1163,7 @@ internal sealed partial class Runtime : IDisposable
         {
             // Keep the innermost location when a map or other higher-order function calls a lambda.
             string context = call.IsPipe ? " (pipe supplies the first argument)" : "";
-            string message = Forms.Contains(name.Id) ? $"{name.Location}: {ex.Message}" : name.Id is "+" or "-" or "*" or "/" or "%" or "==" or "!=" or ">" or "<" or ">=" or "<="
+            string message = Forms.Contains(name.Id) ? $"{name.Location}: {ex.Message}" : name.Id is "+" or "-" or "*" or "/" or "%" or "^" or "==" or "!=" or ">" or "<" or ">=" or "<="
                 ? $"{ex.Message} {name.Location}: '{name.Id}'"
                 : $"{name.Location}: {name.Id}: {ex.Message}";
             throw Located(message + context, ex);

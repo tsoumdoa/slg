@@ -488,7 +488,7 @@ public static partial class Editing
                 "len" or "sum" or "average" or "paths" => "Number",
                 "==" or "!=" or ">" or "<" or ">=" or "<=" => "Boolean",
                 "+" when a == "Text" && b == "Text" => "Text",
-                "+" or "-" or "*" or "/" or "%" when a == "Number" && b == "Number" => "Number",
+                "+" or "-" or "*" or "/" or "%" or "^" when a == "Number" && b == "Number" => "Number",
                 "drop" or "mask" or "dispatch" or "partition"
                     or "-u" or "neg" or "move" or "rotate" or "lerp" or "transform" or "tree" or "take" or "chunk"
                     or "graft" or "flatten" => first,

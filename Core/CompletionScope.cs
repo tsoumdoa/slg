@@ -121,7 +121,7 @@ public static partial class Editing
             while (expr is Let let)
             {
                 if (Find(let.Value)) return true;
-                if (!let.Id.StartsWith('$')) bindings.Add((let.Id, let.Value));
+                bindings.Add((let.Id, let.Value));
                 expr = let.Body;
             }
             switch (expr)
@@ -147,7 +147,8 @@ public static partial class Editing
             }
         }
         if (Find(root))
-            foreach (var (name, value) in bindings) scope.Bind(name, value);
+            foreach (var (name, value) in bindings)
+                if (!name.StartsWith('$')) scope.Bind(name, value);
         return scope;
     }
 

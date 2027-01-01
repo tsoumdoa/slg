@@ -74,6 +74,7 @@ public sealed partial class Parser
 
     private string SuggestedLabel(Expr value)
     {
+        while (value is Let let) value = let.Body;
         string stem = value switch
         {
             Call { Target: Name { Id: "move" } } => "moved",

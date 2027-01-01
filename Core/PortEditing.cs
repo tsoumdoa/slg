@@ -173,7 +173,7 @@ public static class PortEditing
 
         var result = new StringBuilder();
         int cursor = 0;
-        foreach (var edit in edits.OrderBy(e => e.Start).ThenBy(e => e.End))
+        foreach (var edit in edits.Distinct().OrderBy(e => e.Start).ThenBy(e => e.End))
         {
             result.Append(source, cursor, edit.Start - cursor).Append(edit.Text);
             cursor = edit.End;

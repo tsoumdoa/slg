@@ -140,3 +140,57 @@ tree([[1], [2, 3]]) > 1 or false
 
 [true, 1] and true
 => error: and expects a boolean, received Number
+
+## Comparisons in a row
+x = 5
+0 < x <= 10
+=> true
+
+[1, 5, 20] |> map(n -> 0 < n * 2 < 20)
+=> [true, true, false]
+
+## Powers
+3^2
+=> 9
+
+2^3^2
+=> 512
+
+-3^2
+=> -9
+
+2^-1 * 4
+=> 2
+
+[1, 2, 3]^2
+=> [1, 4, 9]
+
+(-8)^0.5
+=> error: A negative number needs a whole exponent
+
+## The placeholder _ says where the value of a pipe goes. Without it the value goes first.
+3 |> pow(2, _)
+=> 8
+
+[4, 5, 6] |> _[0]
+=> 4
+
+4 |> [_, _ * 2]
+=> [4, 8]
+
+4 |> _ * 2 + 1
+=> 9
+
+5 |> if _ > 3 then "big" else "small"
+=> "big"
+
+2 |> [_ |> pow(3), _ |> pow(3, _)]
+=> [8, 9]
+
+## As the name of a parameter, _ is an ordinary name.
+[1, 2] |> map(_ -> 3 |> pow(_))
+=> [3, 9]
+
+## A dot that starts an argument needs a function there.
+.z
+=> error: Write p -> p.z here

@@ -13,6 +13,7 @@ public sealed partial class Parser
     private readonly bool module;
     // For every opening bracket the index of its closing one, or 0.
     private readonly int[] closing;
+    private readonly bool placeholders;
     private int index;
     private int depth;
     private Token Current => tokens[index];
@@ -42,6 +43,7 @@ public sealed partial class Parser
         }
         tokens.Add(new("", line, source.Length - start + 1, source.Length));
         closing = Pair();
+        placeholders = tokens.Exists(token => token.Text == "_");
     }
 
     // Symbols are compared and copied often, so they share their text.
@@ -145,6 +147,7 @@ public sealed partial class Parser
                 if (name is "lib" or "true" or "false" or "and" or "or" or "not")
                     throw Error(site, $"Reserved input name '{name}'");
                 if (!defined.Add(name)) throw Error(site, $"Duplicate input '{name}'");
+                plain |= name == "_";
                 string? type = null, from = null;
                 if (Take(":"))
                 {
@@ -191,6 +194,7 @@ public sealed partial class Parser
             if (Current.Text != "") throw Error(Current, $"Unexpected token '{Current.Text}'");
         }
         CheckOpenRange();
+        CheckItem();
         result = Bind(bindings, result);
 
         // Flat chains of calls, pipes or operators can build deep trees without
@@ -237,6 +241,7 @@ public sealed partial class Parser
             var name = Current;
             if (!defined.Add(name.Text)) throw Error(name, $"Duplicate binding '{name.Text}'");
             index += 2;
+            plain |= name.Text == "_";
             if (Current.Text is "" or ";" or "}") throw Error(Current, $"Expected a value after '{name.Text} ='");
             bindings.Add((name, BindingValue()));
             if (!Take(";") && Current.Text is not ("" or "}") && Current.Line == tokens[index - 1].Line)

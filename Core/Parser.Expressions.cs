@@ -20,6 +20,7 @@ public sealed partial class Parser
         ".." => RangeLevel,
         "+" or "-" => 7,
         "*" or "/" or "%" => 8,
+        "^" => Unary,
         _ => 0
     };
 
@@ -35,8 +36,7 @@ public sealed partial class Parser
 
     private Expr Expression(int min = 1, Tail tail = Tail.None)
     {
-        if (++depth > 128 || !System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
-            throw Error(Current, "Too many nested expressions");
+        Nest();
         Expr left;
         if (min == 1 && IsLambda()) left = ReadLambda();
         // "not a == b" reads as "not (a == b)" and stops before "and" / "or".
@@ -60,19 +60,62 @@ public sealed partial class Parser
             if (op.Text == "..") { left = Range(op, left); continue; }
             if (Current.Text is "" or ")" or "]" or "}" or "," or ";")
                 throw Error(Current, $"Expected a value after '{op.Text}'");
-            left = new Call(Located(op), [left, Expression(Precedence(op.Text) + 1, tail)]);
+            left = op.Text is "<" or "<=" or ">" or ">=" ? Compare(left, op)
+                // 2^3^2 is 2^(3^2).
+                : new Call(Located(op), [left, Expression(op.Text == "^" ? Unary : Precedence(op.Text) + 1, tail)]);
         }
         depth--;
         return left;
     }
 
+    private void Nest()
+    {
+        if (++depth > 128 || !System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            throw Error(Current, "Too many nested expressions");
+    }
+
+    // A value that is used twice but evaluated once gets a name that no script can write.
+    private int hidden;
+    private Name Hidden() => new($"${++hidden}");
+
+    // 0 < x <= 10 is 0 < x and x <= 10.
+    private Expr Compare(Expr left, Token op)
+    {
+        Nest();
+        var right = Expression(RangeLevel);
+        var next = Current;
+        Expr result;
+        if (next.Text is not ("<" or "<=" or ">" or ">=")) result = new Call(Located(op), [left, right]);
+        else
+        {
+            index++;
+            if (Current.Text is "" or ")" or "]" or "}" or "," or ";") throw Error(Current, $"Expected a value after '{next.Text}'");
+            var shared = right is Name or Number ? null : Hidden();
+            var middle = shared ?? right;
+            result = new Call(Located(next, "and"), [new Call(Located(op), [left, middle]), Compare(middle, next)]);
+            if (shared != null) result = new Let(shared.Id, right, result);
+        }
+        depth--;
+        return result;
+    }
+
     // One step of a pipe. It receives the value on its left as its first argument.
     private Expr Stage(Expr left, Tail tail)
     {
-        if (Current.Text is "" or "." or ")" or "]" or "}" or "," or ";" or "|>")
+        if (Current.Text is "" or ")" or "]" or "}" or "," or ";" or "|>")
             throw Error(Current, "Expected a function after '|>', e.g. |> move(z)");
         var start = Current;
+        if (Take(".")) return Postfix(Member(left) with { IsPipe = true });
         if (tail == Tail.Output && start.Text == "out" && tokens[index + 1].Text == "(") return ReadPipeOutput(left);
+        if (Places())
+        {
+            var outer = place;
+            place = left is Number || left is Name { Id: ['$', ..] } ? left : Hidden();
+            var body = Expression(Or, tail);
+            var placed = place;
+            place = outer;
+            return ReferenceEquals(placed, left) ? body : new Let(((Name)placed).Id, left, body);
+        }
         // Direction stages need a second pipe and a distance. Keep ordinary
         // calls such as |> sample().x on the normal postfix path.
         if (start.Text == ":" || Identifier(start.Text) && tokens[index + 1].Text == "."
@@ -84,11 +127,58 @@ public sealed partial class Parser
             return new Call(Located(start, "move"), [left, direction, Expression(Or)]) { IsPipe = true };
         }
         var target = Atom();
-        Expr[] args = Current.Line == tokens[index - 1].Line && Take("(") ? Arguments(")") : [];
+        Expr[] args = Current.Line == tokens[index - 1].Line && Take("(") ? Arguments(target, 1) : [];
         return Postfix(new Call(target, [left, .. args])
         {
             IsPipe = true, Site = target as Name ?? Located(start, "pipe target")
         });
+    }
+
+    // What _ stands for in the current stage.
+    private Expr? place;
+    // _ names a parameter or a binding here, as in _ -> 1, so it is no placeholder.
+    private bool plain;
+
+    /// <summary>Whether the stage ahead has a _ of its own, outside a function and outside a pipe inside it.</summary>
+    private bool Places()
+    {
+        if (plain || !placeholders) return false;
+        return Find(index, tokens.Count - 1, 0);
+
+        bool Find(int from, int to, int level)
+        {
+            int conditions = 0;
+            for (int i = from; i < to; i++)
+            {
+                var token = tokens[i];
+                // A new statement, or a word such as "then" that belongs to a form around the pipe.
+                if (level == 0 && i > from && tokens[i - 1].IsValue && Begins(i) && (conditions == 0 || token.Text is not ("then" or "else"))) return false;
+                if (token.Text == "if") conditions++;
+                if (token.Text == "else") conditions--;
+                if (level == 0 && token.Text is "," or ";" or "|>" or ")" or "]" or "}" || level == 0 && token.Kind is TokenKind.TextMiddle or TokenKind.TextEnd) return false;
+                bool function = token.Text == "->";
+                if (function || token.Text == "|>")
+                {
+                    while (i + 1 < to && tokens[i + 1].Text != "," && (level > 0 || tokens[i + 1].Text is not (")" or "]" or "}" or ";" or "|>")))
+                        for (i++; closing[i] > 0; ) i = closing[i];
+                    continue;
+                }
+                if (token.Text == "_" && tokens[i + 1].Text != "->") return true;
+                if (token.Text == "(" && tokens[closing[i] + 1].Text == "->") i = closing[i];
+                // Interpolated text has several pairs in a row.
+                for (; closing[i] > 0; i = closing[i])
+                    if (level < 128 && Find(i + 1, closing[i], level + 1)) return true;
+            }
+            return false;
+        }
+
+        bool Begins(int i) => tokens[i - 1].Text is not ("if" or "then" or "else" or "by") && tokens[i].Kind switch
+        {
+            TokenKind.Name => tokens[i].Text is not ("and" or "or" or "by"),
+            TokenKind.Symbol => tokens[i].Text is "(" or "[" or "{" && tokens[i].Line != tokens[i - 1].Line,
+            TokenKind.TextMiddle or TokenKind.TextEnd => false,
+            _ => true
+        };
     }
 
     // xs[2..] ends with the list. Only an index can leave out the end, so its reader takes this back.
@@ -129,6 +219,9 @@ public sealed partial class Parser
         var types = new List<string?>();
         var defaults = new List<Expr?>();
         string[] parameters;
+        // The item and the placeholder of the code around a function mean nothing inside it.
+        var (outerItem, outerPlace, outerPlain) = (item, place, plain);
+        (item, place) = (null, null);
         var sites = declarations == null ? null : new List<Name>();
         if (Take("("))
         {
@@ -169,7 +262,10 @@ public sealed partial class Parser
             defaults.Add(null);
         }
         Expect("->");
+        plain |= parameters.Contains("_");
         var body = Take("{") ? LambdaBlock(parameters) : Expression();
+        CheckItem();
+        (item, place, plain) = (outerItem, outerPlace, outerPlain);
         var lambda = new Lambda(parameters, body) { Types = types.ToArray(), Defaults = defaults.ToArray() };
         declarations?.Add(lambda, sites!.ToArray());
         return lambda;
@@ -184,6 +280,7 @@ public sealed partial class Parser
         if (Take("("))
         {
             var value = Expression();
+            if (Current.Text == ",") return Point(token, value);
             Expect(")");
             return grouped = value;
         }
@@ -204,7 +301,17 @@ public sealed partial class Parser
             return CacheBlock();
         }
         if (token.Text == "if" && IsConditional()) return Conditional(tail);
+        if (token.Text == "_" && place != null)
+        {
+            index++;
+            return place is Name shared ? shared with { Line = token.Line, Column = token.Column } : place;
+        }
         if (token.Kind == TokenKind.Name) return Located(tokens[index++]);
+        if (Take("."))
+        {
+            item ??= token;
+            return Member(new Name(Item));
+        }
         if (token.Kind != TokenKind.Number) throw Error(token, "Expected an expression");
 
         index++;
@@ -217,6 +324,35 @@ public sealed partial class Parser
             || !double.IsFinite(number))
             throw Error(token, $"Invalid number '{token.Text}'");
         return new Number(number, unit);
+    }
+
+    // (1, 2, 3) is point(1, 2, 3).
+    private Call Point(Token open, Expr first)
+    {
+        var values = new List<Expr> { first };
+        while (Take(",")) values.Add(Expression());
+        if (!Take(")")) throw Error(Current, "Expected ',' between coordinates or ')'");
+        if (values.Count > 3) throw Error(open, "A point has two or three coordinates. Use [ ] for a list");
+        return new Call(Located(open, "point"), values.ToArray());
+    }
+
+    // In sort_by(.z) the dot is the item, as in it -> it.z. The nearest argument around it that takes
+    // a function becomes that function. Until then this is the first dot without one.
+    private Token? item;
+    private const string Item = "$it";
+
+    private void CheckItem()
+    {
+        if (item is not Token dot) return;
+        string member = "." + tokens[tokens.FindIndex(t => t.Position == dot.Position) + 1].Text;
+        throw Error(dot, $"'{member}' needs something in front of it. Only an argument that takes a function can start with a dot. Write p -> p{member} here");
+    }
+
+    private Call Member(Expr value)
+    {
+        var token = Current;
+        if (!Identifier(token.Text)) throw Error(token, "Expected a member name after '.', e.g. .center");
+        return new Call(Located(token, "." + ReadName()), [value]);
     }
 
     // "if" alone can be the function of if(c, a, b), so "then" has to follow for a condition in parentheses.
@@ -285,14 +421,9 @@ public sealed partial class Parser
             else if (Current.Line == tokens[index - 1].Line && Take("("))
             {
                 var site = value as Name ?? Located(tokens[index - 1], "call");
-                value = new Call(value, Arguments(")")) { Site = site };
+                value = new Call(value, Arguments(value, 0)) { Site = site };
             }
-            else if (Take("."))
-            {
-                var token = Current;
-                if (!Identifier(token.Text)) throw Error(token, "Expected a member name after '.', e.g. .center");
-                value = new Call(Located(token, "." + ReadName()), [value]);
-            }
+            else if (Take(".")) value = Member(value);
             else return value;
         }
     }
@@ -336,17 +467,26 @@ public sealed partial class Parser
         return new Items(values.ToArray()) { Spreads = spreads };
     }
 
-    private Expr[] Arguments(string close)
+    /// <param name="offset">How many arguments a pipe has supplied.</param>
+    private Expr[] Arguments(Expr function, int offset)
     {
-        if (Take(close)) return [];
+        if (Take(")")) return [];
         var args = new List<Expr>();
         do
         {
-            if (Current.Text is "," or ")" or "]" or "}" or "")
-                throw Error(Current, $"Expected a value or '{close}'");
-            args.Add(Expression());
-        } while (Take(",") && Current.Text != close);
-        if (!Take(close)) throw Error(Current, $"Expected ',' between values or '{close}'");
+            if (Current.Text is "," or ")" or "]" or "}" or "") throw Error(Current, "Expected a value or ')'");
+            var outer = item;
+            item = null;
+            var value = Expression();
+            if (item != null && function is Name op && Call.IsCallback(op.Id, args.Count + offset))
+            {
+                value = new Lambda([Item], value);
+                item = null;
+            }
+            item = outer ?? item;
+            args.Add(value);
+        } while (Take(",") && Current.Text != ")");
+        if (!Take(")")) throw Error(Current, "Expected ',' between values or ')'");
         return args.ToArray();
     }
 
