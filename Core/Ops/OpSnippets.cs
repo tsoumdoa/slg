@@ -3,20 +3,23 @@ namespace Slg;
 public static partial class Editing
 {
     /// <summary>A call to insert for one displayed signature, or null for an older function. It takes
-    /// its values from the operation's own example, by parameter name.</summary>
+    /// its values from the operation's own examples, by parameter name and type.</summary>
     public static string? Snippet(string signature)
     {
         var shown = OpSignature.Parse(signature);
         if (!Catalog.Current.ByName.TryGetValue(shown.Name, out var op)) return null;
-        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        var values = new Dictionary<(string Name, string Type), string>();
         foreach (var declared in Catalog.Current.Declared.Where(d => d.Name == op.Name))
         {
             var given = Arguments(declared.Example, op.Name, out bool piped);
             var overload = declared.Signatures.FirstOrDefault(s => given.Count + (piped ? 1 : 0) is var n && n >= s.Required && n <= s.Parameters.Length);
             for (int i = 0; overload != null && i < given.Count; i++)
-                values.TryAdd(overload.Parameters[i + (piped ? 1 : 0)].Name, given[i]);
+            {
+                var parameter = overload.Parameters[i + (piped ? 1 : 0)];
+                values.TryAdd((parameter.Name, parameter.Type), given[i]);
+            }
         }
-        return $"{shown.Name}({string.Join(", ", shown.Parameters.Where(p => !p.Optional).Select(p => values.GetValueOrDefault(p.Name) ?? Sample(p)))})";
+        return $"{shown.Name}({string.Join(", ", shown.Parameters.Where(p => !p.Optional).Select(p => values.GetValueOrDefault((p.Name, p.Type)) ?? Sample(p)))})";
     }
 
     // The source text of each argument in the first call of a function.
