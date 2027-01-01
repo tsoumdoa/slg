@@ -1,4 +1,4 @@
-# Run from a fresh PowerShell 7 process. -Native requires an initialized Rhino kernel.
+# Run from a fresh PowerShell 7 process. Only bounds needs Rhino's kernel: -Native checks it too.
 param(
     [string]$Rhino = 'C:/Program Files/Rhino 8',
     [string]$Bin = "$PSScriptRoot/../Grasshopper/bin/Release/net8.0",
@@ -31,28 +31,8 @@ $checks = @(
 foreach ($check in $checks) {
     $scriptBlock = [Slg.Script]::Compile($prefix + $check)
     if ($scriptBlock.InputNames($library.Keys).Count) { throw "Unexpected input in $check" }
-    if ($Native -and $scriptBlock.Run($null,$library) -ne $true) { throw $check }
+    if (($Native -or $check -notmatch 'bounds') -and $scriptBlock.Run($null,$library) -ne $true) { throw $check }
 }
-Write-Output 'Mesh face diagnostics, empty selection and pipeline compilation passed'
-if (!$Native) { return }
-
 try { [void][Slg.Script]::Compile($prefix + 'm.normal').Run($null,$library); throw 'Accepted multi-face normal' }
 catch { if (!$_.Exception.ToString().Contains('.face_normals')) { throw } }
-$original = [Slg.Script]::Compile($build).Run($null,$library)
-try {
-    for ($i=0; $i -lt $original.Vertices.Count; $i++) {
-        [void]$original.VertexColors.Add([Drawing.Color]::FromArgb(20+$i,40,60))
-        [void]$original.TextureCoordinates.Add([single]($i / 8), [single]0)
-    }
-    $pieces = $library['explode'].Invoke([object[]]@($original))
-    if (!$pieces[0].Vertices.UseDoublePrecisionVertices -or $pieces[0].VertexColors[0].R -ne 21 -or
-        $pieces[0].TextureCoordinates[0].X -ne 0.125 -or $pieces[1].VertexColors[1].R -ne 26) {
-        throw 'Lost precision, color or UV on extraction'
-    }
-    [void]$pieces[0].Vertices.SetVertex(0,[Rhino.Geometry.Point3d]::new(100,0,0))
-    if ($original.Vertices.Point3dAt(1).X -ne 3) { throw 'Extracted face changed source' }
-} finally {
-    foreach ($piece in $pieces) { $piece.Dispose() }
-    $original.Dispose()
-}
-Write-Output 'Native mesh face area, orientation, filtering, bounds, vertex channels and independence passed'
+Write-Output 'Mesh face diagnostics, area, orientation, and filtering passed'

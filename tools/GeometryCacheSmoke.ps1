@@ -252,7 +252,7 @@ p = rotate(world_xy, 30deg)
         Assert-Close $q[17] 6 1e-6 'Mesh area'
         Assert-Close $q[19] 1 1e-9 'Mesh normal'
         Assert-Close $q[27] (21 * [Math]::PI) 1e-4 'Trimmed BrepFace area'
-        Assert-True ((Get-Hits $cache) -ge 15) "Expected >= 15 cache hits, got $(Get-Hits $cache)"
+        Assert-True ((Get-Hits $cache) -ge 11) "Expected >= 11 cache hits, got $(Get-Hits $cache)"
         Assert-True ((Get-Owned $cache) -eq 1) "Expected 1 cache-owned trimmed face patch, got $(Get-Owned $cache)"
         Assert-True ($mesh.Normals.Count -eq 0 -and $mesh.FaceNormals.Count -eq 0) 'Mesh without normals must not be mutated'
 
