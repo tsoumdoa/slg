@@ -119,6 +119,29 @@ When rebuilding from Grasshopper wires, pair each vertex branch with its face da
 
 If another mesh has vertices at `{2;4;0}` and its own faces at `{2;4;0;0}`, SLG assigns those faces first. The face at `{2;4;0}` still belongs to the mesh at `{2;4}`. Otherwise SLG prefers an exact path match. Use only one face layout per mesh.
 
+## Blend shapes with distance fields
+
+```slg
+body = p -> smooth_min(sd_sphere(p, 2m), sd_box(p - point(2m, 0), 1m, 1m, 1m), 50cm)
+isosurface(body, box(point(-3m, -3m, -3m), 8m, 6m, 6m), 50cm)
+```
+
+A field is a function of a point. The `sd_` functions return the distance to a shape, negative inside. `isosurface(field, bounds, size)` builds a closed mesh around everything below zero, or below another `level`. `size` is the cell size. Sharp edges stay sharp, and a shape that leaves the bounds gets a cap. Start with large cells and reduce the size at the end, since half the size takes eight times the work.
+
+Shapes are centered on the origin. Subtract a center from the point to move one. `box(w, d, h)` starts at its corner, so bounds usually start at a negative point.
+
+| To get | Write |
+| --- | --- |
+| Union, intersection | `min(a, b)`, `max(a, b)` |
+| Cut b out of a | `max(a, -b)` |
+| The same with a fillet | `smooth_min(a, b, radius)`, `smooth_max(a, -b, radius)` |
+| A shell | `abs(a) - thickness / 2` |
+| A thicker, rounder shape | `a - radius` |
+| A copy every 3m along x | use `p.x - round(p.x / 3m) * 3m` instead of `p.x` |
+| A gyroid wall with 30cm cells | `abs(gyroid(p / 30cm) * 30cm) - thickness / 2` |
+
+`isolines(field, rectangle, size, levels)` draws curves through equal values. `streamline(field, start, step, count)` follows a field of vectors, such as `p -> gradient(body, p)`.
+
 ## Keep multiple results together
 
 Ordinary calls match lists recursively and repeat the last item of the shorter nonempty list. For example, `difference(slab, [a, b])` computes two independent cuts of the original slab. To cut both in sequence, use `slab |> difference(a) |> difference(b) |> flatten()`. Flatten only when you want to discard grouping.
