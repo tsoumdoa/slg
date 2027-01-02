@@ -170,6 +170,8 @@ public class CompiledLambdaTests(ITestOutputHelper log)
     [InlineData("map([1, 1000], v -> [v, v^v][0])")]
     // Trees are equal only to themselves, also inside a key.
     [InlineData("group_by([1, 2], v -> total([tree, 1]))")]
+    // The corners of every outline count toward the budget.
+    [InlineData("map(range(25), v -> polygon(v + 1, 100000)) |> len()")]
     public void BothPathsAgree(string source)
     {
         var inputs = new Dictionary<string, object> { ["tree"] = new Tree(new Dictionary<string, object[]> { ["0"] = [1d, 2d] }) };

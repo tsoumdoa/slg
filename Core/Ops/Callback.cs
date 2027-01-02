@@ -65,9 +65,7 @@ internal static class Callback
     {
         // Nothing is matched around a result, so a list can be one too.
         if (typeof(T) == typeof(object)) return (T)value;
-        // The operation keeps what this converts to, so only the garbage collector knows when it ends.
-        var attempt = new Attempt(default, converts: true);
-        return Arg<T>.Read(value, ref attempt, out var result) ? result
+        return Arg<T>.Keep(value, out var result) ? result
             : throw new ArgumentException($"The function must return {Conversions.NameOf(typeof(T))}, received {Conversions.KindOf(value)}.");
     }
 

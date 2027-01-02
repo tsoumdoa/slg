@@ -726,14 +726,17 @@ internal sealed class LambdaCompiler
         if (result == typeof(int)) return Keep(new(typeof(double), Expression.Convert(call, typeof(double))) { Finite = true });
         var rules = typeof(Result<>).MakeGenericType(result);
         if (result.IsArray || result == typeof(object) || result == typeof(Slg.Value) || Nullable.GetUnderlyingType(result) != null
-            || rules.GetProperty(nameof(Result<int>.To), Hidden)!.GetValue(null) != null)
+            || Has(nameof(Result<int>.To)) || Has(nameof(Result<int>.Size)))
         {
-            var boxed = Keep(new(typeof(object), Expression.Call(rules.GetMethod(nameof(Result<int>.Box), Hidden)!, call)));
-            return result.IsArray ? Keep(new(typeof(object[]), Expression.Convert(boxed.Code, typeof(object[])))) : boxed;
+            // A result that only counts toward the budget keeps its type.
+            var type = result.IsArray ? typeof(object[]) : Has(nameof(Result<int>.Size)) && !Has(nameof(Result<int>.To)) ? result : typeof(object);
+            return Keep(new(type, Expression.Convert(Expression.Call(rules.GetMethod(nameof(Result<int>.Box), Hidden)!, call), type)));
         }
         var value = Keep(new(result, call));
         if (result != typeof(bool)) Require(Expression.Call(rules.GetMethod(nameof(Result<int>.IsValid), Hidden)!, value.Code));
         return value;
+
+        bool Has(string rule) => rules.GetProperty(rule, Hidden)!.GetValue(null) != null;
     }
 
     // Anything can hide in an untyped value, including a Rhino curve.
