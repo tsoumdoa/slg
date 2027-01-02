@@ -29,8 +29,8 @@ public static class ExpansionBudget
         }
     }
 
-    /// <summary>Count output slots before an operation expands a collection. The arrays that a typed operation
-    /// returns are counted for it.</summary>
+    /// <summary>Count output slots before an operation expands a collection. What a typed operation returns is
+    /// counted for it.</summary>
     public static void Reserve(long count)
     {
         if (remainingPlusOne == 0) return;
