@@ -69,7 +69,7 @@ Never modify or return an argument. Lists and geometry still belong to the wire 
 - Return `PolyPath` for polylines and `PolyMesh` for meshes. They are immutable plain arrays, can be kept by the solve cache and become Rhino geometry only on a wire. An overload for `PolyPath` next to one for `Curve` gives polylines a fast path.
 - Use a spatial index when the work grows with the square of the input.
 - Ask for a callback as a typed delegate such as `Func<Point3d, double>`. Most lambdas then arrive as compiled code, where a short formula takes about 20 ns a call. See below.
-- Spread independent items over the cores with `Work.For(count, cost, (from, to) => …, callbacks)`. It decides whether threads pay off, keeps results independent of their number and stays on one thread when a callback needs the interpreter.
+- Spread independent items over the cores with `Work.For(count, cost, (from, to) => …, callbacks)`. `cost` is about the nanoseconds one item takes. It uses threads from about 0.2 ms of work, keeps results independent of their number and stays on one thread when a callback needs the interpreter.
 - Avoid LINQ and allocations inside the innermost loop.
 
 ### Compiled callbacks
@@ -80,7 +80,7 @@ Compiled code gives the same values and errors as the interpreter. Where it cann
 
 - Declare an operation with typed parameters, and a lambda that calls it compiles. A lambda that calls a `Native` or `Raw` function for every item is interpreted.
 - A list from outside the lambda is converted once: `p -> nearest(points, p)` builds its search tree a single time.
-- Callbacks with more than two parameters, and callbacks that return functions or trees, are interpreted.
+- Callbacks with more than two parameters, callbacks that return functions or trees, and functions that call themselves are interpreted.
 - Callbacks that take or return Rhino objects such as `Curve` stay on one thread.
 
 `CompiledLambdaTests` runs random scripts both ways and compares the results. Set `SLG_FUZZ=20000` for a longer run and `SLG_FUZZ_SEED` for other scripts.

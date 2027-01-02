@@ -142,11 +142,37 @@ public class CompiledLambdaTests(ITestOutputHelper log)
     }
 
     [Theory]
+    [InlineData("v^2 + v^k")]
+    [InlineData("xs[v] + xs[-1]")]
+    [InlineData("rows[1][v]")]
+    [InlineData("len(xs[v..])")]
+    [InlineData("how_many([..xs, v])")]
+    [InlineData("{ [a, b] = [v, k]; a - b }")]
+    [InlineData("$\"{v:0.00} m\"")]
+    [InlineData("#ff8800")]
+    [InlineData("0 < v + 1 <= 10 and not v == k")]
+    [InlineData("v + 1 |> _ * _")]
+    [InlineData("(v, 0, k).x")]
+    [InlineData("if v < 1 then 1turn else try(1 / v, 0)")]
+    public void TheseFormsCompile(string body)
+    {
+        var program = Parser.Parse($"map([0, 1, 2], v -> {body})");
+        var inputs = new Dictionary<string, object>
+        {
+            ["k"] = 2d, ["xs"] = new object[] { 1d, 2d, 3d }, ["rows"] = new object[] { new object[] { 1d }, new object[] { 4d, 5d, 6d } }
+        };
+        Assert.DoesNotContain("error", Run(() => new Script("", null, program).Run(inputs, Compiled)));
+        Assert.True(HasCode(program));
+    }
+
+    [Theory]
     // Interpreted, compiled, and inside one operation.
     [InlineData("sum_by(range(2000), x -> sum_by(range(2000), y -> len([x, y])))", true)]
     [InlineData("sum_by(range(2000), x -> sum_by(range(2000), y -> len([x, y])))", false)]
     [InlineData("r = range(90000)\nsum_by(range(2000), k -> fold(r, k, (s, x) -> sin(s + x)))", false)]
     [InlineData("wait(1000, x -> x + 1)", false)]
+    [InlineData("range(1) |> map(i -> try(sum_by(range(2000), x -> sum_by(range(2000), y -> len([x, y]))), i))", true)]
+    [InlineData("try(wait(1000, x -> x + 1), 0)", false)]
     public void TheHostCanStopAnEvaluation(string source, bool interpreted)
     {
         var library = Library(new Op("wait", "", "", (int count, Func<double, double> f) =>

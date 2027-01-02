@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
 
 namespace Slg;
@@ -6,8 +5,8 @@ namespace Slg;
 /// <summary>Spreads independent work over the processor's cores.</summary>
 public static class Work
 {
-    // With fewer simple steps, starting the threads costs more than it saves.
-    internal const long Worthwhile = 50_000;
+    // With fewer simple steps, about 0.2 ms, starting the threads costs more than it saves.
+    internal const long Worthwhile = 200_000;
     // About a millisecond. Between such portions the evaluation can stop.
     private const int Portion = 1_000_000;
 
@@ -39,8 +38,9 @@ public static class Work
     {
         if (count <= 0) return;
         int portion = PortionOf(count, cost);
+        // Two chunks for each core measured best. Long work has more of them, so that it can stop in between.
         if (threads && count > 1 && (long)count * cost >= Worthwhile && Environment.ProcessorCount > 1
-            && Spread(count, Math.Clamp(count / (8 * Environment.ProcessorCount), 1, portion), body)) return;
+            && Spread(count, Math.Min(count, Math.Max(2 * Environment.ProcessorCount, count / portion)), body)) return;
         for (int from = 0; from < count; from += portion)
         {
             body(from, Math.Min(count, from + portion));
@@ -53,18 +53,19 @@ public static class Work
 
     // False when the work has to be repeated in order, so the first failing index reports its error whatever
     // the timing was.
-    private static bool Spread(int count, int portion, Action<int, int> body)
+    private static bool Spread(int count, int chunks, Action<int, int> body)
     {
         var known = Derived.Current;
         var evaluation = Runtime.Active;
         long allowance = ExpansionBudget.Remaining, calls = 0, reserved = 0;
         try
         {
-            Parallel.ForEach(Partitioner.Create(0, count, portion), range =>
+            Parallel.For(0, chunks, chunk =>
             {
                 var (outer, self) = (worker, new Worker());
                 worker = self;
-                try { Interlocked.Add(ref reserved, ExpansionBudget.Measure(allowance, () => Derived.With(known, body, range.Item1, range.Item2))); }
+                try { Interlocked.Add(ref reserved, ExpansionBudget.Measure(allowance, () =>
+                    Derived.With(known, body, Start(chunk), Start(chunk + 1)))); }
                 finally { worker = outer; }
                 Interlocked.Add(ref calls, self.Calls);
                 if (evaluation != null && Runtime.Active == evaluation) evaluation.Poll();
@@ -80,5 +81,7 @@ public static class Work
         if (worker != null) worker.Calls += calls;
         else evaluation?.Charge(calls);
         return true;
+
+        int Start(int chunk) => (int)((long)count * chunk / chunks);
     }
 }
