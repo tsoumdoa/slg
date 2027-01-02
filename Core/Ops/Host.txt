@@ -340,6 +340,7 @@ surface
   surface([origin, point(4m, 0), point(4m, 3m, 1m), point(0, 3m)])
   (corners: Point[]) → Surface
   (rows: Point[][]) → Surface
+  (rows: Tree) → Surface
 
 surface_at
   The point at u and v.

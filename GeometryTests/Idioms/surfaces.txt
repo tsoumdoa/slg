@@ -6,6 +6,27 @@ rows = range(6) |> map(i -> range(9) |> map(j -> point(i, j, sin(i) * cos(j))))
 surface(rows)
 => native: Surface
 
+rows = tree(range(6) |> map(i -> range(9) |> map(j -> point(i, j, sin(i) * cos(j)))))
+surface(rows)
+=> native: Surface
+
+surface(tree([origin, point(4, 0), point(4, 3, 1), point(0, 3)]))
+=> native: Surface
+
+surface(tree([[origin, point(1, 0)], [point(0, 1)]]))
+=> error: Every row needs the same number of points
+
+rows = range(3) |> map(i -> range(4) |> map(j -> point(i, j)))
+[rows, move(rows, :Z)] |> map(surface)
+=> native: Surface
+
+rows = range(3) |> map(i -> range(4) |> map(j -> point(i, j)))
+surface([rows, move(rows, :Z)])
+=> error: These are several grids. Use map
+
+surface([circle(1), circle(2)])
+=> error: surface needs points
+
 surface([origin, point(1, 0)])
 => error: three or four corners, or rows of points. Received 2 points
 

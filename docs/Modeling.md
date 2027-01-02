@@ -65,7 +65,7 @@ Each output is a list of Breps. These calls consume a group of profiles as a uni
 | `sweep(rail_a, rail_b, sections[, tolerance])` | Two rails that guide both sides of the sections. |
 | `planar(boundaries[, tolerance])` | A closed planar loop or a group of closed coplanar loops. Nested loops can define holes. Join open segments first. |
 | `surface(corners)` | Three or four points. |
-| `surface(rows)` | At least two rows of points with the same number in each. The surface goes smoothly through all of them. `u` runs from row to row and `v` along a row. |
+| `surface(rows)` | At least two rows of points with the same number in each. A list of lists, or a tree with one row per branch. The surface goes smoothly through all of them. `u` runs from row to row and `v` along a row. |
 | `ruled(a, b)` | Two curves, connected by straight lines. |
 | `revolve(profile, axis[, angle])` | A curve and a line to turn it around. Without an angle it makes a full turn. |
 | `patch(curves)` | Curves that outline or cross one surface. The result comes close to them but need not touch them exactly. |
