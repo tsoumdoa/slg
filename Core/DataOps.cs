@@ -1,48 +1,12 @@
-using System.Globalization;
+using System.Buffers;
 
 namespace Slg;
 
 public static class DataOps
 {
-    // Native functions participate in normal recursive scalar matching.
-    // Raw collection functions consume one whole branch per call.
-    // Stateless ops are shared across all evaluations to avoid per-solve closure churn.
-    private static readonly KeyValuePair<string, object>[] StaticOps =
-    [
-        Collect("first", 1, (b, _) => b.Length == 0 ? b : b[0]),
-        Collect("last", 1, (b, _) => b.Length == 0 ? b : b[^1]),
-        Collect("drop", 2, (b, a) =>
-        {
-            int skip = Math.Min(b.Length, Count(Single(a[1]), int.MaxValue));
-            ExpansionBudget.Reserve(b.Length - skip);
-            return b[skip..];
-        }),
-        Collect("all", 1, (b, _) => b.Select(Flag).Aggregate(true, (x, y) => x && y)),
-        Collect("any", 1, (b, _) => b.Select(Flag).Aggregate(false, (x, y) => x || y)),
-        Collect("dispatch", 2, (b, a) => Partition(b, a[1], null, false)),
-        Collect("mask", 2, (b, a) => Partition(b, a[1], null, true)),
-
-        Scalar("text", 1, a => Format(a[0])),
-        Scalar("number", 1, a => double.TryParse(Text(a[0]), NumberStyles.Float, CultureInfo.InvariantCulture, out double n)
-            ? Finite(n) : throw new ArgumentException("Expected text containing a number.")),
-        Scalar("upper", 1, a => Text(a[0]).ToUpperInvariant()),
-        Scalar("lower", 1, a => Text(a[0]).ToLowerInvariant()),
-        Scalar("split", 2, a =>
-        {
-            string text = Text(a[0]), sep = Text(a[1]);
-            if (sep.Length == 0) throw new ArgumentException("Expected a nonempty separator.");
-            ExpansionBudget.Reserve(1L + text.AsSpan().Count(sep.AsSpan()));
-            return text.Split(sep, StringSplitOptions.None).Cast<object>().ToArray();
-        }),
-        Collect("join", 2, (b, a) => string.Join(Text(Single(a[1])), b.Select(Format))),
-    ];
-
     internal static Instance Register(Dictionary<string, object> globals, Func<object, object[], object> invoke)
     {
-        foreach (var (name, op) in StaticOps) globals.TryAdd(name, op);
         var state = new Instance(invoke);
-        globals.TryAdd("series", (Native)state.SeriesOp);
-        globals.TryAdd("range", (Native)state.RangeOp);
         globals.TryAdd("indices", (Raw)state.IndicesOp);
         globals.TryAdd("partition", (Raw)state.PartitionOp);
         globals.TryAdd("min_by", (Raw)state.MinByOp);
@@ -53,12 +17,6 @@ public static class DataOps
         globals.TryAdd("filter_map", (Raw)state.FilterMapOp);
         return state;
     }
-
-    private static KeyValuePair<string, object> Scalar(string name, int count, Native f) =>
-        new(name, (Native)(a => a.Length == count ? f(a) : throw Arity(count)));
-
-    private static KeyValuePair<string, object> Collect(string name, int count, Func<object[], object[], object> f) =>
-        new(name, (Raw)(a => a.Length == count ? Across(a, f) : throw Arity(count)));
 
     internal sealed class Instance(Func<object, object[], object> invoke)
     {
@@ -79,35 +37,6 @@ public static class DataOps
             Charge((int)count);
         }
 
-        private object[] BuildSeries(double start, double step, int count)
-        {
-            ReserveSequence(count);
-            var result = new object[count];
-            for (int i = 0; i < count; i++) result[i] = Finite(start + i * step);
-            return result;
-        }
-
-        internal object SeriesOp(object[] a) => a.Length == 3
-            ? BuildSeries(Num(a[0]), Num(a[1]), Count(a[2], 100_000))
-            : throw Arity(3);
-
-        internal object RangeOp(object[] a)
-        {
-            if (a.Length is < 1 or > 3) throw new ArgumentException("Expected range(stop) or range(start, stop[, step]).");
-            double start = a.Length == 1 ? 0 : Num(a[0]);
-            double stop = Num(a.Length == 1 ? a[0] : a[1]);
-            double step = a.Length == 3 ? Num(a[2]) : 1;
-            if (step == 0) throw new ArgumentException("Step must not be zero.");
-            double steps = (stop - start) / step;
-            double n = Math.Max(0, Math.Ceiling(steps));
-            // Unit conversion and division can put a whole step count just above
-            // an integer even when the reconstructed endpoint falls just short.
-            // Allow two representable increments, never snapping a short range to zero.
-            if (n > 1 && steps <= Math.BitIncrement(Math.BitIncrement(n - 1))) n--;
-            else if (n > 0 && (step > 0 ? start + (n - 1) * step >= stop : start + (n - 1) * step <= stop)) n--;
-            return BuildSeries(start, step, Count(n, 100_000));
-        }
-
         internal object IndicesOp(object[] a)
         {
             if (a.Length != 2) throw Arity(2);
@@ -122,7 +51,7 @@ public static class DataOps
         internal object PartitionOp(object[] a)
         {
             if (a.Length != 2) throw Arity(2);
-            return Across(a, (b, row) => Partition(b, row[1], invoke, false));
+            return Across(a, (b, row) => Partition(b, row[1], invoke));
         }
 
         internal object MinByOp(object[] a)
@@ -282,34 +211,17 @@ public static class DataOps
         return false;
     }
 
-    private static object[] Partition(object[] items, object selector, Func<object, object[], object>? invoke, bool onlyTrue)
+    private static object[] Partition(object[] items, object predicate, Func<object, object[], object> invoke)
     {
-        var flags = selector as object[] ?? [selector];
-        int count = invoke != null ? items.Length : items.Length == 0 || flags.Length == 0
-            ? 0 : Math.Max(items.Length, flags.Length);
-        ExpansionBudget.Reserve(count);
-        var chosen = invoke != null ? Each.Call(selector, items, invoke, Flag) : null;
+        ExpansionBudget.Reserve(items.Length);
+        var flags = Each.Call(predicate, items, invoke, Flag);
         var yes = new List<object>();
         var no = new List<object>();
-        for (int i = 0; i < count; i++)
-        {
-            var item = items[Math.Min(i, items.Length - 1)];
-            bool keep = chosen != null ? chosen[i] : Flag(flags[Math.Min(i, flags.Length - 1)]);
-            if (keep) yes.Add(item);
-            else if (!onlyTrue) no.Add(item);
-        }
-        return onlyTrue ? yes.ToArray() : [yes.ToArray(), no.ToArray()];
+        for (int i = 0; i < items.Length; i++) (flags[i] ? yes : no).Add(items[i]);
+        return [yes.ToArray(), no.ToArray()];
     }
 
-    private static object Single(object value) => value is object[] { Length: 1 } branch ? branch[0] : value;
     private static bool Flag(object value) => value is bool flag ? flag : throw new ArgumentException("Expected a boolean.");
-    private static string Text(object value) => value as string ?? throw new ArgumentException("Expected text.");
-    private static string Format(object value) => value switch
-    {
-        bool b => b ? "true" : "false",
-        string s => s,
-        _ => Num(value).ToString("R", CultureInfo.InvariantCulture)
-    };
 
     private static double Num(object value) => value is double d ? Finite(d)
         : value is float or long or int ? Finite(Convert.ToDouble(value))

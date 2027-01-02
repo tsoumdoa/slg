@@ -29,7 +29,7 @@ public static partial class Editing
         internal Tables(Catalog.Snapshot catalog)
         {
             var declared = catalog.Ops.Where(op => char.IsAsciiLetter(op.Name[0])).SelectMany(op => op.Signatures)
-                .Select(s => new Overload(s, Receivers(s))).ToArray();
+                .Select(s => new Overload(s, Receivers(s, catalog.ByName[s.Name]))).ToArray();
             Signatures = [.. Editing.Signatures.Select(s => catalog.ByName.ContainsKey(s.Name) ? s.Without(declared) : s).OfType<Overload>(), .. declared];
             ByName = Signatures.GroupBy(s => s.Name, StringComparer.Ordinal)
                 .ToFrozenDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
@@ -41,10 +41,10 @@ public static partial class Editing
                 string name = property.Name[1..];
                 foreach (var s in property.Signatures)
                     foreach (string receiver in s.Parameters[0].Leaves.Where(IsType)) Add(receiver, name, s.Result, s.Result);
-                // A point also works as a plane, but point.x stays a coordinate.
+                // A point also works as a plane or a vector, but it has only its own properties.
                 foreach (var s in property.Signatures)
-                    foreach (string receiver in Receivers(s).Split(' ', StringSplitOptions.RemoveEmptyEntries))
-                        if (MemberType(name, receiver) == null) Add(receiver, name, s.Result, s.Result);
+                    foreach (string receiver in Receivers(s, property).Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                        if (MemberType(name, receiver) == null && (receiver != "Point" || s.Parameters[0].Leaves.Contains(receiver))) Add(receiver, name, s.Result, s.Result);
             }
 
             void Add(string receiver, string name, string type, string any)
@@ -69,12 +69,17 @@ public static partial class Editing
         internal bool HasMembers(string type) => members.ContainsKey(type);
 
         // The types that can supply the first argument, directly or by conversion. Empty admits all.
-        private static string Receivers(OpSignature signature)
+        // A converted type is left out when an overload of the same size takes it as it is, since that one runs.
+        private static string Receivers(OpSignature signature, Op op)
         {
             if (signature.Parameters is not [var first, ..] || first.IsCallback) return "";
             if (first.Leaves.Any(leaf => leaf is "List" or "Tree" or "Function" || !IsType(leaf))) return "";
-            return string.Join(' ', first.Leaves.SelectMany(leaf => leaf == "Geometry" ? Geometry.Split(' ')
-                : [leaf, .. SlgTypes.Names.Where(other => Conversions.Score(other, leaf) == 1)]).Distinct());
+            var direct = op.Signatures.Where(s => s.Parameters.Length == signature.Parameters.Length)
+                .SelectMany(s => s.Parameters[0].Leaves).SelectMany(Named).ToHashSet(StringComparer.Ordinal);
+            return string.Join(' ', first.Leaves.SelectMany(leaf => Named(leaf)
+                .Concat(SlgTypes.Names.Where(other => Conversions.Score(other, leaf) == 1 && !direct.Contains(other)))).Distinct());
+
+            static string[] Named(string leaf) => leaf == "Geometry" ? Geometry.Split(' ') : [leaf];
         }
     }
 

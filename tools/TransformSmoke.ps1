@@ -27,9 +27,9 @@ Test-Transform ($ops + 'l = line(origin, point(1,0)); [transform(l, b).length, l
 Test-Transform ($ops + 'world_xy |> transform(a).origin.x') '2'
 Test-Transform 'rgb([0,40,255],2,3).red' '0,40,255'
 Test-Transform 'c = rgb(10,20,30,40); [c.red,c.green,c.blue,c.alpha,rgb(0,0,0).alpha]' '10,20,30,40,255'
-Test-Rejected 'rgb(-1,2,3)' 'integers'
-Test-Rejected 'rgb(0,1,2,1.5)' 'integers'
-Test-Rejected 'rgb(256,2,3)' 'integers'
+Test-Transform '[rgb(0,1,2,1.5).alpha,rgb(254.6,0,0).red]' '2,255'
+Test-Rejected 'rgb(-1,2,3)' 'red must be between 0 and 255'
+Test-Rejected 'rgb(2,256,3)' 'green must be between 0 and 255'
 Test-Rejected 'scaling(origin,0)' 'positive'
 foreach ($pair in @{'rgb(10,20,30,40)'='GH_Colour';'translation(x)'='GH_Transform'}.GetEnumerator()) {
     $value = [Slg.Script]::Compile($pair.Key).Run($null, $library)

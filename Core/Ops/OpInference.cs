@@ -15,8 +15,8 @@ public static partial class Editing
             var signature = OpSignature.Choose(op.Signatures, kinds, out bool tied);
             if (signature == null && empty) signature = OpSignature.Choose(op.Signatures, Array.ConvertAll(kinds, k => k with { Type = "" }), out tied);
             if (signature == null) return null;
-            // An unknown argument only settles a result that the candidates share.
-            if (tied && Array.Exists(kinds, k => k.Type.Length == 0)) return new Hint("");
+            // An unknown argument only settles a result that the candidates share. An empty list runs the first one.
+            if (tied && Array.Exists(args, a => a.Type.Length == 0 && a.Shape != "Function" && a is not { Rank: > 0, Length: 0 })) return new Hint("");
 
             var bound = new Bindings();
             int lifted = 0;

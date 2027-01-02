@@ -1,0 +1,44 @@
+## Noise is about one unit wide, so divide by the size you want in the model
+noise(point([0, 1, 2], 0) / 2)
+=> [0.172246, -0.214084, -0.389842]
+
+ps = point(linspace(0, 10m, 20), 0); ps |> map(p -> p.z + 1m * noise(p / 3m)) |> len()
+=> 20
+
+## Numbers and points give the same noise
+noise(point(0.3, 0.7), 5) == noise(0.3, 0.7, 0, 5)
+=> true
+
+noise(point(1, 2), 0.5)
+=> error: seed must be a whole number, received 0.5
+
+fractal_noise(point(1, 2), [1, 4])
+=> [0.785929, 0.563357]
+
+fractal_noise(point(1, 2), 0)
+=> error: octaves must be between 1 and 16
+
+ridged_noise(point(1, 2), 3, 0.6, 2.1)
+=> 0.384556
+
+ridged_noise(point(1, 2), 3, 0.6, 0)
+=> error: lacunarity must be positive
+
+cell_noise(point([0, 0.5], 0))
+=> [0.2634, 0.599864]
+
+curl_noise(point(1, 2, 3))
+=> (-0.216899, -0.219389, -0.04802)
+
+curl_noise("a")
+=> error: Expected curl_noise(point: Point, [seed = 0])
+
+## hash repeats for the same point
+hash(point([1, 1, 2], 2))
+=> [0.333835, 0.333835, 0.8316]
+
+lerp(origin, point(4, 0), 0.25)
+=> (1, 0, 0)
+
+lerp(:X, :Z, 0.5)
+=> (0.5, 0, 0.5)

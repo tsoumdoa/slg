@@ -1,0 +1,69 @@
+## rgb counts from 0 to 255 and rounds fractions
+rgb(180, 89.6, 40).hex
+=> "#b45a28"
+
+[rgb(1, 2, 3, 128).hex, rgb(1, 2, 3, 128).alpha]
+=> ["#01020380", 128]
+
+rgb(300, 0, 0)
+=> error: red must be between 0 and 255
+
+## Hue is an angle, and everything else runs from 0 to 1
+hsl([0, 120deg, 210deg, -60deg], 1, 0.5).hex
+=> ["#ff0000", "#00ff00", "#0080ff", "#ff00ff"]
+
+hsl(0, 60, 0.5)
+=> error: saturation must be between 0 and 1
+
+hsv(30deg, 0.5, 1, 0.5).hex
+=> "#ffbf8080"
+
+hsv(0, 0, 2)
+=> error: value must be between 0 and 1
+
+oklch(0.7, 0.1, [0, 120deg, 240deg]).hex
+=> ["#d2849c", "#96a85e", "#60a7d6"]
+
+## A chroma no screen can show becomes the strongest one that it can
+oklch(0.7, 1, 150deg).hex
+=> "#00be58"
+
+oklch(70, 0.1, 0)
+=> error: lightness must be between 0 and 1
+
+c = hsl(210deg, 0.6, 0.4); [degrees(c.hue), c.saturation, c.lightness]
+=> [210, 0.598039, 0.4]
+
+with_alpha(rgb(1, 2, 3), [0, 0.5, 1]).alpha
+=> [0, 128, 255]
+
+with_alpha(rgb(1, 2, 3), 128)
+=> error: alpha must be between 0 and 1
+
+## Blue to yellow passes through clean tones instead of gray
+lerp(rgb(0, 0, 255), rgb(255, 255, 0), [0, 0.5, 1]).hex
+=> ["#0000ff", "#6cabc7", "#ffff00"]
+
+ramp([0, 0.5, 1], [rgb(0, 0, 0), rgb(255, 255, 255)]).hex
+=> ["#000000", "#636363", "#ffffff"]
+
+ramp(0.9, [rgb(255, 0, 0), rgb(0, 0, 255)], [0, 0.5]).hex
+=> "#0000ff"
+
+ramp(0.5, [rgb(0, 0, 0), 3])
+=> error: Expected ramp(
+
+colormap([0, 0.5, 1]).hex
+=> ["#440154", "#21908c", "#fee723"]
+
+colormap(0.5, "gray").hex
+=> "#808080"
+
+colormap(0.5, "jet")
+=> error: name must be viridis, magma, inferno, plasma, cividis, turbo, coolwarm or gray
+
+palette(3).hex
+=> ["#cf8b74", "#6ab08b", "#9398d6"]
+
+palette(-1)
+=> error: count must not be negative

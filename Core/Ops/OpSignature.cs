@@ -112,14 +112,15 @@ internal sealed class OpSignature
     /// list becomes a tree only when nothing else works. The first declared wins a tie.
     /// </summary>
     /// <param name="tied">An equally good overload has another result.</param>
-    internal static OpSignature? Choose(OpSignature[] overloads, ArgumentKind[] args, out bool tied)
+    /// <param name="apart">Only consider those that take a list or a tree apart.</param>
+    internal static OpSignature? Choose(OpSignature[] overloads, ArgumentKind[] args, out bool tied, bool apart = false)
     {
         OpSignature? best = null;
         int least = int.MaxValue;
         tied = false;
         foreach (var overload in overloads)
         {
-            if (overload.Fit(args) is not (>= 0 and var fit) || fit > least) continue;
+            if (overload.Fit(args) is not (>= 0 and var fit) || fit > least || apart && fit < 2) continue;
             tied = fit == least && (tied || overload.Result != best!.Result);
             if (fit < least) (best, least) = (overload, fit);
         }

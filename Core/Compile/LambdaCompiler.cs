@@ -588,11 +588,12 @@ internal sealed class LambdaCompiler
     private Value? Call(TypedOp op, Value[] args)
     {
         if (Array.Exists(args, a => a.Function != null)) return null;
+        bool own = args.Length > 0 && op.HasOwn(Conversions.NameOf(args[0].Type));
         foreach (bool convert in new[] { false, true })
             foreach (var f in op.Functions)
             {
-                if (args.Length < f.Signature.Required || args.Length > f.Parameters.Length) continue;
-                bool fits = true;
+                if (!f.Takes(args.Length)) continue;
+                bool fits = !(convert && own && TypedOp.Borrows(f));
                 for (int i = 0; i < args.Length && fits; i++)
                 {
                     if (Fits(args[i], f.Parameters[i].ParameterType, convert) is not { } answer) return null;

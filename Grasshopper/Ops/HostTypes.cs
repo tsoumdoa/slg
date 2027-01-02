@@ -44,7 +44,7 @@ internal static class HostTypes
         Conversions.Register<Brep>("Brep", "Box Sphere Cylinder Surface", Geometry.AsBrep);
         Conversions.Register<Surface>("Surface");
         Conversions.Register<Shape>("Geometry", SlgTypes.Geometry, v => IsGeometry(v) ? new Shape(v) : null, to: s => s.Value);
-        Catalog.Add([.. ArithmeticKit.All, .. VectorKit.All, .. CurveKit.All, .. SurfaceKit.All, .. MeshKit.All, .. FieldKit.All, .. SpatialKit.All]);
+        Catalog.Add([.. ArithmeticKit.All, .. VectorKit.All, .. CurveKit.All, .. SurfaceKit.All, .. MeshKit.All, .. FieldKit.All, .. NoiseKit.All, .. SpatialKit.All]);
     }
 
     private static Plane At(Point3d origin)
