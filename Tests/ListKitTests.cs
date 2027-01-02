@@ -138,7 +138,7 @@ public class ListKitTests
     [InlineData("r = split([\"a\"], \",\")\nr", "List<List<Text>>")]
     [InlineData("r = \"abc\".length\nr", "Number")]
     [InlineData("r = [\"abc\"].length\nr", "List<Number>")]
-    [InlineData("r = includes([[1, 2]], [1, 2])\nr", "Boolean")]
+    [InlineData("r = includes([1, 2], [1, 2])\nr", "List<Boolean>")]
     [InlineData("r = transpose([[1, 2], [3]])\nr", "List<List<Number>>")]
     [InlineData("r = weave([[1, 2], [3]])\nr", "List<Number>")]
     [InlineData("r = all_pairs([1], [2])\nr", "List<List<Number>>")]
@@ -156,11 +156,8 @@ public class ListKitTests
         Assert.Equal(type, Editing.InferHints(source, null, out _).First(h => h.Name == "r").Type);
 
     [Fact]
-    public void ListsOfDifferentTypesHaveNoCommonItemType()
-    {
-        Assert.Empty(Editing.InferOutputs("insert_at([1, 2], 0, \"a\")"));
+    public void ListsOfDifferentTypesHaveNoCommonItemType() =>
         Assert.Empty(Editing.InferOutputs("all_pairs([1], [\"a\"])"));
-    }
 
     [Fact]
     public void AFunctionWithoutASeedIsNotASocket() => Assert.Empty(Script.Compile("fold([1, 2], max)").InputNames());

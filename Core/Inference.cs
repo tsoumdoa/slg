@@ -256,7 +256,8 @@ public static partial class Editing
                         var target = Function(call.Target);
                         var args = new Hint[call.Args.Length];
                         for (int i = 0; i < args.Length; i++)
-                            args[i] = call.IsCallback(i) && call.Target is Name op && !env.ContainsKey(op.Id)
+                            args[i] = call.IsCallback(i) && call.Target is Name op
+                                && (!env.TryGetValue(op.Id, out var own) || own.Kind != "Function" && IsFunction(op.Id))
                                 ? Function(call.Args[i]) : Visit(call.Args[i], env);
                         return target.Apply?.Invoke(this, args) ?? new Hint("");
                     default: return "";
@@ -331,7 +332,8 @@ public static partial class Editing
             // The cases below also follow lengths and the first item, which a signature cannot express.
             bool measured = name is "first" or "last" or "drop" or "range" or "series" or "concat" or "zip";
             if (!measured && Catalog.Current.ByName.TryGetValue(name, out var op)
-                && (char.IsAsciiLetter(name[0]) || !IsBasic(a) || !IsBasic(b))) return Invoke(op, args);
+                && (char.IsAsciiLetter(name[0]) || !IsBasic(a) || !IsBasic(b))
+                && Invoke(op, args) is Hint declared) return declared;
             static int? Added(int? left, int? right) =>
                 left is int m && right is int n && m <= int.MaxValue - n ? m + n : null;
             int? count = first.Count;

@@ -110,11 +110,6 @@ public static class Geometry
             })
         };
 
-        lib["type_of"] = (Native)(args => args is [var value]
-            ? TypeName(value.GetType()) ?? "Unknown" : throw Expected("type_of(value)"));
-        lib["is_type"] = (Native)(args => args is [var value, string name]
-            ? SlgTypes.Is(TypeName(value.GetType()), name)
-            : throw Expected("is_type(value, typeName)"));
         VectorOps.Register(lib);
         PlaneOps.Register(lib);
         ShapeOps.Register(lib);
@@ -127,11 +122,15 @@ public static class Geometry
         MeshOps.Register(lib);
         FaceOps.Register(lib);
         foreach (var (name, value) in lib.ToArray()) lib[name] = ForRhino(value);
-        // Declared operations replace older functions. Members and operators extend them instead,
-        // since each type brings its own.
+        lib["type_of"] = (Native)(args => args is [var value]
+            ? TypeName(value.GetType()) ?? "Unknown" : throw Expected("type_of(value)"));
+        lib["is_type"] = (Native)(args => args is [var value, string name]
+            ? SlgTypes.Is(TypeName(value.GetType()), name)
+            : throw Expected("is_type(value, typeName)"));
+        // Declared operations come first. An older function of the same name still serves the types that no
+        // declaration takes.
         var units = new Units(modelUnitsPerMeter);
-        foreach (var op in Catalog.Ops)
-            lib[op.Name] = op.Bind(units, char.IsAsciiLetter(op.Name[0]) ? null : lib.GetValueOrDefault(op.Name) as Delegate);
+        foreach (var op in Catalog.HostOps(lib)) lib[op.Name] = op.Bind(units, lib.GetValueOrDefault(op.Name) as Delegate);
         return lib.ToFrozenDictionary(StringComparer.Ordinal);
     }
 

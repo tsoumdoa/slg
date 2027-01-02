@@ -52,7 +52,7 @@ internal static class StatisticsKit
     private static int[] Histogram(double[] items, int count)
     {
         if (count < 1) throw new ArgumentException("count must be at least 1.");
-        ExpansionBudget.Reserve(count);
+        ExpansionBudget.Check(count);
         var bins = new int[count];
         if (items.Length == 0) return bins;
         double low = items.Min(), size = items.Max() - low;

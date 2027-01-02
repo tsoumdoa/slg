@@ -16,27 +16,28 @@ internal static class ListKit
         new("series", "Count a fixed number of steps from a start value.", "series(2, 3, 4)", (double start, double step, int count) =>
             count is >= 0 and <= Longest ? Series(start, step, count) : throw new ArgumentException($"count must be between 0 and {Longest}."))
             { Shows = ["(start, step, count) → Number[]"] },
-        new("repeat", "Repeat an item or a whole list.", "repeat([1, 2], 3)", Repeat)
+        new("repeat", "Repeat an item or a whole list.", "repeat([1, 2], 3)",
+            Repeat, (object item, int count) => Repeat([item], count))
             { Shows = ["(items: Item[], count) → Item[]", "(item: Item, count) → Item[]"] },
 
         // Taking a part
         new("first", "The first item. An empty list stays empty.", "first(range(5))",
-            (object[] items) => items.Length == 0 ? items : items[0]) { Shows = ["(items: Item[]) → Item"] },
+            (object[] items) => items.FirstOrDefault(Array.Empty<object>())) { Shows = ["(items: Item[]) → Item"] },
         new("last", "The last item. An empty list stays empty.", "last(range(5))",
-            (object[] items) => items.Length == 0 ? items : items[^1]) { Shows = ["(items: Item[]) → Item"] },
+            (object[] items) => items.LastOrDefault(Array.Empty<object>())) { Shows = ["(items: Item[]) → Item"] },
         new("drop", "Leave out the first items.", "drop(range(5), 2)", (object[] items, int count) => count >= 0
-            ? Part(items, Math.Min(count, items.Length), items.Length) : throw new ArgumentException("count must not be negative."))
+            ? items[Math.Min(count, items.Length)..] : throw new ArgumentException("count must not be negative."))
             { Shows = ["(items: Item[], count) → Item[]"] },
         new("slice", "The part of a list or text from start up to, but without, stop. Negative positions count from the end.",
             "slice(range(10), 2, 5)",
-            (string text, int start, int? stop = null) => { var (from, to) = Bounds(start, stop, text.Length); return text[from..to]; },
-            (object[] items, int start, int? stop = null) => { var (from, to) = Bounds(start, stop, items.Length); return Part(items, from, to); })
+            (object[] items, int start, int? stop = null) => items[Bounds(start, stop, items.Length)],
+            (string text, int start, int? stop = null) => text[Bounds(start, stop, text.Length)])
             { Shows = ["(items: Item[], start, [stop]) → Item[]", "(text: Text, start, [stop]) → Text"] },
         new("take_while", "Keep items from the start until one fails the test.", "take_while([1, 3, 8, 2], n -> n < 5)",
-            (object[] items, Func<object, bool> predicate) => Part(items, 0, Passing(items, predicate)))
+            (object[] items, Func<object, bool> predicate) => items[..Passing(items, predicate)])
             { Shows = ["(items: Item[], predicate: Item -> Boolean) → Item[]"] },
         new("drop_while", "Leave out items from the start until one fails the test.", "drop_while([1, 3, 8, 2], n -> n < 5)",
-            (object[] items, Func<object, bool> predicate) => Part(items, Passing(items, predicate), items.Length))
+            (object[] items, Func<object, bool> predicate) => items[Passing(items, predicate)..])
             { Shows = ["(items: Item[], predicate: Item -> Boolean) → Item[]"] },
         new("take_every", "Keep one item out of every few, starting at offset.", "take_every(range(10), 3)", TakeEvery)
             { Shows = ["(items: Item[], step, [offset = 0]) → Item[]"] },
@@ -52,11 +53,11 @@ internal static class ListKit
             (object[] items, Func<object, bool> predicate) => Array.FindIndex(items, n => predicate(n)) is >= 0 and var i ? i
                 : throw new ArgumentException("No item passes the test. Use indices when there may be none."))
             { Shows = ["(items: Item[], predicate: Item -> Boolean) → Number"] },
-        new("index_of", "The position of the first item equal to this one.", "index_of([\"A\", \"B\", \"C\"], \"B\")",
+        new("index_of", "The position of the first item equal to this one. A list of items gives a position for each.", "index_of([\"A\", \"B\", \"C\"], \"B\")",
             (object[] items, object item) => IndexOf(items, item) is >= 0 and var i ? i
                 : throw new ArgumentException("The list does not hold this item. Use includes to check first."))
             { Shows = ["(items: Item[], item: Item) → Number"] },
-        new("includes", "Whether a list holds an item.", "includes([1, 2, 3], 2)",
+        new("includes", "Whether a list holds an item. A list of items gives an answer for each.", "includes([1, 2, 3], 2)",
             (object[] items, object item) => IndexOf(items, item) >= 0)
             { Shows = ["(items: Item[], item: Item) → Boolean"] },
         new("count", "How many items pass a test.", "count(range(10), n -> n > 6)",
@@ -103,11 +104,11 @@ internal static class ListKit
 
         // Editing
         new("insert_at", "Insert an item so that it lands at this position. -1 adds it at the end.", "insert_at([1, 2, 3], 1, 9)", InsertAt)
-            { Shows = ["(items: Item[], index, item: Item) → Item[]"] },
+            { Shows = ["(items: Item[], index, item: Value) → Item[]"] },
         new("remove_at", "Leave out the item at a position. Negative positions count from the end.", "remove_at([1, 2, 3], 1)", RemoveAt)
             { Shows = ["(items: Item[], index) → Item[]"] },
         new("replace_at", "Exchange the item at a position. Negative positions count from the end.", "replace_at([1, 2, 3], 1, 9)", ReplaceAt)
-            { Shows = ["(items: Item[], index, item: Item) → Item[]"] },
+            { Shows = ["(items: Item[], index, item: Value) → Item[]"] },
 
         // Combining
         new("concat", "Append one list to another. Nested lists stay nested.", "concat([1, 2], [3, 4])", Concat)
@@ -125,18 +126,16 @@ internal static class ListKit
 
         // Iterating
         new("iterate", "Apply a function to its own result again and again, keeping every state.",
-            "iterate(1, 5, n -> n * 2)", Iterate)
-            { Shows = ["(start: State, count, step: State -> State) → State[]"] },
+            "iterate(1, 5, n -> n * 2)", Iterate),
         new("iterate_until", "Apply a function to its own result until a test passes, keeping every state.",
-            "iterate_until(1, n -> n > 100, n -> n * 2)", IterateUntil)
-            { Shows = ["(start: State, done: State -> Boolean, step: State -> State, [limit = 1000]) → State[]"] },
+            "iterate_until(1, n -> n > 100, n -> n * 2)", IterateUntil),
     ];
 
     private static object[] Series(double start, double step, int count)
     {
-        ExpansionBudget.Reserve(count);
+        ExpansionBudget.Check(count);
         var numbers = new object[count];
-        for (int i = 0; i < count; i++) numbers[i] = Result.Number(start + i * step);
+        for (int i = 0; i < count; i++) numbers[i] = Result<double>.Box(start + i * step);
         return numbers;
     }
 
@@ -157,22 +156,16 @@ internal static class ListKit
     private static object[] Repeat(object[] items, int count)
     {
         if (count < 0) throw new ArgumentException("count must not be negative.");
-        ExpansionBudget.Reserve((long)items.Length * count);
+        ExpansionBudget.Check((long)items.Length * count);
         var output = new object[items.Length * count];
         for (int i = 0; i < count; i++) items.CopyTo(output, i * items.Length);
         return output;
     }
 
-    private static object[] Part(object[] items, int from, int to)
-    {
-        ExpansionBudget.Reserve(to - from);
-        return items[from..to];
-    }
-
-    private static (int From, int To) Bounds(int start, int? stop, int length)
+    private static Range Bounds(int start, int? stop, int length)
     {
         int from = Limit(start);
-        return (from, Math.Max(from, Limit(stop ?? length)));
+        return from..Math.Max(from, Limit(stop ?? length));
 
         int Limit(int position) => Math.Clamp(position < 0 ? position + length : position, 0, length);
     }
@@ -189,7 +182,6 @@ internal static class ListKit
         if (step < 1) throw new ArgumentException("step must be at least 1.");
         if (offset < 0) throw new ArgumentException("offset must not be negative.");
         int count = offset >= items.Length ? 0 : (items.Length - 1 - offset) / step + 1;
-        ExpansionBudget.Reserve(count);
         var output = new object[count];
         for (int i = 0; i < count; i++) output[i] = items[offset + i * step];
         return output;
@@ -200,7 +192,6 @@ internal static class ListKit
     {
         if (count < 0) throw new ArgumentException("count must not be negative.");
         count = Math.Min(count, items.Length);
-        ExpansionBudget.Reserve(count);
         var rng = new Rng(seed);
         var output = new object[count];
         for (int i = 0, kept = 0; kept < count; i++)
@@ -213,7 +204,7 @@ internal static class ListKit
     private static object[][] Divide(object[] items, bool[] flags, bool others)
     {
         int count = items.Length == 0 || flags.Length == 0 ? 0 : Math.Max(items.Length, flags.Length);
-        ExpansionBudget.Reserve(count);
+        ExpansionBudget.Check(count);
         var yes = new List<object>();
         var no = new List<object>();
         for (int i = 0; i < count; i++)
@@ -225,10 +216,9 @@ internal static class ListKit
         return [yes.ToArray(), no.ToArray()];
     }
 
-    private static object[] ChunkBy(object[] items, Func<object, object> key)
+    private static object[][] ChunkBy(object[] items, Func<object, object> key)
     {
-        ExpansionBudget.Reserve(items.Length);
-        var runs = new List<object>();
+        var runs = new List<object[]>();
         object? previous = null;
         int start = 0;
         for (int i = 0; i < items.Length; i++)
@@ -242,7 +232,6 @@ internal static class ListKit
             previous = next;
         }
         if (items.Length > 0) runs.Add(items[start..]);
-        ExpansionBudget.Reserve(runs.Count);
         return runs.ToArray();
     }
 
@@ -250,7 +239,7 @@ internal static class ListKit
     {
         if (size < 1) throw new ArgumentException("size must be at least 1.");
         int count = Math.Max(0, items.Length - size + 1);
-        ExpansionBudget.Reserve((long)count * size);
+        ExpansionBudget.Check((long)count * size);
         var windows = new object[count][];
         for (int i = 0; i < count; i++) windows[i] = items[i..(i + size)];
         return windows;
@@ -258,7 +247,6 @@ internal static class ListKit
 
     private static object[] DistinctBy(object[] items, Func<object, object> key)
     {
-        ExpansionBudget.Reserve(items.Length);
         var seen = new HashSet<object>(ItemEquality.Instance);
         var output = new List<object>();
         foreach (var item in items)
@@ -268,15 +256,13 @@ internal static class ListKit
 
     private static object[] Shared(object[] items, object[] others, bool keep)
     {
-        ExpansionBudget.Reserve(items.Length);
         var known = new HashSet<object>(others, ItemEquality.Instance);
         return Array.FindAll(items, item => known.Contains(item) == keep);
     }
 
     private static object[] Shift(object[] items, int offset)
     {
-        if (items.Length == 0) return items;
-        ExpansionBudget.Reserve(items.Length);
+        if (items.Length == 0) return [];
         int start = offset % items.Length;
         if (start < 0) start += items.Length;
         var output = new object[items.Length];
@@ -287,7 +273,6 @@ internal static class ListKit
 
     private static object[] Shuffle(object[] items, int seed = 0)
     {
-        ExpansionBudget.Reserve(items.Length);
         var rng = new Rng(seed);
         var output = (object[])items.Clone();
         for (int i = output.Length - 1; i > 0; i--)
@@ -306,13 +291,12 @@ internal static class ListKit
             : throw new ArgumentException($"index {index} is outside a list of {items} item{(items == 1 ? "" : "s")}.");
     }
 
-    private static object[] InsertAt(object[] items, int index, object item)
+    private static object[] InsertAt(object[] items, int index, Value item)
     {
         int at = Position(index, items.Length + 1, items.Length);
-        ExpansionBudget.Reserve(items.Length + 1L);
         var output = new object[items.Length + 1];
         Array.Copy(items, output, at);
-        output[at] = item;
+        output[at] = item.Inner;
         Array.Copy(items, at, output, at + 1, items.Length - at);
         return output;
     }
@@ -320,38 +304,34 @@ internal static class ListKit
     private static object[] RemoveAt(object[] items, int index)
     {
         int at = Position(index, items.Length, items.Length);
-        ExpansionBudget.Reserve(items.Length - 1);
         var output = new object[items.Length - 1];
         Array.Copy(items, output, at);
         Array.Copy(items, at + 1, output, at, output.Length - at);
         return output;
     }
 
-    private static object[] ReplaceAt(object[] items, int index, object item)
+    private static object[] ReplaceAt(object[] items, int index, Value item)
     {
         int at = Position(index, items.Length, items.Length);
-        ExpansionBudget.Reserve(items.Length);
         var output = (object[])items.Clone();
-        output[at] = item;
+        output[at] = item.Inner;
         return output;
     }
 
     private static object[] Concat(object[] items, object[] other)
     {
-        ExpansionBudget.Reserve((long)items.Length + other.Length);
         var output = new object[items.Length + other.Length];
         items.CopyTo(output, 0);
         other.CopyTo(output, items.Length);
         return output;
     }
 
-    private static object[] Zip(object[] items, object[] other)
+    private static object[][] Zip(object[] items, object[] other)
     {
         if (items.Length != other.Length)
             throw new ArgumentException($"zip requires equal lengths, received {items.Length} and {other.Length}. Use shortest or longest to match uneven lists.");
-        ExpansionBudget.Reserve(3L * items.Length);
-        var pairs = new object[items.Length];
-        for (int i = 0; i < pairs.Length; i++) pairs[i] = new[] { items[i], other[i] };
+        var pairs = new object[items.Length][];
+        for (int i = 0; i < pairs.Length; i++) pairs[i] = [items[i], other[i]];
         return pairs;
     }
 
@@ -364,22 +344,20 @@ internal static class ListKit
         return heights;
     }
 
-    private static object[] Transpose(object[][] rows)
+    private static object[][] Transpose(object[][] rows)
     {
-        ExpansionBudget.Reserve(rows.Sum(row => row.Length + 1L));
         var heights = Heights(rows);
-        ExpansionBudget.Reserve(heights.Length);
-        var columns = Array.ConvertAll(heights, height => (object)new object[height]);
+        var columns = Array.ConvertAll(heights, height => new object[height]);
         Array.Clear(heights);
         foreach (var row in rows)
-            for (int i = 0; i < row.Length; i++) ((object[])columns[i])[heights[i]++] = row[i];
+            for (int i = 0; i < row.Length; i++) columns[i][heights[i]++] = row[i];
         return columns;
     }
 
     private static object[] Weave(object[][] lists)
     {
         long total = lists.Sum(list => (long)list.Length);
-        ExpansionBudget.Reserve(total);
+        ExpansionBudget.Check(total);
         var next = Heights(lists);
         for (int i = 0, start = 0; i < next.Length; i++) (next[i], start) = (start, start + next[i]);
         var output = new object[total];
@@ -388,25 +366,25 @@ internal static class ListKit
         return output;
     }
 
-    private static object[] AllPairs(object[] a, object[] b)
+    private static object[][] AllPairs(object[] a, object[] b)
     {
-        ExpansionBudget.Reserve(3L * a.Length * b.Length);
-        var pairs = new object[a.Length * b.Length];
+        ExpansionBudget.Check(3L * a.Length * b.Length);
+        var pairs = new object[a.Length * b.Length][];
         int i = 0;
         foreach (var left in a)
-            foreach (var right in b) pairs[i++] = new[] { left, right };
+            foreach (var right in b) pairs[i++] = [left, right];
         return pairs;
     }
 
-    private static object[] Combinations(object[] items, int size)
+    private static object[][] Combinations(object[] items, int size)
     {
         if (size < 1) throw new ArgumentException("size must be at least 1.");
         if (size > items.Length) return [];
         long count = 1;
         for (int i = 1; i <= size && count <= ExpansionBudget.Limit; i++) count = count * (items.Length - size + i) / i;
-        ExpansionBudget.Reserve(count);
-        ExpansionBudget.Reserve(count * size);
-        var output = new object[count];
+        ExpansionBudget.Check(count);
+        ExpansionBudget.Check(count * (size + 1L));
+        var output = new object[count][];
         var chosen = new int[size];
         for (int i = 0; i < size; i++) chosen[i] = i;
         for (int row = 0; ; row++)
@@ -421,25 +399,25 @@ internal static class ListKit
         }
     }
 
-    private static object[] Iterate(object start, int count, Func<object, object> step)
+    private static Value[] Iterate(Value start, int count, Func<Value, Value> step)
     {
         if (count < 0) throw new ArgumentException("count must not be negative.");
-        ExpansionBudget.Reserve(count + 1L);
-        var states = new object[count + 1];
+        ExpansionBudget.Check(count + 1L);
+        var states = new Value[count + 1];
         states[0] = start;
         for (int i = 1; i <= count; i++) states[i] = step(states[i - 1]);
         return states;
     }
 
-    private static object[] IterateUntil(object start, Func<object, bool> done, Func<object, object> step, int limit = 1000)
+    private static Value[] IterateUntil(Value start, Func<Value, bool> done, Func<Value, Value> step, int limit = 1000)
     {
         if (limit < 0) throw new ArgumentException("limit must not be negative.");
-        var states = new List<object> { start };
+        var states = new List<Value> { start };
         while (!done(states[^1]))
         {
             if (states.Count > limit)
                 throw new ArgumentException($"The test did not pass within {limit} steps. Check it, or raise limit.");
-            ExpansionBudget.Reserve(1);
+            ExpansionBudget.Check(states.Count + 1L);
             states.Add(step(states[^1]));
         }
         return states.ToArray();

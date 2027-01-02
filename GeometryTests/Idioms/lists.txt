@@ -12,5 +12,6 @@ index_of([point(1, 2), point(3, 4)], point(3, 4))
 [box(1, 1, 1), box(2, 2, 0.5)] |> fold(union)
 => native: Brep
 
-letter(range(3)).length
-=> [1, 1, 1]
+## An older member serves the types that the one for text does not take
+[letter(3).length, vector(3, 4).length, line(origin, point(2, 0)).length]
+=> [1, 5, 2]

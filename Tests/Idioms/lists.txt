@@ -119,14 +119,20 @@ find_index([1, 2], n -> n > 5)
 index_of(["A", "B", "C"], "C")
 => 2
 
-index_of([[0, 1], [0, 2]], [0, 2])
+index_of(["A", "B", "C"], ["C", "A"])
+=> [2, 0]
+
+find_index([[0, 1], [0, 2]], path -> last(path) == 2)
 => 1
 
 index_of([1, 2], 3)
 => error: Use includes to check first.
 
-includes([[0, 1], [0, 2]], [0, 2])
+includes(["A", "B", "C"], "B")
 => true
+
+includes(["A", "B", "C"], ["C", "D"])
+=> [true, false]
 
 includes([1, 2])
 => error: Expected includes(items: Item[], item: Item). Received List.

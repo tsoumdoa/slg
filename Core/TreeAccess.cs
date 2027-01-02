@@ -65,7 +65,7 @@ public static class TreeAccess
             {
                 if (args.Length == 2)
                 {
-                    if (items.Length == 0) return items;
+                    if (items.Length == 0) return Array.Empty<object>();
                     return Run(items[0], items.AsSpan(1));
                 }
                 return Run(args[1], items);

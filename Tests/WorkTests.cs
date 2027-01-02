@@ -52,6 +52,29 @@ public class WorkTests
     }
 
     [Fact]
+    public async Task MakingOneTreeCanAskForOthersOnEveryThread()
+    {
+        // A search tree over many shapes measures the shapes in parallel, and each measure is remembered too.
+        var shapes = Enumerable.Range(0, 64).Select(_ => new object()).ToArray();
+        int made = 0;
+        var work = Task.Run(() =>
+        {
+            using var evaluation = ExpansionBudget.Enter();
+            return Derived.Of(shapes, _ =>
+            {
+                Work.For(200_000, 10, (from, to) =>
+                {
+                    for (int i = from; i < to; i++) Derived.Of(shapes[i % shapes.Length], _ => { Interlocked.Increment(ref made); return new object(); });
+                });
+                return new object();
+            });
+        });
+        Assert.Same(work, await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(20))));
+        Assert.NotNull(await work);
+        Assert.Equal(64, made);
+    }
+
+    [Fact]
     public void RandomNumbersDependOnlyOnTheSeed()
     {
         var draw = new Rng(7);
