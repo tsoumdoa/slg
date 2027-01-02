@@ -51,21 +51,6 @@ types
   arc(2m, 90deg).angle
   (arc: Arc) → Number
 
-.area
-  The area inside a shape.
-  circle(2m).area
-  (circle: Circle) → Number
-  (ellipse: Ellipse) → Number
-  (rectangle: Rectangle) → Number
-
-.center
-  The middle of a round shape or a rectangle.
-  circle(2m).center
-  (circle: Circle) → Point
-  (arc: Arc) → Point
-  (ellipse: Ellipse) → Point
-  (rectangle: Rectangle) → Point
-
 .closed
   Whether a curve ends where it starts.
   circle(2m).closed
@@ -244,11 +229,6 @@ closest_point
   The point on a shape that is closest to another point.
   circle(2m) ⏎   |> closest_point(point(3m, 1m))
   (curve: Curve, point: Point) → Point
-  (plane: Plane, point: Point) → Point
-  (sphere: Sphere, point: Point) → Point
-  (surface: Surface, point: Point) → Point
-  (mesh: Mesh, point: Point) → Point
-  (brep: Brep, point: Point) → Point
 
 curvature_at
   How sharply a curve bends at a position from 0 to 1: one divided by the radius there. A straight line has 0.
@@ -256,9 +236,8 @@ curvature_at
   (curve: Curve, t) → Number
 
 distance
-  The distance between two points, or between a point and the closest place on a curve.
-  distance(origin, point(3m, 4m))
-  (from: Point, to: Point) → Number
+  The distance between a point and the closest place on a curve.
+  distance(point(3m, 4m), circle(2m))
   (point: Point, curve: Curve) → Number
   (curve: Curve, point: Point) → Number
 
@@ -282,9 +261,6 @@ explode
   Take a curve apart at its corners.
   polygon(2m, 6) ⏎   |> explode()
   (curve: Curve) → Curve[]
-  (box: Box) → Rectangle[]
-  (brep: Brep) → Brep[]
-  (mesh: Mesh) → Mesh[]
 
 extend_curve
   Make an open curve longer by a length at its start and at its end. An arc keeps its radius and other curves continue straight.

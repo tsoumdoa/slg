@@ -25,10 +25,6 @@ internal static class CurveEdits
             (CurvePath[] curves, Units units, double? tolerance = null) => CurveJoin.Of(curves, CurveQueries.Tolerance(tolerance, units))),
         new("explode", "Take a curve apart at its corners.", "polygon(2m, 6)\n  |> explode()",
             (CurvePath curve) => Explode(curve)) { Shows = ["(curve: Curve) → Curve[]"] },
-        // The older solids and meshes, until their own kits take them over.
-        new("explode", "Take a solid, a mesh or a box apart into its faces.", "explode(box(4m, 2m, 3m))",
-            (Box box) => FaceOps.Explode(box), (Brep brep) => FaceOps.Explode(brep), (Mesh mesh) => FaceOps.Explode(mesh))
-            { Shows = ["(box: Box) → Rectangle[]", "(brep: Brep) → Brep[]", "(mesh: Mesh) → Mesh[]"] },
         new("fillet", "Round the corners of a curve with arcs of a radius.", "rec(3m, 2m)\n  |> fillet(100mm)",
             (CurvePath curve, double radius, Units units, double? tolerance = null) => Fillet(curve, radius, CurveQueries.Tolerance(tolerance, units))),
         new("tween", "A curve between two others. 0 gives the first and 1 the second.", "tween(circle(1m), rec(4m, 3m), 0.5)", Tween),

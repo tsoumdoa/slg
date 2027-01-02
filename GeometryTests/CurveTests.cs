@@ -132,6 +132,20 @@ public class CurveTests
         }
     }
 
+    // Lines, circles and arcs have a short way that makes no curve first.
+    [Fact]
+    public void ShapesAnswerLikeTheirCurves()
+    {
+        object[] shapes = [new Line(new Point3d(1, 2, 3), new Point3d(4, -1, 5)), new Circle(Tilted, 2), OvalPath.Arc(Tilted, 2, 0.5, 4), OvalPath.Arc(Tilted, 2, 4, -1)];
+        foreach (var shape in shapes)
+        {
+            var curve = CurvePath.Of(shape)!;
+            foreach (double t in new[] { 0, 0.3, 0.75, 1 }) Near(curve.At(t), Run<Point3d>("point_at(c, t)", ("c", shape), ("t", t)));
+            foreach (var p in Cloud(200, 5, 8)) Near(curve.At(curve.Closest(p)), Run<Point3d>("closest_point(c, p)", ("c", shape), ("p", p)));
+            Near(curve.At(0), shape is Line line ? line.From : Run<Point3d>("closest_point(c, p)", ("c", shape), ("p", Tilted.Origin)));
+        }
+    }
+
     [Theory, MemberData(nameof(Kinds))]
     public void PartsAndReversedCurvesFollowTheOriginal(string kind)
     {

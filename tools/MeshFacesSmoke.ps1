@@ -13,7 +13,7 @@ $library = [Slg.Geometry]::Library(1000)
 $empty = [Slg.Script]::Compile('[] |> explode() |> filter(f -> f.normal.z > 0) |> bounds()').Run($null, $library)
 if ($empty -isnot [object[]] -or $empty.Length) { throw 'Expected empty face selection' }
 try { [void][Slg.Script]::Compile('explode([1])').Run($null, $library); throw 'Accepted a scalar' }
-catch { if (!$_.Exception.ToString().Contains('Expected explode(')) { throw } }
+catch { if (!$_.Exception.ToString().Contains('explode(mesh)')) { throw } }
 
 # Quad area 6, reversed triangle area 1. Index order is deliberately non-sequential.
 $build = 'mesh([origin,point(3,0),point(3,2),point(0,2),point(5,0),point(7,0),point(5,1)], [[1,2,3,0],[4,6,5]])'

@@ -49,6 +49,8 @@ internal static class BoundsKit
             case Rectangle3d rectangle:
                 for (int i = 0; i < 4; i++) box.Add(rectangle.Corner(i));
                 break;
+            case Circle circle: return Round(circle, frame);
+            case Arc arc: return OvalPath.Bounds(arc.Plane, arc.Radius, arc.Radius, arc.AngleDomain.T0, arc.AngleDomain.T1 - arc.AngleDomain.T0, frame);
             case PolyMesh mesh: box.Add(mesh.Vertices); break;
             case Box b:
                 for (int i = 0; i < 8; i++) box.Add(b.PointAt(i & 1, i >> 1 & 1, i >> 2 & 1));
@@ -60,8 +62,8 @@ internal static class BoundsKit
                 return new(middle - reach, middle + reach);
             case Cylinder cylinder:
                 if (!cylinder.IsFinite) throw new ArgumentException("bounds needs a cylinder with a height.");
-                var ends = new OvalPath(cylinder.CircleAt(cylinder.Height1)).Bounds(frame);
-                ends.Union(new OvalPath(cylinder.CircleAt(cylinder.Height2)).Bounds(frame));
+                var ends = Round(cylinder.CircleAt(cylinder.Height1), frame);
+                ends.Union(Round(cylinder.CircleAt(cylinder.Height2), frame));
                 return ends;
             case GeometryBase geometry:
                 var found = GeometrySolveCache.Bounds(geometry, frame);
@@ -72,4 +74,7 @@ internal static class BoundsKit
         }
         return box.Box;
     }
+
+    private static BoundingBox Round(in Circle circle, in Plane frame) =>
+        OvalPath.Bounds(circle.Plane, circle.Radius, circle.Radius, 0, Math.Tau, frame);
 }

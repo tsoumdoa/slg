@@ -39,10 +39,12 @@ internal sealed class OvalPath : CurvePath
     public override double Length => length ??= IsRound ? RadiusX * Math.Abs(Sweep) : Perimeter(RadiusX, RadiusY);
     private double? length;
 
-    public override Point3d At(double t)
+    public override Point3d At(double t) => At(Plane, RadiusX, RadiusY, Start + t * Sweep);
+
+    internal static Point3d At(in Plane plane, double radiusX, double radiusY, double angle)
     {
-        var (sin, cos) = Math.SinCos(Start + t * Sweep);
-        return Plane.Origin + Plane.XAxis * (RadiusX * cos) + Plane.YAxis * (RadiusY * sin);
+        var (sin, cos) = Math.SinCos(angle);
+        return plane.Origin + plane.XAxis * (radiusX * cos) + plane.YAxis * (radiusY * sin);
     }
 
     internal override void Derive(double t, out Vector3d first, out Vector3d second)
@@ -65,27 +67,61 @@ internal sealed class OvalPath : CurvePath
         return t <= 1 ? t : point.DistanceTo(At(0)) <= point.DistanceTo(At(1)) ? 0 : 1;
     }
 
-    /// <summary>The angle from the start in the direction of the curve, from 0 up to a full turn.</summary>
-    internal double Turn(double angle)
+    /// <summary>The closest point on a circle or an arc.</summary>
+    internal static Point3d Closest(in Plane plane, double radius, double start, double sweep, Point3d point)
     {
-        angle = (Sweep < 0 ? -angle : angle) % Math.Tau;
+        var offset = point - plane.Origin;
+        double x = offset * plane.XAxis, y = offset * plane.YAxis;
+        // From the center every point is equally close.
+        if (x == 0 && y == 0) return At(plane, radius, radius, start);
+        if (Math.Abs(sweep) < Math.Tau - 1e-12 && Turn(Math.Atan2(y, x) - start, sweep) > Math.Abs(sweep))
+        {
+            Point3d first = At(plane, radius, radius, start), last = At(plane, radius, radius, start + sweep);
+            return point.DistanceTo(first) <= point.DistanceTo(last) ? first : last;
+        }
+        double scale = radius / Math.Sqrt(x * x + y * y);
+        return plane.Origin + plane.XAxis * (x * scale) + plane.YAxis * (y * scale);
+    }
+
+    /// <summary>The angle from the start in the direction of the curve, from 0 up to a full turn.</summary>
+    internal double Turn(double angle) => Turn(angle, Sweep);
+
+    private static double Turn(double angle, double sweep)
+    {
+        angle = (sweep < 0 ? -angle : angle) % Math.Tau;
         return angle < 0 ? angle + Math.Tau : angle;
     }
 
-    internal override BoundingBox Bounds(in Plane frame)
+    internal override BoundingBox Bounds(in Plane frame) => Bounds(Plane, RadiusX, RadiusY, Start, Sweep, frame);
+
+    internal static BoundingBox Bounds(in Plane plane, double radiusX, double radiusY, double start, double sweep, in Plane frame)
     {
+        if (Math.Abs(sweep) >= Math.Tau - 1e-12)
+        {
+            var offset = plane.Origin - frame.Origin;
+            var center = new Point3d(offset * frame.XAxis, offset * frame.YAxis, offset * frame.ZAxis);
+            var reach = new Vector3d(Reach(plane, frame.XAxis), Reach(plane, frame.YAxis), Reach(plane, frame.ZAxis));
+            return new(center - reach, center + reach);
+        }
         var box = new Extents(frame);
-        box.Add(At(0));
-        box.Add(At(1));
+        box.Add(At(plane, radiusX, radiusY, start));
+        box.Add(At(plane, radiusX, radiusY, start + sweep));
         for (int axis = 0; axis < 3; axis++)
         {
             var direction = axis == 0 ? frame.XAxis : axis == 1 ? frame.YAxis : frame.ZAxis;
             // The two angles where the outline runs square to this axis.
-            double widest = Math.Atan2(RadiusY * (Plane.YAxis * direction), RadiusX * (Plane.XAxis * direction));
+            double widest = Math.Atan2(radiusY * (plane.YAxis * direction), radiusX * (plane.XAxis * direction));
             for (int side = 0; side < 2; side++)
-                if (Turn(widest + side * Math.PI - Start) / Math.Abs(Sweep) is <= 1 and var t) box.Add(At(t));
+                if (Turn(widest + side * Math.PI - start, sweep) <= Math.Abs(sweep))
+                    box.Add(At(plane, radiusX, radiusY, widest + side * Math.PI));
         }
         return box.Box;
+
+        double Reach(in Plane plane, Vector3d direction)
+        {
+            double x = radiusX * (plane.XAxis * direction), y = radiusY * (plane.YAxis * direction);
+            return Math.Sqrt(x * x + y * y);
+        }
     }
 
     internal override CurvePath Trim(double from, double to)

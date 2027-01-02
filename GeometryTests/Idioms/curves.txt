@@ -216,7 +216,7 @@ world_xy |> closest_point(point(5, 1, 3))
 => (5, 1, 0)
 
 closest_point(5, origin)
-=> error: Expected closest_point(curve: Curve, point: Point)
+=> error: Expected closest_point(geometry, point)
 
 rec(8, 2) |> closest_parameter(point(4, -3))
 => 0.125
@@ -307,7 +307,11 @@ polygon(1, 6) |> explode() |> map(side -> side.length)
 => [1, 1, 1, 1, 1, 1]
 
 explode(5)
-=> error: Expected explode(curve: Curve)
+=> error: Expected explode(curve)
+
+## Solids keep their own way to come apart
+explode(box(1, 2, 3)) |> len()
+=> 6
 
 rec(10, 10) |> fillet(1).length - 32
 => 6.283185

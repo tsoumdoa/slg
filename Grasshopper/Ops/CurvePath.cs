@@ -104,7 +104,8 @@ internal abstract class CurvePath : IImmutable
     internal virtual double[] AtLengths(double[] lengths)
     {
         var result = new double[lengths.Length];
-        _ = Length;
+        // Measure once, before several threads need it.
+        AtLength(Length / 2);
         Work.For(result.Length, this is PolyPath ? 20 : 2000, (from, to) =>
         {
             for (int i = from; i < to; i++) result[i] = AtLength(lengths[i]);

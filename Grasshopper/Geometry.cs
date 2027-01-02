@@ -37,6 +37,8 @@ public static class Geometry
             ["y"] = Vector3d.YAxis,
             ["z"] = Vector3d.ZAxis,
             ["origin"] = Point3d.Origin,
+            [".center"] = Member("center", v => v switch { Circle c => c.Center, Rectangle3d r => r.Center, _ => null }),
+            [".area"] = Member("area", v => v switch { Circle c => Math.PI * c.Radius * c.Radius, Rectangle3d r => r.Area, _ => null }),
             [".length"] = Member("length", v => v is Vector3d d ? d.Length : null),
             ["move"] = (Native)Move,
             ["extrude"] = (Native)(args => args switch
@@ -54,6 +56,7 @@ public static class Geometry
         CurveOps.Register(lib);
         TransformOps.Register(lib);
         ProfileOps.Register(lib);
+        QueryOps.Register(lib);
         SurfaceOps.Register(lib);
         SolidOps.Register(lib);
         MeshOps.Register(lib);

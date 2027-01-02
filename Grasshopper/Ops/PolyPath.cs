@@ -7,6 +7,7 @@ namespace Slg;
 internal sealed class PolyPath : CurvePath
 {
     private double[]? lengths;
+    private double length;
     private SegmentTree? tree;
     // The position of each point, for a Rhino polyline whose sides do not share the parameter equally.
     private readonly double[]? positions;
@@ -15,7 +16,18 @@ internal sealed class PolyPath : CurvePath
     public Point3d[] Points { get; }
     public override bool IsClosed => Points.Length > 3 && Points[0] == Points[^1];
     public int SegmentCount => Points.Length - 1;
-    public override double Length => Lengths[^1];
+    /// <summary>Adds up the sides. Only places along the path need the array of lengths.</summary>
+    public override double Length
+    {
+        get
+        {
+            // No polyline has length 0, so that means not measured yet.
+            if (length > 0) return length;
+            double total = 0;
+            for (int i = 1; i < Points.Length; i++) total += Points[i - 1].DistanceTo(Points[i]);
+            return length = total;
+        }
+    }
 
     /// <summary>The distance along the path to each point.</summary>
     public double[] Lengths => lengths ??= Measure();
