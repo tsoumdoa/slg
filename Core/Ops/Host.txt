@@ -51,6 +51,23 @@ types
   arc(2m, 90deg).angle
   (arc: Arc) → Number
 
+.area
+  The area inside a closed planar curve.
+  polygon(2m, 6).area
+  (circle: Circle) → Number
+  (ellipse: Ellipse) → Number
+  (rectangle: Rectangle) → Number
+  (outline: Curve) → Number
+
+.center
+  The center of the area inside a closed planar curve.
+  polygon(2m, 6).center
+  (circle: Circle) → Point
+  (arc: Arc) → Point
+  (ellipse: Ellipse) → Point
+  (rectangle: Rectangle) → Point
+  (outline: Curve) → Point
+
 .closed
   Whether a curve ends where it starts.
   circle(2m).closed
@@ -184,42 +201,17 @@ types
   (a: Point, b: Vector) → Point
   (a: Vector, b: Point) → Point
 
-cell_noise
-  The distance to the nearest of many scattered points, one in every unit cube. It looks like cells or cracked earth.
-  cell_noise(point(1m, 2m) / 5m)
-  (point: Point, [seed = 0]) → Number
-
-curl_noise
-  A swirling direction, at most one unit long, for flow lines that never bunch up or end.
-  curl_noise(point(1m, 2m) / 5m)
-  (point: Point, [seed = 0]) → Vector
-
-fractal_noise
-  Noise with finer and finer detail, like clouds or terrain. It stays between -1 and 1, mostly within half of that.
-  fractal_noise(point(1m, 2m) / 5m)
-  (point: Point, [octaves = 4], [gain = 0.5], [lacunarity = 2], [seed = 0]) → Number
-
-hash
-  A random number from 0 to 1 that depends only on the point, for use inside a function.
-  hash(point(1, 2))
-  (point: Point, [seed = 0]) → Number
-
-lerp
-  Blend from one point or vector to another.
-  lerp(origin, point(4, 0), 0.5)
-  (a: Point, b: Point, t) → Point
-  (a: Vector, b: Vector, t) → Vector
-
-noise
-  Smooth random waves from -1 to 1, about one unit wide. Divide the point by a size for wider ones.
-  noise(point(1m, 2m) / 5m)
-  (point: Point, [seed = 0]) → Number
 arc
   Part of a circle, counterclockwise from the x axis or through three points.
   arc(2m, 90deg)
   (radius, sweep) → Arc
   (base: Plane, radius, sweep) → Arc
   (start: Point, via: Point, end: Point) → Arc
+
+area
+  Measure the area inside closed outlines. An outline inside another one is a hole. Circles count as fine polygons.
+  area([rec(4m, 2m), rec(point(1m, 500mm), 2m, 1m)])
+  (outlines: Curve[]) → Number
 
 bezier
   A Bezier curve. It starts at the first point, ends at the last and is pulled by those between.
@@ -241,6 +233,11 @@ catenary
   catenary(origin, point(4m, 0), 5m)
   (start: Point, end: Point, length) → Curve
 
+cell_noise
+  The distance to the nearest of many scattered points, one in every unit cube. It looks like cells or cracked earth.
+  cell_noise(point(1m, 2m) / 5m)
+  (point: Point, [seed = 0]) → Number
+
 circle
   A circle around the origin or a center. A plane sets its tilt.
   circle(2m)
@@ -258,10 +255,30 @@ closest_point
   circle(2m) ⏎   |> closest_point(point(3m, 1m))
   (curve: Curve, point: Point) → Point
 
+contains
+  Whether a point lies inside closed outlines or on their edge, seen straight onto their plane. An outline inside another one is a hole.
+  contains(rec(4m, 2m), point(1m, 1m))
+  (outlines: Curve[], point: Point) → Boolean
+
+convex_hull
+  Draw the tightest outline without dents around points, in the plane that fits them.
+  convex_hull([origin, point(4m, 0), point(1m, 1m), point(0, 3m)])
+  (points: Point[]) → Curve
+
+curl_noise
+  A swirling direction, at most one unit long, for flow lines that never bunch up or end.
+  curl_noise(point(1m, 2m) / 5m)
+  (point: Point, [seed = 0]) → Vector
+
 curvature_at
   How sharply a curve bends at a position from 0 to 1: one divided by the radius there. A straight line has 0.
   circle(2m) ⏎   |> curvature_at(0.25)
   (curve: Curve, t) → Number
+
+difference
+  Cut closed outlines out of others. An outline inside another one is a hole. Curved shapes become polylines.
+  difference(rec(4m, 2m), rec(point(3m, 1m), 4m, 2m))
+  (a: Curve[], b: Curve[]) → Curve[]
 
 distance
   The distance between a point and the closest place on a curve.
@@ -301,6 +318,16 @@ fillet
   rec(3m, 2m) ⏎   |> fillet(100mm)
   (curve: Curve, radius, [tolerance]) → Curve
 
+fit_rectangle
+  Find the smallest rectangle around points, turned to fit them, in the plane that fits them.
+  fit_rectangle([point(1m, 0), point(3m, 2m), point(2m, 3m), point(0, 1m)])
+  (points: Point[]) → Rectangle
+
+fractal_noise
+  Noise with finer and finer detail, like clouds or terrain. It stays between -1 and 1, mostly within half of that.
+  fractal_noise(point(1m, 2m) / 5m)
+  (point: Point, [octaves = 4], [gain = 0.5], [lacunarity = 2], [seed = 0]) → Number
+
 frame_at
   A plane across a curve at a position from 0 to 1. Its normal follows the curve and its y axis points up.
   circle(2m) ⏎   |> frame_at(0.25)
@@ -310,6 +337,16 @@ frames
   Planes across a curve at the points of divide. They turn as little as possible from one to the next, which suits ribs and sweeps.
   circle(2m) ⏎   |> frames(12)
   (curve: Curve, count) → Plane[]
+
+hash
+  A random number from 0 to 1 that depends only on the point, for use inside a function.
+  hash(point(1, 2))
+  (point: Point, [seed = 0]) → Number
+
+hatch
+  Fill closed outlines with parallel lines, in an order that is quick to plot. An outline inside another one is a hole.
+  hatch(rec(4m, 2m), 100mm, 45deg)
+  (outlines: Curve[], spacing, [angle = 0]) → Line[]
 
 helix
   A spiral that climbs by the pitch with every turn. A negative pitch goes down.
@@ -321,6 +358,11 @@ interpolate
   A smooth curve through all points.
   interpolate([origin, point(1m, 2m), point(3m, 0)])
   (points: Point[], [closed: Boolean = false]) → Curve
+
+intersection
+  Keep the area that two sets of closed outlines share. An outline inside another one is a hole. Curved shapes become polylines.
+  intersection(rec(4m, 2m), rec(point(3m, 1m), 4m, 2m))
+  (a: Curve[], b: Curve[]) → Curve[]
 
 intersections
   The points where two curves meet, in the direction of the first. Where they run together, both ends of that stretch.
@@ -337,16 +379,39 @@ join_curves
   join_curves([line(origin, point(3m, 0)), line(point(3m, 0), point(3m, 2m))])
   (curves: Curve[], [tolerance]) → Curve[]
 
+lerp
+  Blend from one point or vector to another.
+  lerp(origin, point(4, 0), 0.5)
+  (a: Point, b: Point, t) → Point
+  (a: Vector, b: Vector, t) → Vector
+
 line
   A straight line between two points, or from a point in a direction.
   line(origin, point(3m, 2m))
   (start: Point, end: Point) → Line
   (start: Point, direction: Vector, length) → Line
 
+noise
+  Smooth random waves from -1 to 1, about one unit wide. Divide the point by a size for wider ones.
+  noise(point(1m, 2m) / 5m)
+  (point: Point, [seed = 0]) → Number
+
 nurbs
   A smooth curve pulled towards its points. With few points the degree is lower.
   nurbs([origin, point(1m, 2m), point(3m, 2m), point(4m, 0)])
   (points: Point[], [degree = 3], [closed: Boolean = false]) → Curve
+
+offset
+  Move a closed outline outward, or inward with a negative distance. An open curve moves to its side. Corners are "miter", "round" or "bevel".
+  offset(rec(4m, 2m), 100mm)
+  (outline: Curve, distance, [corner: Text = "miter"]) → Curve[]
+  (curve: Curve, distance, plane: Plane, [tolerance]) → Curve[]
+  (curve: Curve, distance, tolerance) → Curve[]
+
+offset_region
+  Grow an area on all sides, or shrink it with a negative distance. Holes shrink when it grows, and outlines that meet become one. Corners are "miter", "round" or "bevel".
+  offset_region([rec(4m, 2m), rec(point(1m, 500mm), 2m, 1m)], 100mm)
+  (outlines: Curve[], distance, [corner: Text = "miter"]) → Curve[]
 
 point
   A position in space. Without z it lies on the world XY plane.
@@ -370,10 +435,6 @@ polygon
   (radius, sides) → Curve
   (plane: Plane, radius, sides) → Curve
 
-ridged_noise
-  Detailed noise with sharp ridges, like mountains or veins. It runs from 0 to 1, with 1 on the ridges.
-  ridged_noise(point(1m, 2m) / 5m)
-  (point: Point, [octaves = 4], [gain = 0.5], [lacunarity = 2], [seed = 0]) → Number
 polyline
   Straight lines through points in order. Points that repeat the one before are left out.
   polyline([origin, point(3m, 0), point(3m, 2m)])
@@ -396,6 +457,11 @@ reverse_curve
   (line: Line) → Line
   (curve: Curve) → Curve
 
+ridged_noise
+  Detailed noise with sharp ridges, like mountains or veins. It runs from 0 to 1, with 1 on the ridges.
+  ridged_noise(point(1m, 2m) / 5m)
+  (point: Point, [octaves = 4], [gain = 0.5], [lacunarity = 2], [seed = 0]) → Number
+
 simplify_curve
   Leave out the points of a polyline that it does not need to stay within a tolerance. Other curves become such a polyline.
   circle(2m) ⏎   |> simplify_curve(10mm)
@@ -411,6 +477,11 @@ split_curve
   line(origin, point(4m, 0)) ⏎   |> split_curve(0.25)
   (line: Line, t) → Line[]
   (curve: Curve, t) → Curve[]
+
+split_region
+  Divide the area inside closed outlines along lines and curves. Ends that stop inside do not divide anything. Each piece is followed by its holes.
+  split_region(rec(4m, 2m), line(point(1m, 0), point(2m, 2m)))
+  (outlines: Curve[], cutters: Curve[]) → Curve[]
 
 star
   A star with this many tips, between an outer and an inner radius.
@@ -438,6 +509,12 @@ tween
   A curve between two others. 0 gives the first and 1 the second.
   tween(circle(1m), rec(4m, 3m), 0.5)
   (a: Curve, b: Curve, t) → Curve
+
+union
+  Join closed outlines into the outline around them. In a single list every outline is filled. With two arguments, an outline inside another one is a hole. Curved shapes become polylines.
+  union([rec(4m, 2m), rec(point(3m, 1m), 4m, 2m)])
+  (outlines: Curve[]) → Curve[]
+  (a: Curve[], b: Curve[]) → Curve[]
 
 vector
   A direction with a length, from its coordinates or from one point to another.

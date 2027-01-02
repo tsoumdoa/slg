@@ -39,7 +39,7 @@ Assert-ProfileValue 'tree([[],[]]) |> join_curves() |> len() |> flatten()' @(0,0
 Assert-ProfileError 'split_curve(circle(1),1)' 'more than 0 and less than 1'
 Assert-ProfileError 'split_curve(circle(1),0)' 'more than 0 and less than 1'
 Assert-ProfileError 'offset(rec(1,2),0)' 'nonzero'
-Assert-ProfileError 'offset(rec(1,2),1,:Z)' 'offset(profile'
+Assert-ProfileError 'offset(rec(1,2),1,:Z)' 'offset(outline'
 Assert-ProfileError 'fillet(rec(2,4),1.1)' 'Use at most 1.'
 Assert-ProfileError 'fillet(rec(1,2),-2)' 'radius must be positive'
 Assert-ProfileError 'join_curves([1])' 'curves: Curve[]'
