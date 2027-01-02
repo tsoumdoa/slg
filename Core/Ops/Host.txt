@@ -1,5 +1,13 @@
 Written by GeometryTests from Grasshopper/Ops. Do not edit.
 
+types
+  Brep: Box Sphere Cylinder Surface
+  Curve: Line Circle Arc Ellipse Rectangle
+  Geometry: Line Curve Arc Ellipse Rectangle Circle Plane Point Surface Brep Mesh Box Sphere Cylinder
+  Plane: Point
+  Point: Vector
+  Vector: Point
+
 *
   Multiply per coordinate.
   vector(1, 2) * 3
@@ -80,7 +88,7 @@ Written by GeometryTests from Grasshopper/Ops. Do not edit.
 
 .normal
   The normal of a mesh with a single face.
-  mesh([origin, :X, :Y], [[0, 1, 2]]).normal
+  mesh(rec(3, 2).corners, [[0, 1, 2, 3]]).normal
   (mesh: Mesh) → Vector
 
 .normals
@@ -138,28 +146,28 @@ Written by GeometryTests from Grasshopper/Ops. Do not edit.
 
 closest_point
   The nearest point on a mesh.
-  icosphere(2) |> closest_point(point(5, 0))
+  icosphere(2) ⏎   |> closest_point(point(5, 0))
   (mesh: Mesh, point: Point) → Point
 
 color_mesh
   Give a mesh one color per vertex, or a single color.
-  m = mesh_grid(grid(5, 5, (r, c) -> point(c, r))) ⏎ color_mesh(m, map(m.vertices, p -> rgb(round(60 * p.x), 80, 160)))
+  color_mesh(icosphere(1), rgb(200, 80, 40))
   (mesh: Mesh, colors: Color[]) → Mesh
 
 contains
   Whether a closed mesh contains a point. Points on its surface count.
-  icosphere(2) |> contains(origin)
+  icosphere(2) ⏎   |> contains(origin)
   (mesh: Mesh, point: Point) → Boolean
 
 contours
   Cut a mesh into level curves at every multiple of the spacing, upward or along a direction.
-  icosphere(2) |> contours(0.5)
+  icosphere(2) ⏎   |> contours(0.5)
   (mesh: Mesh, spacing) → Curve[]
   (mesh: Mesh, spacing, direction: Vector) → Curve[]
 
 decimate
   Simplify a mesh to about this many triangles and keep its shape.
-  icosphere(1, 4) |> decimate(200)
+  icosphere(1, 4) ⏎   |> decimate(200)
   (mesh: Mesh, face_count) → Mesh
 
 distance
@@ -169,17 +177,17 @@ distance
 
 dual_mesh
   Draw a closed outline around each vertex of a mesh, through the centers of its faces.
-  icosphere(1) |> dual_mesh()
+  icosphere(1) ⏎   |> dual_mesh()
   (mesh: Mesh) → Curve[]
 
 explode
   Separate a mesh into one mesh per face.
-  mesh_grid(grid(3, 3, (r, c) -> point(c, r))) |> explode()
+  mesh_grid(grid(3, 3, (r, c) -> point(c, r))) ⏎   |> explode()
   (mesh: Mesh) → Mesh[]
 
 flip_mesh
   Turn all faces of a mesh to the other side.
-  icosphere(1) |> flip_mesh()
+  icosphere(1) ⏎   |> flip_mesh()
   (mesh: Mesh) → Mesh
 
 icosphere
@@ -190,7 +198,7 @@ icosphere
 
 join_mesh
   Combine meshes into one. Use weld to connect vertices that touch.
-  [icosphere(1), icosphere(point(3, 0), 1)] |> join_mesh()
+  [icosphere(1), icosphere(point(3, 0), 1)] ⏎   |> join_mesh()
   (meshes: Mesh[]) → Mesh
 
 mesh
@@ -200,7 +208,7 @@ mesh
 
 mesh_grid
   Make a mesh of quads from rows of points.
-  grid(5, 8, (r, c) -> point(c, r, sin(c))) |> mesh_grid()
+  grid(5, 8, (r, c) -> point(c, r, sin(c))) ⏎   |> mesh_grid()
   (rows: Point[][]) → Mesh
 
 mesh_hull
@@ -222,37 +230,37 @@ polygon
 
 raycast
   The points where a ray meets a mesh, nearest first. A surface it starts on does not count.
-  icosphere(2) |> raycast(point(-5, 0), :X)
+  icosphere(2) ⏎   |> raycast(point(-5, 0), :X)
   (mesh: Mesh, origin: Point, direction: Vector) → Point[]
 
 relax_mesh
   Hang a mesh from anchor points, or inflate it with an upward load. Edges pull like springs, and the load acts per area.
-  net = mesh_grid(grid(11, 11, (r, c) -> point(c, r))) ⏎ relax_mesh(net, [origin, point(10, 0), point(10, 10), point(0, 10)], vector(0, 0, -0.1))
+  mesh_grid(grid(5, 5, (r, c) -> point(c, r))) ⏎   |> relax_mesh([origin, point(4, 0), point(4, 4), point(0, 4)], vector(0, 0, -0.1))
   (mesh: Mesh, anchors: Point[], load: Vector, [stiffness = 1]) → Mesh
 
 section
   Cut a mesh with a plane. Returns the curves of the cut.
-  icosphere(2) |> section(world_xy)
+  icosphere(2) ⏎   |> section(world_xy)
   (mesh: Mesh, plane: Plane) → Curve[]
 
 set_vertex
   Move one vertex of a mesh, counted from zero.
-  mesh_grid(grid(3, 3, (r, c) -> point(c, r))) |> set_vertex(4, point(1, 1, 1))
+  mesh_grid(grid(3, 3, (r, c) -> point(c, r))) ⏎   |> set_vertex(4, point(1, 1, 1))
   (mesh: Mesh, index, point: Point) → Mesh
 
 smooth_mesh
   Move each vertex toward the middle of its neighbors. Open borders stay.
-  icosphere(1) |> smooth_mesh(3)
+  icosphere(1) ⏎   |> smooth_mesh(3)
   (mesh: Mesh, [count = 1], [strength = 0.5]) → Mesh
 
 subdivide_mesh
   Divide each face into quads and round the shape (Catmull-Clark). Open borders become smooth curves.
-  mesh_hull([origin, point(3, 0), point(0, 3), point(1, 1, 2)]) |> subdivide_mesh(2)
+  mesh_hull([origin, point(3, 0), point(0, 3), point(1, 1, 2)]) ⏎   |> subdivide_mesh(2)
   (mesh: Mesh, [count = 1]) → Mesh
 
 thicken
   Give a mesh a thickness on the side its normals point to, and close it. A negative distance uses the other side.
-  mesh_grid(grid(5, 5, (r, c) -> point(c, r, sin(c)))) |> thicken(0.2)
+  mesh_grid(grid(5, 5, (r, c) -> point(c, r, sin(c)))) ⏎   |> thicken(0.2)
   (mesh: Mesh, distance) → Mesh
 
 triangulate
@@ -270,6 +278,6 @@ vector
 
 weld
   Merge mesh vertices within a tolerance, and drop faces and vertices this leaves without use.
-  [mesh_hull([origin, :X, :Y, :Z]), mesh_hull([origin, :X, :Y, -:Z])] |> join_mesh() |> weld()
+  [mesh_hull([origin, :X, :Y, :Z]), mesh_hull([origin, :X, :Y, -:Z])] ⏎   |> join_mesh() ⏎   |> weld()
   (mesh: Mesh) → Mesh
   (mesh: Mesh, tolerance) → Mesh

@@ -3,45 +3,35 @@ namespace Slg;
 public static partial class Editing
 {
     /// <summary>A call to insert for one displayed signature, or null for an older function. It takes
-    /// its values from the operation's own example, by parameter name.</summary>
+    /// its values from the operation's own examples, by parameter name and type.</summary>
     public static string? Snippet(string signature)
     {
         var shown = OpSignature.Parse(signature);
         if (!Catalog.Current.ByName.TryGetValue(shown.Name, out var op)) return null;
-        var values = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var declared in Catalog.Current.Declared.Where(d => d.Name == op.Name))
+        var values = new Dictionary<(string Name, string Type), string>();
+        foreach (var declared in op.Parts)
         {
-            var given = Arguments(declared.Example, op.Name, out bool piped);
-            var overload = declared.Signatures.FirstOrDefault(s => given.Count + (piped ? 1 : 0) is var n && n >= s.Required && n <= s.Parameters.Length);
-            for (int i = 0; overload != null && i < given.Count; i++)
-                values.TryAdd(overload.Parameters[i + (piped ? 1 : 0)].Name, given[i]);
+            if (ExampleArguments(declared.Example, op.Name, out bool piped) is not { } given) continue;
+            int first = piped ? 1 : 0, count = first + given.Length;
+            var overload = declared.Signatures.FirstOrDefault(s => count >= s.Required && count <= s.Parameters.Length);
+            for (int i = 0; overload != null && i < given.Length; i++)
+            {
+                var parameter = overload.Parameters[first + i];
+                values.TryAdd((parameter.Name, parameter.Type), given[i]);
+            }
         }
-        return $"{shown.Name}({string.Join(", ", shown.Parameters.Where(p => !p.Optional).Select(p => values.GetValueOrDefault(p.Name) ?? Sample(p)))})";
+        return $"{shown.Name}({string.Join(", ", shown.Parameters.Where(p => !p.Optional).Select(p => values.GetValueOrDefault((p.Name, p.Type)) ?? Sample(p)))})";
     }
 
-    // The source text of each argument in the first call of a function.
-    private static List<string> Arguments(string example, string name, out bool piped)
+    /// <summary>The source text of each argument in the first call of a function, or null without one.</summary>
+    /// <param name="piped">A pipe supplies the first argument.</param>
+    internal static string[]? ExampleArguments(string example, string name, out bool piped)
     {
-        var found = new List<string>();
-        int at = example.StartsWith(name + "(", StringComparison.Ordinal) ? 0 : example.IndexOf(" " + name + "(", StringComparison.Ordinal) + 1;
-        piped = example[..at].TrimEnd().EndsWith("|>", StringComparison.Ordinal);
-        int depth = 0, start = at + name.Length + 1;
-        bool quoted = false;
-        for (int i = start; i < example.Length; i++)
-        {
-            char c = example[i];
-            if (c == '"') quoted = !quoted;
-            if (quoted) continue;
-            if (c is ',' or ')' && depth == 0)
-            {
-                if (example[start..i].Trim() is { Length: > 0 } text) found.Add(text);
-                start = i + 1;
-                if (c == ')') break;
-            }
-            else if (c is '(' or '[' or '{') depth++;
-            else if (c is ')' or ']' or '}') depth--;
-        }
-        return found;
+        var tokens = Parser.ParseForPorts(example).Tokens;
+        int at = 0;
+        while (at < tokens.Count && (tokens[at].Text != name || tokens[at + 1].Text != "(")) at++;
+        piped = at > 0 && at < tokens.Count && tokens[at - 1].Text == "|>";
+        return at == tokens.Count ? null : OpSignature.Split(example, tokens[at + 1].Position + 1, out _).ToArray();
     }
 
     private static string Sample(OpSignature.Parameter parameter)

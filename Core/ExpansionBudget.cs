@@ -29,7 +29,8 @@ public static class ExpansionBudget
         }
     }
 
-    /// <summary>Reserve output slots before an operation expands a collection.</summary>
+    /// <summary>Count output slots before an operation expands a collection. The arrays that a typed operation
+    /// returns are counted for it.</summary>
     public static void Reserve(long count)
     {
         if (remainingPlusOne == 0) return;
@@ -37,7 +38,8 @@ public static class ExpansionBudget
         remainingPlusOne -= count;
     }
 
-    internal static void Check(long count)
+    /// <summary>Refuse a count that no result can hold, before allocating for it.</summary>
+    public static void Check(long count)
     {
         if (remainingPlusOne != 0 && (ulong)count >= (ulong)remainingPlusOne)
             throw new InvalidOperationException("Collection expansion budget exceeded (2,000,000 items per evaluation). Reduce list sizes or branch counts.");

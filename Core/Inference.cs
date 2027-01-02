@@ -256,7 +256,8 @@ public static partial class Editing
                         var target = Function(call.Target);
                         var args = new Hint[call.Args.Length];
                         for (int i = 0; i < args.Length; i++)
-                            args[i] = call.IsCallback(i) && call.Target is Name op && !env.ContainsKey(op.Id)
+                            args[i] = call.IsCallback(i) && call.Target is Name op
+                                && (!env.TryGetValue(op.Id, out var own) || own.Kind != "Function" && IsFunction(op.Id))
                                 ? Function(call.Args[i]) : Visit(call.Args[i], env);
                         return target.Apply?.Invoke(this, args) ?? new Hint("");
                     default: return "";
@@ -328,8 +329,9 @@ public static partial class Editing
                 name is "first" or "last" or "average" or "min" or "max") return new Hint("", Shape: "List", Length: 0);
             // The host declares how operators treat its own types.
             static bool IsBasic(string type) => type is "" or "Number" or "Text" or "Boolean";
-            if (Catalog.Current.ByName.TryGetValue(name, out var op) && !PartlyDeclared.Contains(name)
-                && (char.IsAsciiLetter(name[0]) || !IsBasic(a) || !IsBasic(b))) return Invoke(op, args);
+            if (Catalog.Current.ByName.TryGetValue(name, out var op)
+                && (char.IsAsciiLetter(name[0]) || !IsBasic(a) || !IsBasic(b))
+                && Invoke(op, args) is Hint declared) return declared;
             static int? Added(int? left, int? right) =>
                 left is int m && right is int n && m <= int.MaxValue - n ? m + n : null;
             int? count = first.Count;
