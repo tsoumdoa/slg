@@ -33,9 +33,9 @@ In the headless audit, all 17 construction probes produced a value. **13 retaine
 
 | Value | How to get it | Useful properties and operations | Limits to plan around |
 | --- | --- | --- | --- |
-| Point | point, origin, local_point, point_at, surface_at | x, y, z, distance, lerp, move, transform | No point-cloud editing |
-| Vector | vector, :X, :Y, :Z, plane axes, line.direction | length, unit, amplitude, angle, dot, cross, project_vector | Angles in radians, unsigned angle between vectors |
-| Plane | plane, world_xy, world_yz, world_zx, shape.plane | origin, x, y, z, decompose_plane, local_point, move, rotate | Roll from a normal is implicit. Supply two axes to control it. |
+| Point | point, origin, local_point, point_at, surface_at | x, y, z, distance, lerp, near, move, rotate, scale, mirror, orient, project, transform, abs, round, snap, min, max | No point-cloud editing |
+| Vector | vector, :X, :Y, :Z, plane axes, line.direction | length, unit, amplitude, angle, dot, cross, project_vector, reflect, refract, slerp | Angles in radians. The angle between vectors is unsigned unless a normal is given. |
+| Plane | plane, world_xy, world_yz, world_zx, shape.plane, fit_plane | origin, x, y, z, decompose_plane, local_point, local_coordinates, move, rotate, orient | Roll from a normal is implicit. Supply two axes to control it. |
 | Line | line by endpoints or by start, direction and length, trim of a line | start, mid, end, direction, length, closed, reverse_curve, point_at, divide | Distinct endpoints or a nonzero direction and signed length required |
 | Rectangle | rec with an optional point or plane | corners, center, mid, width, height, area, length, plane | Four corners, no repeated endpoint |
 | Circle, arc, ellipse | circle, arc, ellipse | plane, center, start, mid, end, length, closed, point_at, trim, divide, extrude | Circle and arc expose radius and diameter. Arc exposes angle. Ellipse exposes radius_x and radius_y. |
@@ -45,7 +45,7 @@ In the headless audit, all 17 construction probes produced a value. **13 retaine
 | Surface | From wire, extrude, subdivide_uv | area, surface_at, normal_at, closest_point, bounds, cap | UV grid requires an untrimmed surface or untrimmed single-face Brep |
 | Brep | From wire, loft, sweep, planar, cap, solid_extrude, union, difference, intersection | area, vertices, faces, explode, normal on individual faces, solid, bounds, bounds_all, closest_point, volume for closed solids. Single-face sampling | Pairwise Booleans on closed solids, single-rail sweep |
 | Mesh | From wire or mesh | vertices, faces, normals, face_normals, set_vertex, triangulate, flip_mesh, closest_point, area, closed, solid, bounds | Triangles and quads. No remeshing or welding |
-| Transform | translation, scaling, compose or from wire | transform applies the result. compose(a, b) applies a then b. | Scaling constructor uses a positive uniform factor. Not all transforms preserve analytic shapes. |
+| Transform | translation, rotation, scaling, mirroring, orientation, compose or from wire | transform applies the result. compose(a, b) applies a then b. inverse undoes one. | Scaling constructor uses a positive uniform factor. A shape that no longer fits its type becomes an ellipse, polyline, curve, mesh or Brep. |
 
 Use `point_at` and `trim` with fractions of the parameter domain. These do not generally represent arc-length fractions. Rectangle edges each span one quarter. Ellipse sampling uses a fraction of a turn. Native curve conversions, trims and mass properties need Rhino.
 

@@ -1,0 +1,186 @@
+## Move
+point(1, 2) |> move(:Z * 3)
+=> (1, 2, 3)
+
+point(1, 2) |> move(vector(0, 0, 5), 3)
+=> (1, 2, 3)
+
+[origin, point(1, 0)] |> move(1, 2, 3)
+=> [(1, 2, 3), (2, 2, 3)]
+
+world_yz |> move(4)
+=> Plane (4, 0, 0) (0, 1, 0) (0, 0, 1)
+
+move(origin, 20)
+=> error: move(geometry, :Z, distance)
+
+## A list can mix shapes
+[origin, world_yz, circle(2)] |> move(:Z) |> map(type_of)
+=> ["Point", "Plane", "Circle"]
+
+## A vector has no position
+:X |> move(:Z)
+=> (1, 0, 0)
+
+[circle(2), line(origin, point(1, 0))] |> move(:Z) |> map(type_of)
+=> ["Circle", "Line"]
+
+move(interval(0, 1), :Z)
+=> error: Expected move(geometry: Geometry, offset: Vector)
+
+polygon(2, 4) |> move(:Z, 3)
+=> Curve [(2, 0, 3), (0, 2, 3), (-2, 0, 3), (0, -2, 3), (2, 0, 3)]
+
+## Rotate: around the z axis, a point, a plane, a line or a direction
+point(2, 0) |> rotate(90deg)
+=> (0, 2, 0)
+
+point(2, 0) |> rotate(90deg, point(1, 0))
+=> (1, 1, 0)
+
+point(0, 2) |> rotate(90deg, :X)
+=> (0, 0, 2)
+
+point(0, 2) |> rotate(90deg, line(point(0, 1), point(5, 1)))
+=> (0, 1, 1)
+
+point(0, 2) |> rotate(90deg, world_yz)
+=> (0, 0, 2)
+
+:X |> rotate(90deg, point(50, 50))
+=> (0, 1, 0)
+
+## A plane turns where it stands, unless told otherwise
+plane(point(5, 0)) |> rotate(90deg)
+=> Plane (5, 0, 0) (0, 1, 0) (-1, 0, 0)
+
+plane(point(5, 0)) |> rotate(90deg, :Y)
+=> Plane (5, 0, 0) (0, 0, -1) (0, 1, 0)
+
+plane(point(5, 0)) |> rotate(90deg, origin)
+=> Plane (0, 5, 0) (0, 1, 0) (-1, 0, 0)
+
+[plane(point(5, 0)), plane(point(0, 1))] |> rotate(180deg) |> map(p -> p.origin)
+=> [(5, 0, 0), (0, 1, 0)]
+
+point(1, 0) |> rotate([0deg, 90deg, 180deg])
+=> [(1, 0, 0), (0, 1, 0), (-1, 0, 0)]
+
+rotate(origin, 90deg, 5)
+=> error: around: Point|Plane|Line|Vector
+
+## Scale
+point(3, 1) |> scale(2)
+=> (6, 2, 0)
+
+point(3, 1) |> scale(2, point(1, 1))
+=> (5, 1, 0)
+
+point(3, 1) |> scale(1, 4, 1)
+=> (3, 4, 0)
+
+point(3, 1, 2) |> scale(1, 1, 2, world_yz)
+=> (6, 1, 2)
+
+c = circle(2) |> scale(3, 1, 1); [type_of(c), text(c.radius_x), text(c.radius_y)]
+=> ["Ellipse", "6", "2"]
+
+type_of(circle(2) |> scale(3, point(1, 0)))
+=> "Circle"
+
+scale(origin, 0)
+=> error: Use mirror to flip a shape and project to flatten it
+
+## Mirror and orient
+[point(1, 2), :X] |> mirror(world_yz)
+=> [(-1, 2, 0), (-1, 0, 0)]
+
+mirror(origin, :X)
+=> error: Expected mirror(geometry: Geometry, plane: Plane)
+
+point(1, 2) |> orient(world_yz)
+=> (0, 1, 2)
+
+point(0, 1, 2) |> orient(world_yz, point(10, 10))
+=> (11, 12, 0)
+
+orient(origin, 1)
+=> error: Expected orient(
+
+## Project
+point(1, 2, 3) |> project(world_xy)
+=> (1, 2, 0)
+
+point(1, 2, 3) |> project(world_xy, vector(1, 0, 1))
+=> (-2, 2, 0)
+
+c = circle(world_yz, 2) |> project(world_xy); [type_of(c), text(c.length)]
+=> ["Line", "4"]
+
+rec(plane(origin, :X, :Z), 3, 2) |> project(world_xy) |> type_of()
+=> "Line"
+
+box(1, 2, 3) |> project(world_xy)
+=> Mesh 8 vertices 6 faces
+
+project(line(origin, :Z, 2), world_xy)
+=> error: squeezes this curve into a point
+
+project(origin, world_xy, :X)
+=> error: direction must not be parallel to the plane
+
+## Transforms as values
+point(2, 0) |> transform(compose(translation(:X), scaling(origin, 3)))
+=> (9, 0, 0)
+
+point(2, 0) |> transform(rotation(90deg, point(1, 0)))
+=> (1, 1, 0)
+
+point(1, 2) |> transform(mirroring(world_yz))
+=> (-1, 2, 0)
+
+point(1, 2) |> transform(orientation(world_xy, world_yz))
+=> (0, 1, 2)
+
+t = compose(rotation(30deg, :X), translation(vector(1, 2, 3))); point(4, 5, 6) |> transform(t) |> transform(inverse(t))
+=> (4, 5, 6)
+
+transform(origin, :Z)
+=> error: Expected transform(geometry: Geometry, transform: Transform)
+
+translation(1)
+=> error: Expected translation(offset: Vector)
+
+rotation(:X)
+=> error: Expected rotation(angle, [around: Point|Plane|Line|Vector])
+
+scaling(origin, -1)
+=> error: must be positive
+
+mirroring(3)
+=> error: Expected mirroring(plane: Plane)
+
+orientation(world_xy)
+=> error: Expected orientation(from: Plane, to: Plane)
+
+compose(translation(:X), 2)
+=> error: Expected compose(first: Transform, second: Transform)
+
+inverse(:X)
+=> error: Expected inverse(transform: Transform)
+
+## Only what Rhino has to work out needs the kernel
+extrude(circle(1), :Z) |> rotate(30deg)
+=> native: Surface
+
+sphere(2) |> mirror(world_xy)
+=> native: Sphere
+
+solid_extrude(rec(2, 3), :Z) |> mirror(world_yz)
+=> native: Brep
+
+solid_extrude(rec(2, 3), :Z) |> orient(world_yz)
+=> native: Brep
+
+polygon(2, 6) |> move(:Z, 3) |> scale(2)
+=> native: Curve

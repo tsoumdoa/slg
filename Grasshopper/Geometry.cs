@@ -30,13 +30,9 @@ public static class Geometry
 
     private static FrozenDictionary<string, object> CreateLibrary(double modelUnitsPerMeter)
     {
-        var lib = new Dictionary<string, object>
+        var lib = new Dictionary<string, object>(VectorKit.Constants)
         {
             ["meter"] = modelUnitsPerMeter,
-            ["x"] = Vector3d.XAxis,
-            ["y"] = Vector3d.YAxis,
-            ["z"] = Vector3d.ZAxis,
-            ["origin"] = Point3d.Origin,
             ["circle"] = (Native)(args => args switch
             {
                 [double r] when r > 0 && double.IsFinite(r) => new Circle(Point3d.Origin, r),
@@ -47,7 +43,7 @@ public static class Geometry
             {
                 [Point3d a, Point3d b] when a.IsValid && b.IsValid && a != b => new Line(a, b),
                 [Point3d p, Vector3d direction, double distance] when p.IsValid && distance != 0 &&
-                    p + VectorOps.Unit(direction) * distance is { IsValid: true } tip && tip != p => new Line(p, tip),
+                    p + VectorMath.Unit(direction) * distance is { IsValid: true } tip && tip != p => new Line(p, tip),
                 _ => throw Expected("line(start, end) with distinct points or line(start, direction, nonzero length)")
             }),
             ["rec"] = (Native)(args => args switch
@@ -80,11 +76,10 @@ public static class Geometry
             [".end"] = Member("end", v => v switch { Line l => l.To, Curve c => c.PointAtEnd, _ => null }),
             [".length"] = Member("length", v => v switch
             {
-                Line l => l.Length, Vector3d d => d.Length,
+                Line l => l.Length,
                 Curve c => GeometrySolveCache.Length(c, static curve => curve.GetLength()),
                 Circle c => c.Circumference, Rectangle3d r => r.Circumference, _ => null
             }),
-            ["move"] = (Native)Move,
             ["polyline"] = (Raw)(args => args is [var points]
                 ? MakePolyline(points) : throw Expected("polyline(points)")),
             ["divide"] = (Native)(args => args switch
@@ -110,11 +105,8 @@ public static class Geometry
             })
         };
 
-        VectorOps.Register(lib);
-        PlaneOps.Register(lib);
         ShapeOps.Register(lib);
         CurveOps.Register(lib);
-        TransformOps.Register(lib);
         ProfileOps.Register(lib);
         QueryOps.Register(lib);
         SurfaceOps.Register(lib);
@@ -122,11 +114,6 @@ public static class Geometry
         MeshOps.Register(lib);
         FaceOps.Register(lib);
         foreach (var (name, value) in lib.ToArray()) lib[name] = ForRhino(value);
-        lib["type_of"] = (Native)(args => args is [var value]
-            ? TypeName(value.GetType()) ?? "Unknown" : throw Expected("type_of(value)"));
-        lib["is_type"] = (Native)(args => args is [var value, string name]
-            ? SlgTypes.Is(TypeName(value.GetType()), name)
-            : throw Expected("is_type(value, typeName)"));
         // Declared operations come first. An older function of the same name still serves the types that no
         // declaration takes.
         var units = new Units(modelUnitsPerMeter);
@@ -237,34 +224,6 @@ public static class Geometry
     private static Native Member(string name, Func<object, object?> read) => args =>
         args is [var value] ? read(value) ?? throw Expected($"a valid .{name} receiver, got {TypeName(value.GetType()) ?? value.GetType().Name}")
             : throw Expected($".{name} without arguments");
-
-    private static object Move(object[] args)
-    {
-        if (args is not [var geometry, Vector3d v] || !v.IsValid)
-            throw Expected("move(geometry, vector)");
-
-        // Struct patterns unbox a copy. Reference geometry requires a deep copy.
-        switch (geometry)
-        {
-            case Point3d point:
-                return point + v;
-            case Line line:
-                return new Line(line.From + v, line.To + v);
-            case Circle circle when circle.Translate(v):
-                return circle;
-            case Rectangle3d rectangle:
-                var plane = rectangle.Plane;
-                plane.Origin += v;
-                return new Rectangle3d(plane, rectangle.X, rectangle.Y);
-            case GeometryBase source:
-                var copy = source.Duplicate();
-                if (copy != null && copy.Translate(v)) return copy;
-                copy?.Dispose();
-                throw new InvalidOperationException("Could not translate this geometry.");
-            default:
-                throw Expected("move(geometry, vector)");
-        }
-    }
 
     // All modeling operations take a positive tolerance in model units.
     // Keep the fallback independent of the active document for headless evaluation.

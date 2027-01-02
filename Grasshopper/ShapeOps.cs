@@ -8,10 +8,6 @@ internal static class ShapeOps
 {
     public static void Register(Dictionary<string, object> lib)
     {
-        var move = (Native)lib["move"];
-        lib["move"] = (Native)(a => a is [Arc or Ellipse or Sphere or Box or Cylinder, ..]
-            ? Translate(a[0], PlaneOps.Offset(a)) : move(a));
-
         var rect = (Native)lib["rec"];
         var circle = (Native)lib["circle"];
         lib["rec"] = (Native)(a => a is [Plane p, double w, double h]
@@ -169,20 +165,6 @@ internal static class ShapeOps
             return (xy, args[1..]);
         }
         return (xy, args);
-    }
-
-    private static object Translate(object shape, Vector3d offset)
-    {
-        Plane Shift(Plane plane) { plane.Origin += offset; return plane; }
-        switch (shape)
-        {
-            case Arc a: a.Plane = Shift(a.Plane); return a;
-            case Ellipse e: return new Ellipse(Shift(e.Plane), e.Radius1, e.Radius2);
-            case Sphere s: return new Sphere(Shift(s.EquatorialPlane), s.Radius);
-            case Box b: return new Box(Shift(b.Plane), b.X, b.Y, b.Z);
-            case Cylinder c: c.BasePlane = Shift(c.BasePlane); return c;
-            default: throw Expected("a movable shape");
-        }
     }
 
     private static Interval Span(double length) => new(0, Positive(length));
