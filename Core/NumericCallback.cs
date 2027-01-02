@@ -22,7 +22,7 @@ internal sealed class NumericCallback
     internal static NumericCallback? Create(Lambda lambda, IReadOnlyDictionary<string, object> env)
     {
         if (lambda.Parameters.Length != 1 || lambda.Types[0] is not (null or "Number") ||
-            lambda.Body is not Call { Target: Name { Id: "+" or "-" or "*" or "<" or ">" or "<=" or ">=" or "==" or "!=" } })
+            lambda.Body is not Call { Target: Name { Id: "+" or "-" or "*" or "^" or "<" or ">" or "<=" or ">=" or "==" or "!=" } })
             return null;
         Span<Instruction> buffer = stackalloc Instruction[31];
         int count = 0;
@@ -38,6 +38,9 @@ internal sealed class NumericCallback
         {
             case Number { Unit: "" } n: buffer[count++] = new(Op.Literal, n.Value); return true;
             case Name n when n.Id == parameter: buffer[count++] = new(Op.Input); return true;
+            // x^2 is x * x.
+            case Call { Target: Name { Id: "^" } power, Args: [Name or Number, Number { Value: 2, Unit: "" }] args }:
+                return Emit(new Call(power with { Id = "*" }, [args[0], args[0]]), parameter, env, buffer, ref count, depth);
             case Call { Target: Name op, Args: [var left, var right] }:
                 Op? code = op.Id switch
                 {

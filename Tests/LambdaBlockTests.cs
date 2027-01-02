@@ -113,8 +113,7 @@ public class LambdaBlockTests
     [InlineData("n => n", "->")]
     [InlineData("a && b", "'and'")]
     [InlineData("a || b", "'or'")]
-    [InlineData("n ^ 2", "pow(")]
-    [InlineData("xs[0]", "at(xs, 0)")]
+    [InlineData("xs [0]", "xs[0]")]
     public void DiagnosticsSuggestValidSyntax(string source, string message)
     {
         var error = Assert.Throws<FormatException>(() => Parser.Parse(source));

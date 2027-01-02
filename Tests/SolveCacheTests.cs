@@ -559,7 +559,7 @@ public sealed class SolveCacheTests
         Assert.Equal(new object[] { 3d, 2d, 1d }, Assert.IsType<object[]>(
             guardedExpansion.RunCached(new Dictionary<string, object> { ["r"] = 0d }, reserveLib, eCache)["R"]));
         Assert.Contains("Collection expansion budget exceeded",
-            Assert.Throws<InvalidOperationException>(() =>
+            Assert.Throws<LimitException>(() =>
                 guardedExpansion.RunCached(new Dictionary<string, object> { ["r"] = 1999998d }, reserveLib, eCache)).Message);
 
         // Tick budget must still be charged on cache hits inside loops.

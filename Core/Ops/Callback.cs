@@ -52,7 +52,7 @@ internal static class Callback
             TypedOp op => op.AsClosure(b == null ? 1 : 2),
             _ => null
         };
-        return closure?.Find(count, a, b, wanted, always) is { IsTooDeep: false } code ? code : null;
+        return closure?.Find(count, a, b, wanted, always);
 
         bool Supports(Type type) => (always || type != typeof(int)) && type != typeof(object[]) && type != typeof(Tree) && type != typeof(float)
             && type != typeof(long) && !typeof(Delegate).IsAssignableFrom(type);

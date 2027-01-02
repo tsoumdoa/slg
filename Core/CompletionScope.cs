@@ -31,7 +31,7 @@ public static partial class Editing
         {
             for (var node = program; node is Let binding; node = binding.Body)
                 Exports.Bind(binding.Id, binding.Value);
-            foreach (var key in Exports.Symbols.Keys.Where(k => k.StartsWith('_')).ToArray())
+            foreach (var key in Exports.Symbols.Keys.Where(k => k[0] is '_' or '$').ToArray())
                 Exports.Symbols.Remove(key);
             // Probe once per module snapshot, under the same bounded abstract
             // interpreter used for hover. No user function or geometry runs here.
@@ -120,8 +120,10 @@ public static partial class Editing
         {
             while (expr is Let let)
             {
+                // A function can call itself.
+                if (let.Value is Lambda) bindings.Add((let.Id, let.Value));
                 if (Find(let.Value)) return true;
-                if (!let.Id.StartsWith('$')) bindings.Add((let.Id, let.Value));
+                if (let.Value is not Lambda) bindings.Add((let.Id, let.Value));
                 expr = let.Body;
             }
             switch (expr)
@@ -147,7 +149,8 @@ public static partial class Editing
             }
         }
         if (Find(root))
-            foreach (var (name, value) in bindings) scope.Bind(name, value);
+            foreach (var (name, value) in bindings)
+                if (!name.StartsWith('$')) scope.Bind(name, value);
         return scope;
     }
 

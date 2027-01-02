@@ -28,9 +28,9 @@ internal sealed partial class BlockEditor
         {
             string before = text[first..start];
             string indent = before[..LeadingSpace(before)];
-            string token = PanelSyntax.Tokens.Matches(before).LastOrDefault()?.Value ?? "";
+            string token = Lexer.Tokens(before).LastOrDefault().Text ?? "";
             bool opens = token is "(" or "[" or "{";
-            bool deepen = opens || token is "=" or "->" or ":" or "|>";
+            bool deepen = opens || token is "=" or "->" or ":" or "|>" or "then" or "else";
             if (!deepen && indent.Length == 0 && !forceNewline) return false;
             string insert = "\n" + indent + (deepen ? IndentStep : "");
             int caret = start + insert.Length;

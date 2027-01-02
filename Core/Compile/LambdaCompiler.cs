@@ -20,6 +20,8 @@ internal sealed class LambdaCompiler
     private const BindingFlags Hidden = BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
     private static readonly MethodInfo CompareText = typeof(string).GetMethod(nameof(string.CompareOrdinal), [typeof(string), typeof(string)])!;
     private static readonly MethodInfo JoinText = typeof(string).GetMethod(nameof(string.Concat), [typeof(string), typeof(string)])!;
+    private static readonly MethodInfo JoinTexts = typeof(string).GetMethod(nameof(string.Concat), [typeof(string[])])!;
+    private static readonly MethodInfo Power = typeof(NumericMatching).GetMethod(nameof(NumericMatching.Power), Hidden)!;
     private static readonly MethodInfo ReadOnce = typeof(Reader).GetMethod(nameof(Reader.Once), Hidden)!;
     private static readonly Expression True = Expression.Constant(true, typeof(object)), False = Expression.Constant(false, typeof(object));
 
@@ -34,6 +36,8 @@ internal sealed class LambdaCompiler
         internal object? Sample { get; init; }
         /// <summary>A list written in the lambda.</summary>
         internal Value[]? Items { get; init; }
+        /// <summary>The same list as a typed array, such as a row of a captured grid.</summary>
+        internal Expression? Typed { get; init; }
         internal Function? Function { get; init; }
         internal bool IsNumber => Type == typeof(double) && Function == null;
         internal bool IsFlag => Type == typeof(bool) && Function == null;
@@ -67,7 +71,8 @@ internal sealed class LambdaCompiler
     private readonly List<int> lists = [];
     private readonly LabelTarget exit = Expression.Label();
     private List<Expression> code = [];
-    private int nodes, depth, deepest, steps;
+    private int nodes, depth, steps;
+    private readonly HashSet<Lambda> inlining = [];
     private bool threads = true;
 
     private LambdaCompiler(Runtime runtime) => this.runtime = runtime;
@@ -99,9 +104,9 @@ internal sealed class LambdaCompiler
         code.AddRange([Expression.Assign(answer, output), Expression.Assign(done, Expression.Constant(true)), Expression.Label(exit), answer]);
         var signature = (arguments.Length == 1 ? typeof(Code<,>) : typeof(Code<,,>)).MakeGenericType([.. arguments, output.Type]);
         var function = Expression.Lambda(signature, Expression.Block(locals, [.. loads, .. code]), [values, .. parameters, done]).Compile();
-        return new LambdaCode(function, arguments, output.Type, wanted, [.. slots], [.. lists], steps, deepest, threads,
+        return new LambdaCode(function, arguments, output.Type, wanted, [.. slots], [.. lists], steps, threads,
             // An operation means the same in every script.
-            closure.Definition.Body is Call { Target: Operation } ? null : closure.Owner.Host, closure.Owner.Inputs);
+            closure.Definition.Body is Call { Target: OpExpr } ? null : closure.Owner.Host, closure.Owner.Inputs);
     }
 
     private static Expression? Natural(Value value) => value.Function != null ? null : value.Items != null ? Boxed(value) : value.Code;
@@ -145,7 +150,6 @@ internal sealed class LambdaCompiler
     private Value? Emit(Expr expr, Place place, bool always, bool block = false)
     {
         if (++nodes > MaxNodes || ++depth > MaxDepth) return null;
-        deepest = Math.Max(deepest, depth);
         while (expr is Let binding)
         {
             if (!block && place.Contains(binding.Id)) return null;
@@ -155,10 +159,10 @@ internal sealed class LambdaCompiler
         }
         var result = expr switch
         {
-            Number n => Constant(n.Value * runtime.Scale(n.Unit)),
+            Number n => Constant(runtime.ValueOf(n)),
             Text t => new Value(typeof(string), Expression.Constant(t.Value)),
             Name n => Look(n.Id, place),
-            Items items => List(items.Values, place, always),
+            Items items => items.Spreads ? Spread(items.Values, place, always) : List(items.Values, place, always),
             Lambda lambda => new Value(typeof(Delegate), Expression.Empty()) { Function = new(lambda, place, null) },
             Call call => Call(call, place, always),
             _ => null
@@ -175,6 +179,19 @@ internal sealed class LambdaCompiler
         if (items == null || Array.Exists(items, i => i.Function != null)) return null;
         steps += items.Length;
         return new(typeof(object[]), Expression.Empty()) { Items = items };
+    }
+
+    // [..xs, 1] adds the items of xs.
+    private Value? Spread(Expr[] expressions, Place place, bool always)
+    {
+        var spreads = Array.ConvertAll(expressions, e => e is Call { Target: Name { Id: "..." } });
+        var values = Emit(Array.ConvertAll(expressions, e => e is Call { Target: Name { Id: "..." } } spread ? spread.Args[0] : e), place, always);
+        if (values == null || Array.Exists(values, v => v.Function != null || v.Type == typeof(object) || v.Type == typeof(Tree))) return null;
+        steps += 10;
+        if (!values.Where((v, i) => spreads[i] && v.IsList && v.Items == null).Any())
+            return new(typeof(object[]), Expression.Empty()) { Items = values.SelectMany((v, i) => spreads[i] && v.Items != null ? v.Items : [v]).ToArray() };
+        return Keep(new(typeof(object[]), Static(nameof(Runtime.Spread),
+            Expression.NewArrayInit(typeof(object), values.Select(Boxed)), Expression.Constant(spreads))));
     }
 
     private Value[]? Emit(Expr[] expressions, Place place, bool always)
@@ -302,7 +319,7 @@ internal sealed class LambdaCompiler
 
     // Arithmetic on captured numbers is cheaper inline than as another slot.
     private static bool IsSimple(Expr expr) => expr is Number or Name or Text
-        || expr is Call { Target: Name op } call && (!char.IsAsciiLetter(op.Id[0]) && op.Id[0] != '.' || op.Id is "if" or "and" or "or" or "not")
+        || expr is Call { Operation: Operation.Binary or Operation.Logic or Operation.Unary, Target: Name { Id: not ("^" or "sum" or "average" or "reverse") } } call
             && Array.TrueForAll(call.Args, IsSimple);
 
     // ---- Calls ----
@@ -328,7 +345,7 @@ internal sealed class LambdaCompiler
                 function = new(null, null, op);
             }
         }
-        else if (call.Target is Operation direct) function = new(null, null, direct.Op);
+        else if (call.Target is OpExpr direct) function = new(null, null, direct.Op);
         else function = Emit(call.Target, place, always)?.Function;
         return function != null && Emit(call.Args, place, always) is { } args ? Apply(function, args, always) : null;
     }
@@ -352,18 +369,30 @@ internal sealed class LambdaCompiler
                 return Emit(args[0], place, always) is { IsFlag: true } flag
                     ? new(typeof(bool), Expression.Not(flag.Code)) : null;
             case ("at", 2):
+                // Grasshopper sends a list of one text as the text itself.
+                return Emit(args, place, always) is [{ IsText: false } list, var at] ? At(list, at) : null;
+            case ("[]", 2):
                 return Emit(args, place, always) is { } pair ? At(pair[0], pair[1]) : null;
+            case ("[]", _):
+                return Emit(args, place, always) is { } bounds ? Slice(bounds) : null;
+            case ("[=]", 2):
+                return Emit(args[0], place, always) is { } parts ? Parts(parts, (int)((Number)args[1]).Value) : null;
+            case ("$", _):
+                return Interpolate(args, place, always);
+            case ("try", 2):
+                // When the value fails, the interpreter takes the item and finds the other one.
+                return Emit(args[0], place, always);
             case ("len", 1):
                 return Emit(args[0], place, always) is { } source ? Length(source) : null;
             case ("-u", 1):
                 steps++;
                 return Emit(args[0], place, always) is not { Function: null } operand ? null
                     : operand.IsNumber ? new(typeof(double), Expression.Negate(operand.Code)) { Finite = operand.Finite } : Overloaded("neg", [operand]);
-            case ("+" or "-" or "*" or "/" or "%" or "==" or "!=" or "<" or ">" or "<=" or ">=", 2):
+            case ("+" or "-" or "*" or "/" or "%" or "^" or "==" or "!=" or "<" or ">" or "<=" or ">=", 2):
                 steps++;
                 return Emit(args, place, always) is { } sides ? Operator(name, sides[0], sides[1]) : null;
             default:
-                handled = name is "if" or "and" or "or";
+                handled = name is "if" or "and" or "or" or "try" || Runtime.Forms.Contains(name);
                 return null;
         }
     }
@@ -386,12 +415,14 @@ internal sealed class LambdaCompiler
                 "*" => new(typeof(double), Expression.Multiply(a, b)),
                 "/" => new(typeof(double), Expression.Divide(a, b)),
                 "%" => new(typeof(double), Expression.Modulo(a, b)),
+                "^" when b is ConstantExpression { Value: 2d } && Keep(left).Code is var x => new(typeof(double), Expression.Multiply(x, x)),
+                "^" => new(typeof(double), Expression.Call(Power, a, b)),
                 _ => Compare(a, b)
             };
         }
         if (left.IsText && right.IsText)
             return name == "+" ? new(typeof(string), Expression.Call(JoinText, a, b))
-                : name is "-" or "*" or "/" or "%" ? null
+                : name is "-" or "*" or "/" or "%" or "^" ? null
                 : Compare(Expression.Call(CompareText, a, b), Expression.Constant(0));
         if (left.IsFlag && right.IsFlag && name is "==" or "!=") return Compare(a, b);
         return Overloaded(name, [left, right]);
@@ -437,18 +468,70 @@ internal sealed class LambdaCompiler
         finally { code = outer; }
     }
 
-    private Value? At(Value list, Value index)
+    private Value? At(Value source, Value index)
     {
-        if (list is not { Slot: not null, IsList: true } || !index.IsNumber || list.Type == typeof(Kind.Nothing[])) return null;
-        var type = list.Type.GetElementType()!;
-        if (type.IsArray || type == typeof(int)) return null;
-        if (Kind.IsDisposable(type)) threads = false;
+        if (source.Function != null || !index.IsNumber) return null;
         steps += 2;
-        var items = Converted(list, list.Type, false);
+        if (source.Items is { } written)
+        {
+            if (index.Code is not ConstantExpression { Value: double at } || at != Math.Truncate(at)) return null;
+            if (at < 0) at += written.Length;
+            return at >= 0 && at < written.Length ? written[(int)at] : null;
+        }
+        if (source.IsText) return Keep(new(typeof(string), Expression.Convert(Static(nameof(Runtime.Pick), source.Code, Boxed(index)), typeof(string))));
+        if (!source.IsList || source.Type == typeof(Kind.Nothing[])) return null;
+        // Reading a typed array needs no check of the item.
+        var items = source.Typed ?? (source.Slot != null ? Converted(source, source.Type, false) : source.Code);
+        var type = items.Type.GetElementType()!;
+        if (type == typeof(int) || type == typeof(Kind.Nothing[])) return null;
+        if (Kind.IsDisposable(type)) threads = false;
         var i = Whole(index);
-        Require(Expression.LessThan(Expression.Convert(i, typeof(uint)), Expression.Convert(Expression.ArrayLength(items), typeof(uint))));
-        return Keep(new(type, Expression.ArrayIndex(items, i)) { Finite = true });
+        var count = Expression.ArrayLength(items);
+        if (index.Code is not ConstantExpression { Value: >= 0d })
+            code.Add(Expression.IfThen(Expression.LessThan(i, Expression.Constant(0)), Expression.AddAssign(i, count)));
+        Require(Expression.LessThan(Expression.Convert(i, typeof(uint)), Expression.Convert(count, typeof(uint))));
+        var item = Expression.ArrayIndex(items, i);
+        return Keep(!type.IsArray ? new(type, item) { Finite = type == typeof(double) }
+            : new(typeof(object[]), Expression.Convert(Expression.ArrayIndex(source.Code, i), typeof(object[]))) { Typed = type == typeof(object[]) ? null : item });
     }
+
+    private Value? Slice(Value[] args)
+    {
+        if (args[0] is not ({ IsText: true } or { IsList: true }) || !Array.TrueForAll(args[1..], a => a.IsNumber)) return null;
+        steps += 20;
+        var by = args.Length == 4 ? Boxed(args[3]) : Expression.Constant(null);
+        var type = args[0].IsText ? typeof(string) : typeof(object[]);
+        return Keep(new(type, Expression.Convert(Static(nameof(Runtime.Slice), Boxed(args[0]), Boxed(args[1]), Boxed(args[2]), by), type)));
+    }
+
+    // [a, b] = xs needs a list of two.
+    private Value? Parts(Value source, int count)
+    {
+        if (source.Function != null || source.Type == typeof(object) || source.Type == typeof(Tree)) return null;
+        if (source.Items == null && !source.IsList) source = new(typeof(object[]), Expression.Empty()) { Items = [source] };
+        if (source.Items != null) return source.Items.Length == count ? source : null;
+        Require(Expression.Equal(Expression.ArrayLength(source.Code), Expression.Constant(count)));
+        return source;
+    }
+
+    // A text, and then for each value the value, its format and the text after it.
+    private Value? Interpolate(Expr[] args, Place place, bool always)
+    {
+        var parts = new List<Expression> { Expression.Constant(((Text)args[0]).Value) };
+        for (int i = 1; i < args.Length; i += 3)
+        {
+            if (Emit(args[i], place, always) is not { Function: null, IsList: false } value || value.Type == typeof(object) || value.Type == typeof(Tree)) return null;
+            if (Kind.IsDisposable(value.Type)) threads = false;
+            parts.Add(Static(nameof(Runtime.Write), Boxed(value), Expression.Constant(((Text)args[i + 1]).Value)));
+            parts.Add(Expression.Constant(((Text)args[i + 2]).Value));
+        }
+        steps += 50;
+        return Keep(new(typeof(string), Expression.Call(JoinTexts, Expression.NewArrayInit(typeof(string), parts))));
+    }
+
+    // What the interpreter calls too.
+    private static MethodCallExpression Static(string name, params Expression[] args) =>
+        Expression.Call(typeof(Runtime).GetMethod(name, Hidden)!, args);
 
     private static Value? Length(Value list) => list.Function != null || list.Type == typeof(object) || list.Type == typeof(Tree) ? null
         : list.Items != null ? Constant(list.Items.Length)
@@ -472,6 +555,8 @@ internal sealed class LambdaCompiler
         var lambda = function.Lambda!;
         if (args.Length > lambda.Parameters.Length) return null;
         var place = function.Place!;
+        // A function that calls itself stays interpreted, which limits how deep it goes.
+        if (!inlining.Add(lambda)) return null;
         for (int i = 0; i < lambda.Parameters.Length; i++)
         {
             var value = i < args.Length ? args[i] : lambda.Defaults[i] is { } standard ? Emit(standard, place, always) : null;
@@ -479,7 +564,9 @@ internal sealed class LambdaCompiler
             if (lambda.Types[i] is string expected && (TypeName(value) is not { } actual || SlgTypes.Score(actual, expected) < 0)) return null;
             place = place.With(lambda.Parameters[i], Keep(value));
         }
-        return Emit(lambda.Body, place, always, block: true);
+        var result = Emit(lambda.Body, place, always, block: true);
+        inlining.Remove(lambda);
+        return result;
     }
 
     /// <summary>The SLG type that a guard sees.</summary>
@@ -539,6 +626,7 @@ internal sealed class LambdaCompiler
         if (type.IsArray)
         {
             var item = type.GetElementType()!;
+            if (value.Typed?.Type == type) return true;
             if (value.IsList && value.Items == null) return null;
             // A single value becomes a list of one.
             if (value.Items == null) return convert ? Fits(value, item, true) : false;
@@ -577,6 +665,7 @@ internal sealed class LambdaCompiler
         }
         if (type.IsArray)
         {
+            if (value.Typed?.Type == type) return value.Typed;
             // Only a parameter for any list takes one that was made for this item.
             if (value.IsList && value.Items == null) return value.Code;
             var item = type.GetElementType()!;
@@ -591,7 +680,7 @@ internal sealed class LambdaCompiler
         return converted;
     }
 
-    private Expression Whole(Value number)
+    private ParameterExpression Whole(Value number)
     {
         number = RequireFinite(number);
         var whole = Local(typeof(int));
@@ -651,4 +740,4 @@ internal sealed class LambdaCompiler
 }
 
 /// <summary>An operation as a syntax node, so a bare name such as sin can be compiled like a lambda.</summary>
-internal sealed record Operation(TypedOp Op) : Expr;
+internal sealed record OpExpr(TypedOp Op) : Expr;

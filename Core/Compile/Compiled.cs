@@ -11,11 +11,10 @@ internal delegate R Code<A, B, R>(object?[] values, A a, B b, ref bool done);
 /// syntax node between solves.</summary>
 /// <param name="Lists">Slots with lists that the body walks through for every item.</param>
 /// <param name="Steps">Rough number of simple steps for one item.</param>
-/// <param name="Depth">How deep the interpreter would nest the same body.</param>
 /// <param name="Host">The library whose operations the code calls.</param>
 /// <param name="Inputs">The names of the inputs, since one can hide a constant.</param>
 internal sealed record LambdaCode(Delegate Function, Type[] Arguments, Type Result, Type? Wanted, Slot[] Slots, int[] Lists,
-    int Steps, int Depth, bool Threads, object? Host, object Inputs)
+    int Steps, bool Threads, object? Host, object Inputs)
 {
     // Calling the constructor through reflection costs more than a short loop.
     private Func<LambdaCode, Runtime.Closure, object?[], Compiled>? create;
@@ -165,9 +164,6 @@ internal abstract class Compiled(LambdaCode code, Runtime.Closure closure, objec
     }
 
     internal bool Fits(Type a, Type? b, Type? wanted) => code.Fits(Runtime, a, b, wanted);
-
-    /// <summary>Nested too deeply for the interpreter, which then reports it.</summary>
-    internal bool IsTooDeep => !Runtime.Reaches(code.Depth);
 
     /// <summary>Call it for a range of items until one needs the interpreter.</summary>
     /// <param name="results">An array of the result type, or an object[].</param>

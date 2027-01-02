@@ -30,8 +30,8 @@ internal sealed class TypedOp
 
     /// <summary>The operation as a lambda, so passing its bare name to map compiles like calling it.</summary>
     internal Runtime.Closure? AsClosure(int count) => Runtime.Active is not { } runtime ? null : new(runtime, count == 1
-        ? one ??= new(["a"], new Call(new Operation(this), [new Name("a")]))
-        : two ??= new(["a", "b"], new Call(new Operation(this), [new Name("a"), new Name("b")])), Runtime.Scope.Empty);
+        ? one ??= new(["a"], new Call(new OpExpr(this), [new Name("a")]))
+        : two ??= new(["a", "b"], new Call(new OpExpr(this), [new Name("a"), new Name("b")])), Runtime.Scope.Empty);
 
     private object Invoke(object[] args) => TryInvoke(args) ?? throw Mismatch(args);
 
