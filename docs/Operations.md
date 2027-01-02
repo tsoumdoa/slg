@@ -13,7 +13,7 @@ The arguments are the name, one sentence of help, a complete example script and 
 | Project | Kits |
 | --- | --- |
 | `Core/Ops` (no Rhino) | `Numbers`, `Colors`, `Lists`, `Texts` |
-| `Grasshopper/Ops` | `Vectors`, `Curves`, `Regions`, `Surfaces`, `Meshes`, `Fields`, `Noises`, `Spatial` |
+| `Grasshopper/Ops` | `Vectors`, `Curves`, `Regions`, `Surfaces`, `Solids`, `Meshes`, `Fields`, `Noises`, `Spatial` |
 
 Several kits can declare the same name. Their overloads combine, so `distance` can measure points in one kit and meshes in another. A name that starts with a dot is a property: `new(".edges", …, (PolyMesh mesh) => …)`.
 
@@ -81,6 +81,8 @@ These are shared, so an operation does not need its own version:
 | `PlanarRegion` | A parameter type for a closed planar curve: corners in its plane, area, center, inside test |
 | `OutlineSet` | A parameter type for a list of closed outlines that describe one area, with a fast inside test |
 | `Arrangement` | Booleans of outlines and their division along lines |
+| `Body`, `Profile` | Parameter types for a Brep and a curve that go to the kernel. They convert on first use and once per evaluation, so check the other arguments first |
+| `Kernel` | Checks of kernel results that dispose of what failed |
 | `Rng` | Random numbers that depend only on the seed |
 | `Noise` | Smooth, layered, cell and curl noise, and a random number from a value |
 | `Oklab` | Blending colors and choosing them by lightness |

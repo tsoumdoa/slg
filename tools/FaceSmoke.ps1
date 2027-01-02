@@ -20,9 +20,9 @@ function Assert-FaceFailure([string]$source, [string]$expected) {
 }
 Assert-FaceFailure 'explode()' 'explode(brep)'
 Assert-FaceFailure 'explode(5)' 'explode(brep)'
-Assert-FaceFailure 'rec(10, 20).faces' 'trimmed faces'
+Assert-FaceFailure 'rec(10, 20).faces' 'geometry for .faces'
 Assert-FaceFailure 'origin.normal' 'surface or single-face Brep'
-Assert-FaceFailure 'normal_at(origin, 0.5, 0.5)' 'surface or a single-face Brep'
+Assert-FaceFailure 'normal_at(origin, 0.5, 0.5)' 'surface: Surface'
 $empty = [Slg.Script]::Compile('tree([[], []]) |> explode()').Run($null, $library)
 if ($empty.Branches.Count -ne 2 -or $empty.Branches['0'].Length -or $empty.Branches['1'].Length) {
     throw 'Empty face branches changed'
@@ -46,7 +46,7 @@ foreach ($source in $checks) {
 }
 Write-Output 'Face diagnostics, empty branches and workflow compilation passed'
 if ($Native) {
-    Assert-FaceFailure ($box + 'b.normal') 'multi-face Brep'
+    Assert-FaceFailure ($box + 'b.normal') 'Use .faces to pick one'
     Assert-FaceFailure ($ring + 'normal_at(r, 0.5, 0.5)') 'outside the trimmed face'
     Write-Output 'Native face area, sort, filter, orientation, trim and mesh checks passed'
 }

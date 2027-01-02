@@ -38,14 +38,7 @@ public static class Geometry
             ["z"] = Vector3d.ZAxis,
             ["origin"] = Point3d.Origin,
             [".length"] = Member("length", v => v is Vector3d d ? d.Length : null),
-            ["move"] = (Native)Move,
-            ["extrude"] = (Native)(args => args switch
-            {
-                [var profile, Vector3d v] when v.IsValid && !v.IsZero =>
-                    WithCurve(profile, curve => Surface.CreateExtrusion(curve, v)
-                        ?? throw new InvalidOperationException("Could not extrude this curve.")),
-                _ => throw Expected("extrude(curve, nonzero vector)")
-            })
+            ["move"] = (Native)Move
         };
 
         VectorOps.Register(lib);
@@ -54,8 +47,6 @@ public static class Geometry
         CurveOps.Register(lib);
         TransformOps.Register(lib);
         QueryOps.Register(lib);
-        SurfaceOps.Register(lib);
-        SolidOps.Register(lib);
         MeshOps.Register(lib);
         FaceOps.Register(lib);
         foreach (var (name, value) in lib.ToArray()) lib[name] = ForRhino(value);

@@ -6,6 +6,7 @@ types
   Geometry: Line Curve Arc Ellipse Rectangle Circle Plane Point Surface Brep Mesh Box Sphere Cylinder
   Plane: Point
   Point: Vector
+  Surface: Brep
   Vector: Point
 
 *
@@ -53,20 +54,35 @@ types
 
 .area
   The area inside a closed planar curve.
+The area of the whole surface.
   polygon(2m, 6).area
   (circle: Circle) → Number
   (ellipse: Ellipse) → Number
   (rectangle: Rectangle) → Number
   (outline: Curve) → Number
+  (box: Box) → Number
+  (sphere: Sphere) → Number
+  (cylinder: Cylinder) → Number
+  (brep: Brep) → Number
+
+.axis
+  The direction of a cylinder.
+  cylinder(1m, 3m).axis
+  (cylinder: Cylinder) → Vector
 
 .center
   The center of the area inside a closed planar curve.
+The middle of a shape, by volume for a closed Brep and by area for an open one.
   polygon(2m, 6).center
   (circle: Circle) → Point
   (arc: Arc) → Point
   (ellipse: Ellipse) → Point
   (rectangle: Rectangle) → Point
   (outline: Curve) → Point
+  (box: Box) → Point
+  (sphere: Sphere) → Point
+  (cylinder: Cylinder) → Point
+  (brep: Brep) → Point
 
 .closed
   Whether a curve ends where it starts.
@@ -75,19 +91,34 @@ types
 
 .corners
   The four corners of a rectangle.
+The corners of a box, first four below and then four above.
   rec(3m, 2m).corners
   (rectangle: Rectangle) → Point[]
+  (box: Box) → Point[]
+
+.depth
+  The size of a box along its y axis.
+  box(4m, 2m, 3m).depth
+  (box: Box) → Number
 
 .diameter
   Twice the radius.
   circle(2m).diameter
   (circle: Circle) → Number
   (arc: Arc) → Number
+  (sphere: Sphere) → Number
+  (cylinder: Cylinder) → Number
 
 .direction
   The vector from the start of a line to its end.
   line(origin, point(3m, 2m)).direction
   (line: Line) → Vector
+
+.edges
+  The edges of a shape. Each is listed once.
+  solid_extrude(rec(4m, 3m), :Z * 2m).edges
+  (brep: Brep) → Curve[]
+  (box: Box) → Line[]
 
 .end
   The last point of a curve, or the last limit of an interval.
@@ -95,10 +126,19 @@ types
   (interval: Interval) → Number
   (curve: Curve) → Point
 
+.faces
+  The faces of a Brep with their trims, or six rectangles for a box. A mesh gives the vertex indices of each face.
+  solid_extrude(rec(4m, 3m), :Z * 2m).faces
+  (brep: Brep) → Brep[]
+  (box: Box) → Rectangle[]
+
 .height
   The size of a rectangle along its y axis.
+The size of a box or cylinder along its z axis.
   rec(3m, 2m).height
   (rectangle: Rectangle) → Number
+  (box: Box) → Number
+  (cylinder: Cylinder) → Number
 
 .length
   The length of a curve or an interval.
@@ -125,22 +165,31 @@ types
 
 .normal
   The direction a rectangle faces.
+The direction that a surface faces near its middle.
   rec(3m, 2m).normal
   (rectangle: Rectangle) → Vector
+  (surface: Surface) → Vector
 
 .plane
   The plane a shape was drawn on.
+The plane that a shape stands on. A sphere has one through its center.
   circle(2m).plane
   (circle: Circle) → Plane
   (arc: Arc) → Plane
   (ellipse: Ellipse) → Plane
   (rectangle: Rectangle) → Plane
+  (box: Box) → Plane
+  (sphere: Sphere) → Plane
+  (cylinder: Cylinder) → Plane
 
 .radius
   The radius of a circle or an arc.
+The distance from the center or axis to the surface.
   circle(2m).radius
   (circle: Circle) → Number
   (arc: Arc) → Number
+  (sphere: Sphere) → Number
+  (cylinder: Cylinder) → Number
 
 .radius_x
   The radius along the x axis.
@@ -152,6 +201,11 @@ types
   ellipse(4m, 2m).radius_y
   (ellipse: Ellipse) → Number
 
+.solid
+  Whether a shape is closed.
+  solid_extrude(rec(4m, 3m), :Z * 2m).solid
+  (brep: Brep) → Boolean
+
 .start
   The first point of a curve, or the first limit of an interval.
   arc(2m, 90deg).start
@@ -160,13 +214,26 @@ types
 
 .vertices
   The corners of a polyline or the control points of a smooth curve. A closed curve lists each one once.
+The points where edges meet.
   polygon(2m, 6).vertices
   (curve: Curve) → Point[]
+  (brep: Brep) → Point[]
+  (box: Box) → Point[]
+
+.volume
+  The volume that a closed shape encloses.
+  box(4m, 2m, 3m).volume
+  (box: Box) → Number
+  (sphere: Sphere) → Number
+  (cylinder: Cylinder) → Number
+  (brep: Brep) → Number
 
 .width
   The size of a rectangle along its x axis.
+The size of a box along its x axis.
   rec(3m, 2m).width
   (rectangle: Rectangle) → Number
+  (box: Box) → Number
 
 .x
   The first coordinate, or the x axis of a plane.
@@ -228,6 +295,19 @@ bounds_all
   bounds_all([circle(2m), point(3m, 0, 1m)])
   (items: Geometry[], [plane: Plane]) → Box
 
+box
+  Draw a box from its sizes or three intervals, starting at a point or plane.
+  box(4m, 2m, 3m)
+  (width, depth, height) → Box
+  (base: Plane, width, depth, height) → Box
+  (x: Interval, y: Interval, z: Interval) → Box
+  (base: Plane, x: Interval, y: Interval, z: Interval) → Box
+
+cap
+  Close the planar openings of a surface or Brep, which makes it a solid.
+  cap(extrude(circle(2m), :Z * 1m))
+  (surface: Brep, [tolerance]) → Brep
+
 catenary
   A chain of this length that hangs between two points.
   catenary(origin, point(4m, 0), 5m)
@@ -252,13 +332,28 @@ closest_parameter
 
 closest_point
   The point on a shape that is closest to another point.
+The nearest point on the surface of a shape.
   circle(2m) ⏎   |> closest_point(point(3m, 1m))
   (curve: Curve, point: Point) → Point
+  (brep: Brep, point: Point) → Point
+
+cone
+  Draw a closed cone that stands on a point or plane.
+  cone(1m, 3m)
+  (radius, height) → Brep
+  (base: Plane, radius, height) → Brep
 
 contains
   Whether a point lies inside closed outlines or on their edge, seen straight onto their plane. An outline inside another one is a hole.
+Whether a closed shape contains a point. Points on its surface count.
   contains(rec(4m, 2m), point(1m, 1m))
   (outlines: Curve[], point: Point) → Boolean
+  (solid: Brep, point: Point) → Boolean
+
+contours
+  The curves where parallel planes cut a shape. They lie at whole multiples of the spacing from the world origin, upward or along a direction.
+  contours(sphere(2m), 50cm)
+  (brep: Brep, spacing, [direction: Vector]) → Curve[]
 
 convex_hull
   Draw the tightest outline without dents around points, in the plane that fits them.
@@ -275,16 +370,27 @@ curvature_at
   circle(2m) ⏎   |> curvature_at(0.25)
   (curve: Curve, t) → Number
 
+cylinder
+  Draw a cylinder that stands on a point, plane or circle.
+  cylinder(1m, 3m)
+  (radius, height) → Cylinder
+  (base: Plane, radius, height) → Cylinder
+  (circle: Circle, height) → Cylinder
+
 difference
   Cut closed outlines out of others. An outline inside another one is a hole. Curved shapes become polylines.
+Cut the second solid out of the first.
   difference(rec(4m, 2m), rec(point(3m, 1m), 4m, 2m))
   (a: Curve[], b: Curve[]) → Curve[]
+  (a: Brep, b: Brep, [tolerance]) → Brep[]
 
 distance
   The distance between a point and the closest place on a curve.
+The distance from a point to the surface of a shape.
   distance(point(3m, 4m), circle(2m))
   (point: Point, curve: Curve) → Number
   (curve: Curve, point: Point) → Number
+  (point: Point, brep: Brep) → Number
 
 divide
   Points that divide a curve into parts of equal length. An open curve has one point more than it has parts.
@@ -296,6 +402,11 @@ divide_length
   circle(2m) ⏎   |> divide_length(500mm)
   (curve: Curve, length) → Point[]
 
+divide_surface
+  Rows of points on a surface, with one more in each direction than the count. Trims are ignored.
+  divide_surface(extrude(circle(2m), :Z * 1m), 12, 4)
+  (surface: Surface, u_count, v_count) → Point[][]
+
 ellipse
   An ellipse with a radius along each axis.
   ellipse(4m, 2m)
@@ -304,8 +415,11 @@ ellipse
 
 explode
   Take a curve apart at its corners.
+Split a shape into its faces. Brep faces keep their trims, and a box becomes six rectangles that face outward.
   polygon(2m, 6) ⏎   |> explode()
   (curve: Curve) → Curve[]
+  (brep: Brep) → Brep[]
+  (box: Box) → Rectangle[]
 
 extend_curve
   Make an open curve longer by a length at its start and at its end. An arc keeps its radius and other curves continue straight.
@@ -313,10 +427,20 @@ extend_curve
   (line: Line, start, end) → Line
   (curve: Curve, start, end) → Curve
 
+extrude
+  Sweep an open or closed curve along a vector, without caps.
+  extrude(circle(1m), :Z * 3m)
+  (curve: Curve, direction: Vector) → Surface
+
 fillet
   Round the corners of a curve with arcs of a radius.
   rec(3m, 2m) ⏎   |> fillet(100mm)
   (curve: Curve, radius, [tolerance]) → Curve
+
+fillet_edges
+  Round all sharp edges of a solid.
+  fillet_edges(box(4m, 2m, 3m), 20cm)
+  (solid: Brep, radius) → Brep
 
 fit_rectangle
   Find the smallest rectangle around points, turned to fit them, in the plane that fits them.
@@ -361,8 +485,10 @@ interpolate
 
 intersection
   Keep the area that two sets of closed outlines share. An outline inside another one is a hole. Curved shapes become polylines.
+Keep what two solids have in common.
   intersection(rec(4m, 2m), rec(point(3m, 1m), 4m, 2m))
   (a: Curve[], b: Curve[]) → Curve[]
+  (a: Brep, b: Brep, [tolerance]) → Brep[]
 
 intersections
   The points where two curves meet, in the direction of the first. Where they run together, both ends of that stretch.
@@ -373,6 +499,11 @@ interval
   A range of numbers between two limits.
   interval(0, 10)
   (start, end) → Interval
+
+isocurve
+  The curves on a surface that run along "u" or "v", at a fixed t from 0 to 1 of the other. Holes split them.
+  isocurve(extrude(circle(2m), :Z * 1m), "u", 0.5)
+  (surface: Surface, direction: Text, t) → Curve[]
 
 join_curves
   Connect curves whose ends meet, whatever their order and direction.
@@ -391,10 +522,20 @@ line
   (start: Point, end: Point) → Line
   (start: Point, direction: Vector, length) → Line
 
+loft
+  Build Breps through two or more sections in order.
+  loft([circle(2m), circle(point(0, 0, 4m), 1m)])
+  (sections: Curve[], [closed: Boolean = false]) → Brep[]
+
 noise
   Smooth random waves from -1 to 1, about one unit wide. Divide the point by a size for wider ones.
   noise(point(1m, 2m) / 5m)
   (point: Point, [seed = 0]) → Number
+
+normal_at
+  The direction that the surface faces at u and v.
+  normal_at(extrude(circle(2m), :Z * 1m), 0.5, 0.5)
+  (surface: Surface, u, v) → Vector
 
 nurbs
   A smooth curve pulled towards its points. With few points the degree is lower.
@@ -412,6 +553,23 @@ offset_region
   Grow an area on all sides, or shrink it with a negative distance. Holes shrink when it grows, and outlines that meet become one. Corners are "miter", "round" or "bevel".
   offset_region([rec(4m, 2m), rec(point(1m, 500mm), 2m, 1m)], 100mm)
   (outlines: Curve[], distance, [corner: Text = "miter"]) → Curve[]
+
+patch
+  Fit one surface to curves that outline or cross it.
+  patch([circle(3m), circle(point(0, 0, 1m), 1m)])
+  (curves: Curve[]) → Brep
+
+pipe
+  Draw a round pipe with flat ends along a curve. Along a line it is a cylinder.
+  pipe(arc(3m, 180deg), 20cm)
+  (curve: Curve, radius) → Brep
+  (line: Line, radius) → Cylinder
+
+planar
+  Fill closed planar curves. Curves inside others become holes.
+  planar(circle(4m))
+  (boundary: Curve, [tolerance]) → Brep[]
+  (boundaries: Curve[], [tolerance]) → Brep[]
 
 point
   A position in space. Without z it lies on the world XY plane.
@@ -457,10 +615,25 @@ reverse_curve
   (line: Line) → Line
   (curve: Curve) → Curve
 
+revolve
+  Turn a curve around an axis, by a full turn unless an angle is given.
+  revolve(line(point(2m, 0), point(1m, 0, 3m)), line(origin, point(0, 0, 1m)))
+  (profile: Curve, axis: Line, [angle]) → Surface
+
 ridged_noise
   Detailed noise with sharp ridges, like mountains or veins. It runs from 0 to 1, with 1 on the ridges.
   ridged_noise(point(1m, 2m) / 5m)
   (point: Point, [octaves = 4], [gain = 0.5], [lacunarity = 2], [seed = 0]) → Number
+
+ruled
+  Connect two curves with straight lines.
+  ruled(line(origin, point(4m, 0)), line(point(0, 3m, 2m), point(4m, 3m)))
+  (a: Curve, b: Curve) → Surface
+
+section
+  The curves where a plane cuts a shape.
+  section(sphere(2m), world_xy)
+  (brep: Brep, plane: Plane) → Curve[]
 
 simplify_curve
   Leave out the points of a polyline that it does not need to stay within a tolerance. Other curves become such a polyline.
@@ -471,6 +644,23 @@ smooth_curve
   Cut the corners of a polyline again and again, which makes it look smooth.
   rec(3m, 2m) ⏎   |> smooth_curve(3)
   (curve: Curve, [count = 1]) → Curve
+
+solid_extrude
+  Extrude a closed planar curve into a closed solid.
+  solid_extrude(rec(4m, 3m), :Z * 2m)
+  (profile: Curve, direction: Vector, [tolerance]) → Brep
+
+sphere
+  Draw a sphere around a point.
+  sphere(2m)
+  (radius) → Sphere
+  (base: Plane, radius) → Sphere
+
+split_brep
+  Cut a surface or solid into open pieces with another or with a plane. Use cap to close the pieces.
+  split_brep(box(4m, 2m, 3m), plane(point(1m, 0), :X))
+  (brep: Brep, cutter: Plane) → Brep[]
+  (brep: Brep, cutter: Brep) → Brep[]
 
 split_curve
   Cut a curve in two at a position from 0 to 1, as in point_at.
@@ -489,10 +679,70 @@ star
   (outer, inner, count) → Curve
   (plane: Plane, outer, inner, count) → Curve
 
+subdivide_uv
+  Divide an untrimmed surface into rows of panels.
+  subdivide_uv(extrude(line(origin, point(4m, 0)), :Z * 1m), 4, 2)
+  (surface: Surface, u_count, v_count) → Surface[][]
+
+surface
+  Make a surface from three or four corners, or a smooth one through rows of points. u runs from row to row and v along each row.
+  surface([origin, point(4m, 0), point(4m, 3m, 1m), point(0, 3m)])
+  (corners: Point[]) → Surface
+  (rows: Point[][]) → Surface
+  (rows: Tree) → Surface
+
+surface_at
+  The point at u and v.
+  surface_at(extrude(circle(2m), :Z * 1m), 0.5, 0.5)
+  (surface: Surface, u, v) → Point
+
+surface_frame
+  The plane that touches the surface at u and v. Its x axis follows u and its normal is the surface normal.
+  surface_frame(extrude(circle(2m), :Z * 1m), 0.5, 0.5)
+  (surface: Surface, u, v) → Plane
+
+surface_uv
+  The [u, v] of the place on the surface nearest to a point. Trims are ignored.
+  surface_uv(extrude(circle(2m), :Z * 1m), point(3m, 0, 20cm))
+  (surface: Surface, point: Point) → Number[]
+
+sweep
+  Move one or more sections along a rail, or along two rails that guide both sides.
+  sweep(line(origin, point(0, 0, 5m)), circle(1m))
+  (rail: Curve, sections: Curve[], [tolerance]) → Brep[]
+  (rail_a: Curve, rail_b: Curve, sections: Curve[], [tolerance]) → Brep[]
+
 tangent_at
   The direction of a curve at a position from 0 to 1, as a unit vector. A corner has the direction of the side after it.
   circle(2m) ⏎   |> tangent_at(0.25)
   (curve: Curve, t) → Vector
+
+thicken
+  Make a surface solid with a thickness on the side its normals point to. A negative distance uses the other side.
+  thicken(extrude(line(origin, point(3m, 0)), :Z * 2m), 20cm)
+  (surface: Brep, distance) → Brep
+
+to_brep
+  Turn a surface, box, sphere, cylinder or mesh into a Brep.
+  to_brep(box(4m, 2m, 3m))
+  (brep: Brep) → Brep
+  (mesh: Mesh) → Brep
+
+to_curve
+  Turn a line, circle, arc, ellipse or rectangle into a curve.
+  to_curve(rec(3m, 2m))
+  (curve: Curve) → Curve
+
+to_mesh
+  Turn a solid or surface into a mesh. size is the longest edge. Boxes, spheres and cylinders become closed meshes of quads.
+  to_mesh(sphere(2m), 50cm)
+  (brep: Brep, [size]) → Mesh
+
+torus
+  Draw a ring. radius reaches the middle of its tube.
+  torus(3m, 50cm)
+  (radius, tube_radius) → Brep
+  (base: Plane, radius, tube_radius) → Brep
 
 trim
   Keep the part of a curve between two positions from 0 to 1, as in point_at.
@@ -512,9 +762,12 @@ tween
 
 union
   Join closed outlines into the outline around them. In a single list every outline is filled. With two arguments, an outline inside another one is a hole. Curved shapes become polylines.
+Join solids into as few as possible. A whole list at once is fastest.
   union([rec(4m, 2m), rec(point(3m, 1m), 4m, 2m)])
   (outlines: Curve[]) → Curve[]
   (a: Curve[], b: Curve[]) → Curve[]
+  (a: Brep, b: Brep, [tolerance]) → Brep[]
+  (solids: Brep[], [tolerance]) → Brep[]
 
 vector
   A direction with a length, from its coordinates or from one point to another.
