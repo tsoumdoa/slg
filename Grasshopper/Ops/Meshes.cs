@@ -10,7 +10,9 @@ internal static class MeshKit
         new("mesh", "Make a mesh from vertices and the vertex indices of each face, three or four per face.",
             "mesh(rec(3m, 2m).corners, [[0, 1, 2, 3]])", (Raw)MeshInput.Create)
             { Shows = ["(vertices: Point[], faces: Number[][]) → Mesh"] },
-        new("mesh_grid", "Make a mesh of quads from rows of points.", "grid(5, 8, (r, c) -> point(c, r, sin(c)))\n  |> mesh_grid()", Grid),
+        new("mesh_grid", "Make a mesh of quads from rows of points.", "grid(5, 8, (r, c) -> point(c, r, sin(c)))\n  |> mesh_grid()",
+            // Without its own overload, a list of grids would convert to a tree and join into one mesh.
+            Grid, (Point3d[][][] grids) => Array.ConvertAll(grids, Grid), (Tree rows) => Grid(Rows(rows))),
         new("icosphere", "A sphere of nearly equal triangles. Each level has four times as many.", "icosphere(2m)",
             (double radius, int level = 2) => Icosphere(Plane.WorldXY, radius, level),
             (Plane plane, double radius, int level = 2) => Icosphere(plane, radius, level)),
@@ -66,7 +68,7 @@ internal static class MeshKit
         new(".boundary", "The open borders of a mesh as curves. A closed mesh has none.", "mesh_grid(grid(3, 3, (r, c) -> point(c, r))).boundary",
             MeshSections.Boundary),
         new(".colors", "One color per vertex of a mesh, or an empty list.", "color_mesh(icosphere(1), rgb(200, 80, 40)).colors",
-            (PolyMesh mesh) => mesh.Colors == null ? [] : (Color[])mesh.Colors.Clone()),
+            (PolyMesh mesh) => mesh.Colors == null ? [] : Array.ConvertAll(mesh.Colors, Color.FromArgb)),
         new(".normals", "The normal at each vertex of a mesh.", "icosphere(1).normals", (PolyMesh mesh) => (Vector3d[])mesh.Normals.Clone()),
         new(".face_normals", "The normal of each face of a mesh.", "icosphere(1).face_normals", (PolyMesh mesh) => mesh.FaceNormals()),
         new(".normal", "The normal of a mesh with a single face.", "mesh(rec(3, 2).corners, [[0, 1, 2, 3]]).normal", Normal),
@@ -77,6 +79,10 @@ internal static class MeshKit
         new(".center", "The middle of a mesh's surface, with every face weighed by its area.", "icosphere(1).center", Center),
         new(".volume", "The volume that a closed mesh encloses.", "icosphere(1).volume", Volume),
     ];
+
+    // A grid of points usually arrives on a wire with one row per branch.
+    private static Point3d[][] Rows(Tree tree) => [.. tree.Branches.Select(branch => Array.ConvertAll(branch.Value, item => item is Point3d p ? p
+        : throw new ArgumentException($"Each branch of rows needs one row of points. Branch {{{branch.Key}}} holds something else.")))];
 
     private static PolyMesh Grid(Point3d[][] rows)
     {
@@ -107,7 +113,7 @@ internal static class MeshKit
     {
         if (!(radius > 0)) throw new ArgumentException("radius must be positive.");
         if (level is < 0 or > 8) throw new ArgumentException("level must be from 0 to 8.");
-        ExpansionBudget.Reserve(10L << 2 * level);
+        ExpansionBudget.Check(10L << 2 * level);
         // Two poles and two rings of five, so the sphere stands upright on its plane.
         double ring = 1 / Math.Sqrt(5);
         var points = new List<Point3d>(2 + (10 << 2 * level)) { new(0, 0, 1) };
@@ -178,7 +184,7 @@ internal static class MeshKit
 
     private static PolyMesh[] Explode(PolyMesh mesh)
     {
-        ExpansionBudget.Reserve(mesh.FaceCount);
+        ExpansionBudget.Check(mesh.FaceCount);
         var parts = new PolyMesh[mesh.FaceCount];
         for (int i = 0; i < parts.Length; i++) parts[i] = mesh.Face(i);
         return parts;
@@ -187,9 +193,10 @@ internal static class MeshKit
     private static PolyMesh Paint(PolyMesh mesh, Color[] colors)
     {
         int count = mesh.Vertices.Length;
-        if (colors.Length == 1) { var one = colors[0]; colors = new Color[count]; Array.Fill(colors, one); }
-        if (colors.Length != count) throw new ArgumentException($"This mesh has {count} vertices, so it needs {count} colors or a single one. Received {colors.Length}.");
-        return mesh.With(colors: (Color[])colors.Clone());
+        if (colors.Length != count && colors.Length != 1) throw new ArgumentException($"This mesh has {count} vertices, so it needs {count} colors or a single one. Received {colors.Length}.");
+        var packed = Array.ConvertAll(colors, c => c.ToArgb());
+        if (packed.Length != count) { int one = packed[0]; packed = new int[count]; Array.Fill(packed, one); }
+        return mesh.With(colors: packed);
     }
 
     private static bool Contains(PolyMesh mesh, Point3d point, Units units)

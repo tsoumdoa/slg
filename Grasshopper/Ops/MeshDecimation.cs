@@ -60,7 +60,7 @@ internal sealed class MeshDecimation
     private readonly int[] stamps; // raised with every change, so older entries of the queue are known
     private readonly bool[] locked, border;
     private readonly int[] seen;
-    private readonly Color[]? colors;
+    private readonly int[]? colors;
     private readonly List<int> neighbors = [];
     private Collapse[] heap;
     private int heapCount, round;

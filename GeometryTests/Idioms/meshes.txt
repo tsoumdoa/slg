@@ -8,6 +8,18 @@ mesh_grid([[origin, point(1, 0)], [point(0, 1)]])
 mesh_grid([[origin, point(1, 0)]])
 => error: at least two rows
 
+## A wire brings one row per branch
+tree([[origin, point(1, 0)], [point(0, 1), point(1, 1)], [point(0, 2), point(1, 2)]]) |> mesh_grid()
+=> Mesh 6 vertices 2 faces
+
+tree([[origin, point(1, 0)], [1, 2]]) |> mesh_grid()
+=> error: Branch {1} holds something else
+
+## Several grids give several meshes
+rows = grid(3, 3, (r, c) -> point(c, r))
+mesh_grid([rows, move(rows, :X * 5)]) |> map(m -> m.area)
+=> [4, 4]
+
 ## Vertices and faces
 m = mesh(rec(3, 2).corners, [[0, 1, 2, 3]])
 [len(m.vertices), m.area, m.normal.z]

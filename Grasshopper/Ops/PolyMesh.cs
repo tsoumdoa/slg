@@ -19,13 +19,13 @@ internal sealed class PolyMesh : IImmutable
     public Point3d[] Vertices { get; }
     /// <summary>Four vertex indices per face. A triangle repeats its third index.</summary>
     public int[] Faces { get; }
-    /// <summary>One color per vertex, or null.</summary>
-    public Color[]? Colors { get; }
+    /// <summary>One packed ARGB color per vertex, or null.</summary>
+    public int[]? Colors { get; }
     /// <summary>One texture coordinate per vertex, or null. Operations that keep the vertices keep these.</summary>
     public Point2f[]? Texture { get; private init; }
     public int FaceCount => Faces.Length / 4;
 
-    public PolyMesh(Point3d[] vertices, int[] faces, Color[]? colors = null)
+    public PolyMesh(Point3d[] vertices, int[] faces, int[]? colors = null)
     {
         if (faces.Length % 4 != 0) throw new ArgumentException("Mesh faces need four indices each.");
         if (colors != null && colors.Length != vertices.Length) throw new ArgumentException("A mesh needs one color per vertex.");
@@ -39,17 +39,17 @@ internal sealed class PolyMesh : IImmutable
     }
 
     /// <summary>This mesh with some arrays replaced. Each vertex keeps its color and texture.</summary>
-    internal PolyMesh With(Point3d[]? vertices = null, int[]? faces = null, Color[]? colors = null) =>
+    internal PolyMesh With(Point3d[]? vertices = null, int[]? faces = null, int[]? colors = null) =>
         new(vertices ?? Vertices, faces ?? Faces, colors ?? Colors) { Texture = Texture };
 
     public static PolyMesh From(Mesh mesh)
     {
         var points = mesh.Vertices.ToPoint3dArray();
         var faces = mesh.Faces.ToIntArray(false);
-        Color[]? colors = null;
+        int[]? colors = null;
         Point2f[]? texture = null;
         if (points.Length > 0 && mesh.VertexColors.Count == points.Length)
-            colors = Array.ConvertAll(mesh.VertexColors.ToARGBArray(), Color.FromArgb);
+            colors = mesh.VertexColors.ToARGBArray();
         if (points.Length > 0 && mesh.TextureCoordinates.Count == points.Length)
         {
             texture = new Point2f[points.Length];
@@ -70,7 +70,7 @@ internal sealed class PolyMesh : IImmutable
         for (int i = 0; i < faces.Length; i++)
             faces[i] = new MeshFace(Faces[4 * i], Faces[4 * i + 1], Faces[4 * i + 2], Faces[4 * i + 3]);
         mesh.Faces.AddFaces(faces);
-        if (Colors != null) mesh.VertexColors.SetColors(Colors);
+        if (Colors != null) mesh.VertexColors.SetColors(Array.ConvertAll(Colors, Color.FromArgb));
         if (Texture != null) mesh.TextureCoordinates.SetTextureCoordinates(Texture);
         mesh.RebuildNormals();
         return mesh;

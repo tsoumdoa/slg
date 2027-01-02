@@ -46,7 +46,7 @@ internal static class MeshSections
             range[i] = ((int)(Math.Ceiling(a) - first), (int)(Math.Floor(b) - first));
             total += Math.Max(0, range[i].To - range[i].From + 1);
         }
-        ExpansionBudget.Reserve(total);
+        ExpansionBudget.Check(total);
         foreach (var (from, to) in range) for (int level = from; level <= to; level++) start[level + 1]++;
         for (int i = 0; i < levels; i++) start[i + 1] += start[i];
         var fill = start[..^1];

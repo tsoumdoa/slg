@@ -49,7 +49,7 @@ internal static class MeshShaping
     internal static PolyMesh Subdivide(PolyMesh mesh, int count)
     {
         if (count is < 0 or > 8) throw new ArgumentException("count must be from 0 to 8.");
-        ExpansionBudget.Reserve((long)mesh.FaceCount << 2 * count);
+        ExpansionBudget.Check((long)mesh.FaceCount << 2 * count);
         for (int i = 0; i < count; i++) mesh = Subdivide(mesh);
         return mesh.With();
     }
@@ -124,10 +124,10 @@ internal static class MeshShaping
                 quads[next++] = points + mt.EdgeOf[mt.Before(side)];
             }
 
-        Color[]? colors = null;
+        int[]? colors = null;
         if (mesh.Colors is { } old)
         {
-            colors = new Color[vertices.Length];
+            colors = new int[vertices.Length];
             for (int i = 0; i < points; i++) colors[i] = old[mt.VertexOf[i]];
             for (int e = 0; e < edges; e++) colors[points + e] = Mix(colors[mt.From[e]], colors[mt.To[e]], 0.5);
             for (int i = 0; i < faceVertex.Length; i++)
@@ -139,10 +139,14 @@ internal static class MeshShaping
         return new PolyMesh(vertices, quads, colors);
     }
 
-    internal static Color Mix(Color a, Color b, double t)
+    internal static int Mix(int a, int b, double t)
     {
-        return Color.FromArgb(Channel(a.A, b.A), Channel(a.R, b.R), Channel(a.G, b.G), Channel(a.B, b.B));
-        int Channel(int from, int to) => (int)Math.Round(from + t * (to - from));
+        return Channel(24) | Channel(16) | Channel(8) | Channel(0);
+        int Channel(int shift)
+        {
+            int from = a >> shift & 255, to = b >> shift & 255;
+            return (int)Math.Round(from + t * (to - from)) << shift;
+        }
     }
 
     internal static PolyMesh Thicken(PolyMesh mesh, double distance)
@@ -190,10 +194,10 @@ internal static class MeshShaping
             if (distance < 0) (a, b) = (b, a);
             faces.AddRange([a, b, b + count, a + count]);
         }
-        Color[]? colors = null;
+        int[]? colors = null;
         if (mesh.Colors is { } old)
         {
-            colors = new Color[2 * count];
+            colors = new int[2 * count];
             for (int i = 0; i < count; i++) colors[i] = colors[count + i] = old[mt.VertexOf[i]];
         }
         return new PolyMesh(vertices, [.. faces], colors);
@@ -219,11 +223,11 @@ internal static class MeshShaping
         if (meshes.Length == 0) throw new ArgumentException("join_mesh needs at least one mesh.");
         var vertices = new Point3d[meshes.Sum(m => m.Vertices.Length)];
         var faces = new int[meshes.Sum(m => m.Faces.Length)];
-        Color[]? colors = null;
+        int[]? colors = null;
         if (meshes.Any(m => m.Colors != null))
         {
-            colors = new Color[vertices.Length];
-            Array.Fill(colors, Color.White);
+            colors = new int[vertices.Length];
+            Array.Fill(colors, -1); // white
         }
         int vertex = 0, index = 0;
         foreach (var mesh in meshes)
@@ -295,7 +299,7 @@ internal static class MeshShaping
     }
 
     /// <summary>A mesh without the vertices that no face uses.</summary>
-    internal static PolyMesh Compact(Point3d[] vertices, int[] faces, Color[]? colors)
+    internal static PolyMesh Compact(Point3d[] vertices, int[] faces, int[]? colors)
     {
         var index = new int[vertices.Length];
         foreach (int v in faces) index[v] = 1;

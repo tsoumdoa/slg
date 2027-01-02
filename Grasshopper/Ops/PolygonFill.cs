@@ -33,7 +33,7 @@ internal sealed class PolygonFill
         if (outlines.Length == 0) throw new ArgumentException("triangulate needs at least one outline.");
         var plane = outlines[0];
         int total = outlines.Sum(o => o.Corners.Length);
-        ExpansionBudget.Reserve(2L * total);
+        ExpansionBudget.Check(2L * total);
         var rings = new Point2d[outlines.Length][];
         for (int i = 0; i < rings.Length; i++)
         {
@@ -375,7 +375,7 @@ internal sealed class PolygonFill
     // Two outlines cross. Both continue from a new vertex there.
     private void Cross(int from, int to, bool toggles, int edge, Stack<(int, int, bool)> segments)
     {
-        ExpansionBudget.Reserve(4);
+        ExpansionBudget.Check(2L * grid.Count);
         int a = corners[edge], b = corners[After(edge)];
         bool other = (flags[edge] & Toggles) != 0;
         double before = Math.Abs(Area(grid[a], grid[b], grid[from])), after = Math.Abs(Area(grid[a], grid[b], grid[to]));

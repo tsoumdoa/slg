@@ -210,6 +210,8 @@ mesh_grid
   Make a mesh of quads from rows of points.
   grid(5, 8, (r, c) -> point(c, r, sin(c))) ⏎   |> mesh_grid()
   (rows: Point[][]) → Mesh
+  (grids: Point[][][]) → Mesh[]
+  (rows: Tree) → Mesh
 
 mesh_hull
   Wrap points in the smallest convex mesh.

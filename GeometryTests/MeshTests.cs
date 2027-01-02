@@ -124,11 +124,13 @@ public class MeshTests
         var box = Box(shared: true);
         var colors = Enumerable.Range(0, 8).Select(i => Color.FromArgb(10 * i, 0, 0)).ToArray();
         var painted = Run<PolyMesh>("color_mesh(m, c)", ("m", box), ("c", colors.Select(c => (object)c).ToArray()));
-        Assert.Equal(colors, painted.Colors);
-        Assert.Equal(colors, Run<PolyMesh>("m |> flip_mesh() |> triangulate() |> smooth_mesh()", ("m", painted)).Colors);
-        Assert.Equal(colors[5], Run<PolyMesh>("m |> explode() |> last()", ("m", painted)).Colors![3]);
-        Assert.Equal(colors[7], Run<PolyMesh>("m |> subdivide_mesh()", ("m", painted)).Colors![painted.Topology.PointOf[7]]);
-        Assert.Equal(Color.White, Run<PolyMesh>("join_mesh([m, n])", ("m", painted), ("n", box)).Colors![8]);
+        Assert.Equal(colors, Run<object[]>("m.colors", ("m", painted)).Cast<Color>());
+        var packed = Array.ConvertAll(colors, c => c.ToArgb());
+        Assert.Equal(packed, painted.Colors);
+        Assert.Equal(packed, Run<PolyMesh>("m |> flip_mesh() |> triangulate() |> smooth_mesh()", ("m", painted)).Colors);
+        Assert.Equal(packed[5], Run<PolyMesh>("m |> explode() |> last()", ("m", painted)).Colors![3]);
+        Assert.Equal(packed[7], Run<PolyMesh>("m |> subdivide_mesh()", ("m", painted)).Colors![painted.Topology.PointOf[7]]);
+        Assert.Equal(Color.White.ToArgb(), Run<PolyMesh>("join_mesh([m, n])", ("m", painted), ("n", box)).Colors![8]);
         Assert.Equal(8, Run<PolyMesh>("m |> join_mesh() |> weld()", ("m", painted)).Colors!.Distinct().Count());
     }
 
