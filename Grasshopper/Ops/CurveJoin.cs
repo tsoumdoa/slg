@@ -31,8 +31,9 @@ internal static class CurveJoin
         return [.. result];
     }
 
-    // Close the gaps that the tolerance allows by moving the ends of polylines. Two polylines become one.
-    private static CurvePath Chain(List<CurvePath> parts, bool closed)
+    /// <summary>One curve from parts that follow each other. Moving the ends of polylines closes the gaps that a
+    /// tolerance allowed, and polylines next to each other become one.</summary>
+    internal static CurvePath Chain(List<CurvePath> parts, bool closed)
     {
         var chain = new List<CurvePath>();
         List<Point3d>? straight = null;
