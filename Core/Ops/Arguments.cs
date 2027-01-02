@@ -43,6 +43,14 @@ internal static class Arg<T>
         }
         return Reader.Read(value, ref attempt, out result);
     }
+
+    /// <summary>Reads a value that is kept, such as the numbers a type is made from. Only the garbage collector
+    /// knows when something converted for it ends.</summary>
+    internal static bool Keep(object value, out T result)
+    {
+        var attempt = new Attempt(default, converts: true);
+        return Read(value, ref attempt, out result);
+    }
 }
 
 /// <summary>Reads language values as one type of parameter.</summary>
