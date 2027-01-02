@@ -13,47 +13,54 @@ internal static class Each
     {
         if (count == 0) return [];
         var results = new R[count];
-        var closure = (function as Raw)?.Target as Runtime.Closure;
-        int i = 0;
-        if (Callback.Find(function, count, a.Type, b?.Type) is { } code && (code.Result == typeof(R) || typeof(R) == typeof(object)))
-        {
-            int checkedTo = 0;
-            bool threads = code.Threads;
-            Runtime.Active?.Charge(count, code.Steps);
-            while (true)
-            {
-                i = Run(code, a, b, i, count, results, threads);
-                if (read != null && (typeof(R) == typeof(object) || code.Result != typeof(R)))
-                    for (; checkedTo < i; checkedTo++) results[checkedTo] = read(results[checkedTo]!);
-                else if (check != null)
-                    for (; checkedTo < i; checkedTo++) check(results[checkedTo]);
-                if (i == count) return results;
-                results[i] = One(i);
-                checkedTo = ++i;
-                threads = false;
-                if (i == count) return results;
-            }
-        }
-        for (; i < count; i++) results[i] = One(i);
+        int i = Callback.Find(function, count, a.Type, b?.Type) is { } code && (code.Result == typeof(R) || typeof(R) == typeof(object))
+            ? RunCompiled(code, function, a, b, invoke, read, check, results) : 0;
+        // A recursion can pass through here at every level, so this frame stays small.
+        for (; i < count; i++) results[i] = One(function, a, b, i, invoke, read);
         return results;
+    }
 
-        R One(int k)
+    private static R One<R>(object function, Source a, Source? b, int i, Func<object, object[], object> invoke, Func<object, R>? read)
+    {
+        var value = (function as Raw)?.Target is Runtime.Closure closure
+            ? b == null ? closure.InterpretOne(a.At(i)) : closure.Interpret([a.At(i), b.At(i)])
+            : invoke(function, b == null ? [a.At(i)] : [a.At(i), b.At(i)]);
+        return read != null ? read(value) : (R)value;
+    }
+
+    // Compiled code for most items and the interpreter for those that need it.
+    private static int RunCompiled<R>(Compiled code, object function, Source a, Source? b, Func<object, object[], object> invoke,
+        Func<object, R>? read, Action<R>? check, R[] results)
+    {
+        int i = 0, checkedTo = 0;
+        bool threads = code.Threads;
+        Runtime.Active?.Charge(results.Length, code.Steps);
+        while (true)
         {
-            var value = closure != null
-                ? b == null ? closure.InterpretOne(a.At(k)) : closure.Interpret([a.At(k), b.At(k)])
-                : invoke(function, b == null ? [a.At(k)] : [a.At(k), b.At(k)]);
-            return read != null ? read(value) : (R)value;
+            i = Run(code, a, b, i, results.Length, results, threads);
+            if (read != null && (typeof(R) == typeof(object) || code.Result != typeof(R)))
+                for (; checkedTo < i; checkedTo++) results[checkedTo] = read(results[checkedTo]!);
+            else if (check != null)
+                for (; checkedTo < i; checkedTo++) check(results[checkedTo]);
+            if (i == results.Length) return i;
+            results[i] = One(function, a, b, i, invoke, read);
+            checkedTo = ++i;
+            threads = false;
+            if (i == results.Length) return i;
         }
     }
 
     internal static R[] Call<R>(object function, object[] items, Func<object, object[], object> invoke,
         Func<object, R>? read = null, Action<R>? check = null)
     {
-        if (read != null || (function as Raw)?.Target is not Runtime.Closure closure || !closure.IsShort(items.Length))
-            return Call(function, items.Length, new Source(items), null, invoke, read, check);
-        // Here even looking for compiled code would show.
+        var source = new Source(items);
+        if (read != null || (function as Raw)?.Target is not Runtime.Closure closure) return Call(function, items.Length, source, null, invoke, read, check);
+        // Most interpreted loops. A recursion can pass through here at every level, so there is no method in between.
+        // For a few items even looking for code would show.
         var results = new object[items.Length];
-        for (int i = 0; i < items.Length; i++) results[i] = closure.InterpretOne(items[i]);
+        int i = !closure.IsShort(items.Length) && items.Length > 0 && Callback.Find(function, items.Length, source.Type, null) is { } code
+            ? RunCompiled(code, function, source, null, invoke, null, null, results) : 0;
+        for (; i < items.Length; i++) results[i] = closure.InterpretOne(items[i]);
         return (R[])(object)results;
     }
 

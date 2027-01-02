@@ -840,7 +840,10 @@ internal sealed partial class Runtime : IDisposable
         // Binding the captured values costs more than a single call saves.
         private object? TryCompiled(object a, object? b)
         {
-            if (compiled == null && ++calls < 4 || Callback.Find(this, 1, a.GetType(), b?.GetType()) is not { } code) return null;
+            // Look for code after a few calls, and then only now and then while there is none.
+            if (compiled == null && ++calls < 4) return null;
+            if (compiled == null) calls = -28;
+            if (Callback.Find(this, compiled == null ? 32 : 1, a.GetType(), b?.GetType()) is not { } code) return null;
             runtime.Tick();
             return code.TryCall(a, b, out var result) ? result : null;
         }
