@@ -151,8 +151,9 @@ internal sealed class GeometryPreview
                 case Curve curve:
                     CurvePath(curve);
                     break;
-                case PolyPath path:
-                    Path(path.Points.Length <= MaxPoints ? path.Points : path.Points[..MaxPoints]);
+                case Slg.CurvePath curve:
+                    var points = curve.Flatten(curve.Length * 1e-3).Points;
+                    Path(points.Length <= MaxPoints ? points : points[..MaxPoints]);
                     break;
                 case PolyMesh mesh:
                     for (int i = 0; i < mesh.Faces.Length && !Full; i += 4)

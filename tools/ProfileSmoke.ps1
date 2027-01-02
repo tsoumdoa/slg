@@ -36,13 +36,13 @@ Assert-ProfileValue 'p = split_curve(line(origin,point(10,0)),[0.2,0.7]); flatte
 Assert-ProfileValue 'l = line(origin,point([2,4,6],0)); flatten(split_curve(l,[0.5,0.25]).length)' @(1,1,1,3,1.5,4.5)
 Assert-ProfileValue 'join_curves([]) |> len()' 0
 Assert-ProfileValue 'tree([[],[]]) |> join_curves() |> len() |> flatten()' @(0,0)
-Assert-ProfileError 'split_curve(circle(1),1)' '0 < t < 1'
-Assert-ProfileError 'split_curve(circle(1),0)' '0 < t < 1'
+Assert-ProfileError 'split_curve(circle(1),1)' 'more than 0 and less than 1'
+Assert-ProfileError 'split_curve(circle(1),0)' 'more than 0 and less than 1'
 Assert-ProfileError 'offset(rec(1,2),0)' 'nonzero'
-Assert-ProfileError 'offset(rec(1,2),1,:Z)' 'offset(profile'
-Assert-ProfileError 'fillet(rec(2,4),1)' 'half the shorter'
-Assert-ProfileError 'fillet(rec(1,2),-2)' 'positive radius'
-Assert-ProfileError 'join_curves([[],origin])' 'uniform lists'
+Assert-ProfileError 'offset(rec(1,2),1,:Z)' 'offset(outline'
+Assert-ProfileError 'fillet(rec(2,4),1.1)' 'Use at most 1.'
+Assert-ProfileError 'fillet(rec(1,2),-2)' 'radius must be positive'
+Assert-ProfileError 'join_curves([1])' 'curves: Curve[]'
 Assert-ProfileError 'join_curves([],0)' 'tolerance'
 Write-Output 'Profile line splits, broadcasting, empty branches and diagnostics passed'
 

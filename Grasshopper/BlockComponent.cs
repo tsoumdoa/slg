@@ -286,7 +286,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
             if (item is Rhino.Geometry.Vector3d vector) return new GH_Vector(vector);
             if (item is Delegate) throw new InvalidOperationException($"Output '{name}': call the function before returning it.");
             // Share the cached mesh, but let a component that edits it in place work on its own copy.
-            object shown = item is PolyPath path ? path.ToCurve() : item is PolyMesh mesh ? mesh.ToMesh().DuplicateShallow() : item;
+            object shown = item is CurvePath path ? path.ToCurve() : item is PolyMesh mesh ? mesh.ToMesh().DuplicateShallow() : item;
             var goo = GH_Convert.ToGoo(shown)
                 ?? throw new InvalidOperationException($"Output '{name}': Grasshopper cannot convert {item.GetType().Name}.");
             if (item is IImmutable or Rhino.Geometry.Sphere or Rhino.Geometry.Cylinder or Rhino.Geometry.Ellipse

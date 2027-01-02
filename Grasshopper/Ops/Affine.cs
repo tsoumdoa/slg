@@ -78,7 +78,7 @@ internal readonly struct Affine
         Box b => Of(b),
         Sphere s => Of(s),
         Cylinder c => Of(c),
-        PolyPath path => Of(path),
+        CurvePath path => Of(path).Value,
         PolyMesh mesh => Of(mesh),
         GeometryBase geometry => Kernel(geometry),
         _ => throw new ArgumentException($"A transform cannot apply to {Name(shape)}.")
@@ -171,9 +171,8 @@ internal readonly struct Affine
     {
         var to = new Axes(this, arc.Plane);
         if (to.IsRound) return new Arc { Plane = to.Plane, Radius = arc.Radius * to.ScaleX, AngleDomain = arc.AngleDomain };
-        if (arc.IsCircle) return Oval(to, arc.Radius, arc.Radius);
-        using var curve = new ArcCurve(arc);
-        return Kernel(curve);
+        return arc.IsCircle ? Oval(to, arc.Radius, arc.Radius)
+            : NurbsPath.Arc(arc.Plane, arc.Radius, arc.Radius, arc.AngleDomain.T0, arc.AngleDomain.T1).Mapped(this);
     }
 
     private object Of(Rectangle3d rectangle)
@@ -217,7 +216,27 @@ internal readonly struct Affine
     private static Interval Times(Interval range, double scale) =>
         scale < 0 ? new(range.T1 * scale, range.T0 * scale) : new(range.T0 * scale, range.T1 * scale);
 
-    private object Of(PolyPath path)
+    private CurvePath Of(CurvePath path)
+    {
+        switch (path)
+        {
+            case PolyPath points: return Of(points);
+            case NurbsPath nurbs: return nurbs.Mapped(this);
+            case JoinedPath chain:
+                var t = this;
+                if (!IsFlat) return chain.Mapped(part => t.Of(part));
+                // A line that stands on the plane becomes a point, which the curve does not need.
+                var kept = Array.FindAll(chain.Pieces(), part => !(part is PolyPath && t.Collapses(part.At(0), part.At(1))));
+                return kept.Length > 0 ? JoinedPath.Of(Array.ConvertAll(kept, part => t.Of(part)), chain.IsClosed)
+                    : throw new ArgumentException("The transform squeezes this curve into a point.");
+            // A circle, an arc, an ellipse or a curve of Rhino's.
+            default: return CurvePath.Of(Of(path.Value))!;
+        }
+    }
+
+    private bool Collapses(Point3d from, Point3d to) => Of(from) is var a && a.DistanceTo(Of(to)) <= 1e-12 * (a.DistanceTo(Point3d.Origin) + from.DistanceTo(to));
+
+    private PolyPath Of(PolyPath path)
     {
         var points = Of(path.Points);
         return new PolyPath(IsFlat ? Distinct(points) : points);
@@ -330,5 +349,5 @@ internal sealed record ShapeRow(object[] Items)
 {
     internal static ShapeRow? From(object value) =>
         value is object[] items && Array.TrueForAll(items, item =>
-            item is Point3d or Vector3d or Line or Circle or Ellipse or Rectangle3d or PolyPath or PolyMesh) ? new(items) : null;
+            item is Point3d or Vector3d or Line or Circle or Ellipse or Rectangle3d or PolyPath or NurbsPath or PolyMesh) ? new(items) : null;
 }

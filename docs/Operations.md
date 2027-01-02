@@ -13,7 +13,7 @@ The arguments are the name, one sentence of help, a complete example script and 
 | Project | Kits |
 | --- | --- |
 | `Core/Ops` (no Rhino) | `Numbers`, `Colors`, `Lists`, `Texts` |
-| `Grasshopper/Ops` | `Vectors`, `Planes`, `Transforms`, `Coordinates`, `Curves`, `Surfaces`, `Meshes`, `Fields`, `Noises`, `Spatial` |
+| `Grasshopper/Ops` | `Vectors`, `Planes`, `Transforms`, `Coordinates`, `Curves`, `Regions`, `Surfaces`, `Meshes`, `Fields`, `Noises`, `Spatial` |
 
 Several kits can declare the same name. Their overloads combine, so `distance` can measure points in one kit and meshes in another. A name that starts with a dot is a property: `new(".edges", …, (PolyMesh mesh) => …)`.
 
@@ -34,7 +34,7 @@ Several kits can declare the same name. Their overloads combine, so `distance` c
 
 Optional parameters use ordinary C# defaults. Names appear in snake_case, so `toLow` reads `to_low`. A Point also works as a Plane or a Vector, and a Line, Circle, Arc, Ellipse or Rectangle as a Curve. Register a new type or conversion in `HostTypes.cs`. Write a conversion between two value types as `Conversions.Convert<Point3d, Vector3d>(p => new(p))`. Compiled callbacks call it directly.
 
-When the derived signature says too little, describe the result with type variables. `Item` stands for one item of any type and `Value` for anything, and both carry through to the result. Write one text per function, in the same order. Equal ones show once:
+When the derived signature says too little, describe the result with type variables. `Item` stands for one item of any type and `Value` for anything, and both carry through to the result. Write one text per function, in the same order. Functions that differ only in speed repeat the same text, which then appears once:
 
 ```csharp
 new("window", "Slide a window over a list, one item at a time.", "window([1, 2, 3, 4], 2)", Window)
@@ -92,7 +92,10 @@ These are shared, so an operation does not need its own version:
 | --- | --- |
 | `VectorMath` | Unit vectors, frames and rotation without calls into Rhino |
 | `Affine` | Applying one transform to any shape, or to a whole list of points and shapes |
+| `CurvePath` | A parameter type for any curve or outline: points, tangents, lengths, closest places and bounds, without calls into Rhino for everything SLG can draw |
 | `PlanarRegion` | A parameter type for a closed planar curve: corners in its plane, area, center, inside test |
+| `OutlineSet` | A parameter type for a list of closed outlines that describe one area, with a fast inside test |
+| `Arrangement` | Booleans of outlines and their division along lines |
 | `Rng` | Random numbers that depend only on the seed |
 | `Noise` | Smooth, layered, cell and curl noise, and a random number from a value |
 | `Oklab` | Blending colors and choosing them by lightness |

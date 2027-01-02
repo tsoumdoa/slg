@@ -50,7 +50,8 @@ public sealed class Op
     public string Example { get; }
 
     /// <summary>Parameters and result to show instead of the derived ones, in the order of the functions, for
-    /// example "(items: Item[], size) → Item[][]". Functions that read the same repeat it. Required for Native and Raw functions.</summary>
+    /// example "(items: Item[], size) → Item[][]". Required for Native and Raw functions. Functions that differ
+    /// only in speed repeat the same text, which then appears once.</summary>
     public string[]? Shows { get; init; }
 
     /// <summary>The example calls the Rhino kernel, so headless tests only compile it.</summary>

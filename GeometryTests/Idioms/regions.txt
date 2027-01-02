@@ -1,0 +1,178 @@
+## Booleans of outlines
+union([rec(4, 2), rec(point(3, 1), 4, 2)])
+=> [Curve [(0, 0, 0), (4, 0, 0), (4, 1, 0), (7, 1, 0), (7, 3, 0), (3, 3, 0), (3, 2, 0), (0, 2, 0), (0, 0, 0)]]
+
+difference(rec(4, 2), rec(point(3, 1), 4, 2))
+=> [Curve [(0, 0, 0), (4, 0, 0), (4, 1, 0), (3, 1, 0), (3, 2, 0), (0, 2, 0), (0, 0, 0)]]
+
+intersection(rec(4, 2), rec(point(3, 1), 4, 2)).area
+=> [1]
+
+## Shapes that share an edge become one, without leftover corners
+union(rec(4, 2), rec(point(4, 0), 3, 2))
+=> [Curve [(0, 0, 0), (7, 0, 0), (7, 2, 0), (0, 2, 0), (0, 0, 0)]]
+
+## A hole is an outline inside another one and runs clockwise
+difference(rec(4, 4), rec(point(1, 1), 2, 2))
+=> [Curve [(0, 0, 0), (4, 0, 0), (4, 4, 0), (0, 4, 0), (0, 0, 0)], Curve [(1, 1, 0), (1, 3, 0), (3, 3, 0), (3, 1, 0), (1, 1, 0)]]
+
+union([rec(4, 4), rec(point(1, 1), 2, 2)], rec(point(4, 0), 1, 4)).area
+=> [20, 4]
+
+union([rec(4, 4), rec(point(1, 1), 2, 2)]).area
+=> [16]
+
+intersection(rec(1, 1), rec(point(2, 0), 1, 1))
+=> []
+
+## A list of outlines on each side is one area. Rows match around it.
+union([[rec(1, 1), rec(point(1, 0), 1, 1)], [rec(3, 3)]]) |> map(o -> o.area)
+=> [[2], [9]]
+
+union(circle(1), line(origin, point(1, 0)))
+=> error: must be a closed curve
+
+difference(rec(1, 1), rec(point(0, 0, 1), 1, 1))
+=> error: All outlines must lie in one plane
+
+intersection(rec(1, 1), 3)
+=> error: Expected intersection(
+
+union(box(1, 1, 1), sphere(1))
+=> native: Brep
+
+## Offset grows closed outlines, whatever their direction
+offset(rec(4, 2), 1)
+=> [Curve [(-1, -1, 0), (5, -1, 0), (5, 3, 0), (-1, 3, 0), (-1, -1, 0)]]
+
+offset(rec(4, 2), -0.5).area
+=> [3]
+
+offset(rec(4, 2), -1)
+=> []
+
+offset(rec(4, 2), 1, "bevel").area
+=> [22]
+
+offset(circle(3), 1).radius
+=> [4]
+
+offset(rec(4, 2), 1, "sharp")
+=> error: corner must be "miter", "round" or "bevel"
+
+offset(rec(4, 2), 0)
+=> error: distance must be nonzero
+
+offset(rec(4, 2), 1, plane(origin, :Y, :Z))
+=> error: plane must be parallel
+
+offset(line(origin, point(1, 0)), 2, world_xy)
+=> native: Curve
+
+## A region grows and shrinks as a whole, so its holes do the opposite
+offset_region([rec(8, 8), rec(point(2, 2), 4, 4)], 1).area
+=> [100, 4]
+
+offset_region([rec(8, 8), rec(point(2, 2), 4, 4)], -1)
+=> []
+
+offset_region([rec(8, 8), rec(point(2, 2), 4, 4)], 2).area
+=> [144]
+
+offset_region([rec(2, 2), rec(point(3, 0), 2, 2)], 1).area
+=> [28]
+
+offset_region(rec(4, 2), 1, "sharp")
+=> error: corner must be
+
+offset_region(line(origin, point(1, 0)), 1)
+=> error: must be a closed curve
+
+## Points inside, also on the edge
+contains(rec(4, 2), [point(1, 1), point(4, 1), point(5, 1)])
+=> [true, true, false]
+
+[point(1, 1), point(3, 3)] |> filter(p -> contains([rec(4, 4), rec(point(2, 2), 2, 2)], p))
+=> [(1, 1, 0)]
+
+contains([rec(4, 4), rec(point(1, 1), 2, 2)], [point(2, 2), point(0.5, 2)])
+=> [false, true]
+
+contains(rec(4, 2), 3)
+=> error: contains(outlines: Curve[], point: Point)
+
+contains(["abc", "cd"], ["b", "x"])
+=> [true, false]
+
+[contains([], "a"), contains([], origin)]
+=> [[], false]
+
+## Measures. One outline has an area, and so has a region with its holes.
+area([rec(4, 4), rec(point(1, 1), 2, 2)])
+=> 12
+
+difference(rec(4, 4), rec(point(1, 1), 2, 2)) |> area()
+=> 12
+
+area([])
+=> 0
+
+area([[rec(1, 1)], [rec(2, 2)]])
+=> [1, 4]
+
+area([rec(1, 1), line(origin, point(1, 0))])
+=> error: must be a closed curve
+
+line(origin, point(1, 0)).area
+=> error: must be a closed curve
+
+ellipse(3, 2).area / pi
+=> 6
+
+polygon(1, 4).area
+=> 2
+
+polygon(point(5, 1), 1, 4).center
+=> (5, 1, 0)
+
+offset(rec(2, 2), 1, "bevel") |> at(0).center
+=> (1, 1, 0)
+
+## Shapes around points
+convex_hull([origin, point(4, 0), point(1, 1), point(2, 0), point(0, 3)])
+=> Curve [(0, 0, 0), (4, 0, 0), (0, 3, 0), (0, 0, 0)]
+
+convex_hull([origin, point(1, 1), point(2, 2)])
+=> error: not on one line
+
+fit_rectangle([point(1, 0), point(3, 2), point(2, 3), point(0, 1)]).area
+=> 4
+
+fit_rectangle([origin, origin])
+=> error: at least three points
+
+## Hatching goes back and forth
+hatch(rec(3, 2), 1) |> map(l -> [l.start.x, l.end.x])
+=> [[0, 3], [3, 0]]
+
+hatch([rec(4, 1), rec(point(1, 0), 2, 1)], 1).length
+=> [1, 1]
+
+hatch(rec(3, 2), 0)
+=> error: spacing must be positive
+
+## Rooms
+split_region(rec(6, 4), [line(point(2, 0), point(2, 4)), line(point(2, 3), point(6, 3))]).area |> sort_by(a -> a)
+=> [4, 8, 12]
+
+split_region(rec(6, 4), line(point(2, 0), point(2, 3))).area
+=> [24]
+
+split_region(rec(6, 4), line(point(2, 0, 1), point(2, 3, 1)))
+=> error: must lie in one plane
+
+## A floor plan with a courtyard, divided into rooms
+plan = difference(rec(12m, 8m), rec(point(5m, 3m), 2m, 2m))
+walls = [line(point(6m, 0), point(6m, 8m)), line(point(0, 4m), point(12m, 4m))]
+split_region(plan, walls) |> map(room -> room.area / (meter * meter))
+=> [23, 23, 23, 23]
