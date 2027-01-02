@@ -28,15 +28,15 @@ try {
         elseif ($value -is [object[]]) { foreach ($item in $value) { Get-Leaves $item } }
         else { , $value }
     }
-    # The types of a result, with a complaint when Rhino calls some of its geometry invalid.
+    # The types of a result, with a complaint when Rhino calls some of its geometry invalid. Without the kernel
+    # IsValid can have no answer, which is null.
     function Get-Summary([string]$Code) {
         $script = [Slg.Script]::Compile($Code)
         $script.CheckNames($library.Keys)
         $result = $script.RunOutputs($null, $library)
         $leaves = @(foreach ($value in $result.Values) { Get-Leaves $value })
         foreach ($leaf in $leaves) {
-            # Planes and boxes ask the kernel, so without Rhino this reads as null.
-            if ($leaf.IsValid -eq $false) { throw "returned an invalid $($leaf.GetType().Name)" }
+            if ($leaf.PSObject.Properties['IsValid'] -and $leaf.IsValid -eq $false) { throw "returned an invalid $($leaf.GetType().Name)" }
         }
         $names = @($leaves | ForEach-Object { $typeName.Invoke($null, @(, $_.GetType())) } | Sort-Object -Unique)
         [pscustomobject]@{ Count = $leaves.Count; Types = $names -join ', ' }

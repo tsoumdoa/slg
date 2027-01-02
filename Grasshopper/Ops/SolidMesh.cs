@@ -15,7 +15,7 @@ internal static class SolidMesh
         // Full layers of vertices below and above, and a ring for each layer between them.
         long layer = (nx + 1L) * (ny + 1L), ring = 2L * (nx + (long)ny);
         long faceCount = 2 * ((long)nx * ny + (long)ny * nz + (long)nx * nz);
-        ExpansionBudget.Reserve(faceCount);
+        ExpansionBudget.Check(faceCount);
         var vertices = new Point3d[2 * layer + (nz - 1) * ring];
         int top = (int)(layer + (nz - 1) * ring);
 
@@ -89,7 +89,7 @@ internal static class SolidMesh
     // A closed surface of revolution from rings between a lower and an upper pole.
     private static PolyMesh Turned(Plane plane, int around, (double Radius, double Height)[] rings, double low, double high)
     {
-        ExpansionBudget.Reserve((rings.Length + 1L) * around);
+        ExpansionBudget.Check((rings.Length + 1L) * around);
         var turns = new Vector3d[around];
         for (int i = 0; i < around; i++)
         {
