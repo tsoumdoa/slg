@@ -3,7 +3,7 @@ using Rhino.Geometry;
 namespace Slg;
 
 /// <summary>An immutable chain of curves, such as the lines and arcs of a rounded outline. Its SLG type is Curve.</summary>
-public sealed class JoinedPath : CurvePath
+internal sealed class JoinedPath : CurvePath
 {
     private readonly CurvePath[] parts;
     // The position where each part starts, and the distance along the curve to it. Both end with the total.

@@ -1,10 +1,12 @@
 Written by GeometryTests from Grasshopper/Ops. Do not edit.
-Brep also Box Sphere Cylinder Surface
-Curve also Line Circle Arc Ellipse Rectangle
-Geometry also Line Curve Arc Ellipse Rectangle Circle Plane Point Surface Brep Mesh Box Sphere Cylinder
-Plane also Point
-Point also Vector
-Vector also Point
+
+types
+  Brep: Box Sphere Cylinder Surface
+  Curve: Line Circle Arc Ellipse Rectangle
+  Geometry: Line Curve Arc Ellipse Rectangle Circle Plane Point Surface Brep Mesh Box Sphere Cylinder
+  Plane: Point
+  Point: Vector
+  Vector: Point
 
 *
   Multiply per coordinate.
@@ -235,12 +237,12 @@ circle
 
 closest_parameter
   The position from 0 to 1 where a curve is closest to a point, for use with point_at.
-  circle(2m) |> closest_parameter(point(3m, 1m))
+  circle(2m) ⏎   |> closest_parameter(point(3m, 1m))
   (curve: Curve, point: Point) → Number
 
 closest_point
   The point on a shape that is closest to another point.
-  circle(2m) |> closest_point(point(3m, 1m))
+  circle(2m) ⏎   |> closest_point(point(3m, 1m))
   (curve: Curve, point: Point) → Point
   (plane: Plane, point: Point) → Point
   (sphere: Sphere, point: Point) → Point
@@ -250,7 +252,7 @@ closest_point
 
 curvature_at
   How sharply a curve bends at a position from 0 to 1: one divided by the radius there. A straight line has 0.
-  circle(2m) |> curvature_at(0.25)
+  circle(2m) ⏎   |> curvature_at(0.25)
   (curve: Curve, t) → Number
 
 distance
@@ -262,12 +264,12 @@ distance
 
 divide
   Points that divide a curve into parts of equal length. An open curve has one point more than it has parts.
-  circle(2m) |> divide(12)
+  circle(2m) ⏎   |> divide(12)
   (curve: Curve, count) → Point[]
 
 divide_length
   Points at every step of this length along a curve. The last part of an open curve can be shorter.
-  circle(2m) |> divide_length(500mm)
+  circle(2m) ⏎   |> divide_length(500mm)
   (curve: Curve, length) → Point[]
 
 ellipse
@@ -278,7 +280,7 @@ ellipse
 
 explode
   Take a curve apart at its corners.
-  polygon(2m, 6) |> explode()
+  polygon(2m, 6) ⏎   |> explode()
   (curve: Curve) → Curve[]
   (box: Box) → Rectangle[]
   (brep: Brep) → Brep[]
@@ -286,23 +288,23 @@ explode
 
 extend_curve
   Make an open curve longer by a length at its start and at its end. An arc keeps its radius and other curves continue straight.
-  line(origin, point(4m, 0)) |> extend_curve(1m, 500mm)
+  line(origin, point(4m, 0)) ⏎   |> extend_curve(1m, 500mm)
   (line: Line, start, end) → Line
   (curve: Curve, start, end) → Curve
 
 fillet
   Round the corners of a curve with arcs of a radius.
-  rec(3m, 2m) |> fillet(100mm)
+  rec(3m, 2m) ⏎   |> fillet(100mm)
   (curve: Curve, radius, [tolerance]) → Curve
 
 frame_at
   A plane across a curve at a position from 0 to 1. Its normal follows the curve and its y axis points up.
-  circle(2m) |> frame_at(0.25)
+  circle(2m) ⏎   |> frame_at(0.25)
   (curve: Curve, t) → Plane
 
 frames
   Planes across a curve at the points of divide. They turn as little as possible from one to the next, which suits ribs and sweeps.
-  circle(2m) |> frames(12)
+  circle(2m) ⏎   |> frames(12)
   (curve: Curve, count) → Plane[]
 
 helix
@@ -318,7 +320,7 @@ interpolate
 
 intersections
   The points where two curves meet, in the direction of the first. Where they run together, both ends of that stretch.
-  circle(2m) |> intersections(line(origin, point(3m, 1m)))
+  circle(2m) ⏎   |> intersections(line(origin, point(3m, 1m)))
   (curve: Curve, other: Curve, [tolerance]) → Point[]
 
 interval
@@ -350,12 +352,12 @@ point
 
 point_at
   The point at a position from 0 to 1 along the curve's own parameter. Every side of a polyline or a rectangle takes an equal share of it, whatever its length.
-  circle(2m) |> point_at(0.25)
+  circle(2m) ⏎   |> point_at(0.25)
   (curve: Curve, t) → Point
 
 point_at_length
   The point at a distance along a curve.
-  circle(2m) |> point_at_length(1m)
+  circle(2m) ⏎   |> point_at_length(1m)
   (curve: Curve, length) → Point
 
 polygon
@@ -371,7 +373,7 @@ polyline
 
 rebuild
   Draw a curve again as a smooth one with this many control points.
-  rec(4m, 3m) |> rebuild(12)
+  rec(4m, 3m) ⏎   |> rebuild(12)
   (curve: Curve, count, [degree = 3]) → Curve
 
 rec
@@ -382,23 +384,23 @@ rec
 
 reverse_curve
   Turn a curve around, so it starts where it ended.
-  line(origin, point(4m, 0)) |> reverse_curve()
+  line(origin, point(4m, 0)) ⏎   |> reverse_curve()
   (line: Line) → Line
   (curve: Curve) → Curve
 
 simplify_curve
   Leave out the points of a polyline that it does not need to stay within a tolerance. Other curves become such a polyline.
-  circle(2m) |> simplify_curve(10mm)
+  circle(2m) ⏎   |> simplify_curve(10mm)
   (curve: Curve, tolerance) → Curve
 
 smooth_curve
   Cut the corners of a polyline again and again, which makes it look smooth.
-  rec(3m, 2m) |> smooth_curve(3)
+  rec(3m, 2m) ⏎   |> smooth_curve(3)
   (curve: Curve, [count = 1]) → Curve
 
 split_curve
   Cut a curve in two at a position from 0 to 1, as in point_at.
-  line(origin, point(4m, 0)) |> split_curve(0.25)
+  line(origin, point(4m, 0)) ⏎   |> split_curve(0.25)
   (line: Line, t) → Line[]
   (curve: Curve, t) → Curve[]
 
@@ -410,12 +412,12 @@ star
 
 tangent_at
   The direction of a curve at a position from 0 to 1, as a unit vector. A corner has the direction of the side after it.
-  circle(2m) |> tangent_at(0.25)
+  circle(2m) ⏎   |> tangent_at(0.25)
   (curve: Curve, t) → Vector
 
 trim
   Keep the part of a curve between two positions from 0 to 1, as in point_at.
-  line(origin, point(4m, 0)) |> trim(0.2, 0.8)
+  line(origin, point(4m, 0)) ⏎   |> trim(0.2, 0.8)
   (line: Line, from, to) → Line
   (curve: Curve, from, to) → Curve
 

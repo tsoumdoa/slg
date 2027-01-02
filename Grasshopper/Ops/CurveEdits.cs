@@ -7,35 +7,35 @@ internal static class CurveEdits
 {
     internal static readonly Op[] All =
     [
-        new("trim", "Keep the part of a curve between two positions from 0 to 1, as in point_at.", "line(origin, point(4m, 0)) |> trim(0.2, 0.8)",
+        new("trim", "Keep the part of a curve between two positions from 0 to 1, as in point_at.", "line(origin, point(4m, 0))\n  |> trim(0.2, 0.8)",
             (Line line, double from, double to) => Trim(line, from, to),
             (CurvePath curve, double from, double to) => Trim(curve, from, to)),
-        new("split_curve", "Cut a curve in two at a position from 0 to 1, as in point_at.", "line(origin, point(4m, 0)) |> split_curve(0.25)",
+        new("split_curve", "Cut a curve in two at a position from 0 to 1, as in point_at.", "line(origin, point(4m, 0))\n  |> split_curve(0.25)",
             (Line line, double t) => new[] { Trim(line, 0, Inside(t)), Trim(line, t, 1) },
             (CurvePath curve, double t) => new[] { Trim(curve, 0, Inside(t)), Trim(curve, t, 1) }),
-        new("reverse_curve", "Turn a curve around, so it starts where it ended.", "line(origin, point(4m, 0)) |> reverse_curve()",
+        new("reverse_curve", "Turn a curve around, so it starts where it ended.", "line(origin, point(4m, 0))\n  |> reverse_curve()",
             (Line line) => new Line(line.To, line.From),
             (CurvePath curve) => curve.Reversed()),
         new("extend_curve", "Make an open curve longer by a length at its start and at its end. An arc keeps its radius and other curves continue straight.",
-            "line(origin, point(4m, 0)) |> extend_curve(1m, 500mm)",
+            "line(origin, point(4m, 0))\n  |> extend_curve(1m, 500mm)",
             (Line line, double start, double end) => Extend(line, start, end),
             (CurvePath curve, double start, double end) => Extend(curve, start, end)),
         new("join_curves", "Connect curves whose ends meet, whatever their order and direction.",
             "join_curves([line(origin, point(3m, 0)), line(point(3m, 0), point(3m, 2m))])",
             (CurvePath[] curves, Units units, double? tolerance = null) => CurveJoin.Of(curves, CurveQueries.Tolerance(tolerance, units))),
-        new("explode", "Take a curve apart at its corners.", "polygon(2m, 6) |> explode()",
+        new("explode", "Take a curve apart at its corners.", "polygon(2m, 6)\n  |> explode()",
             (CurvePath curve) => Explode(curve)) { Shows = ["(curve: Curve) → Curve[]"] },
         // The older solids and meshes, until their own kits take them over.
         new("explode", "Take a solid, a mesh or a box apart into its faces.", "explode(box(4m, 2m, 3m))",
             (Box box) => FaceOps.Explode(box), (Brep brep) => FaceOps.Explode(brep), (Mesh mesh) => FaceOps.Explode(mesh))
             { Shows = ["(box: Box) → Rectangle[]", "(brep: Brep) → Brep[]", "(mesh: Mesh) → Mesh[]"] },
-        new("fillet", "Round the corners of a curve with arcs of a radius.", "rec(3m, 2m) |> fillet(100mm)",
+        new("fillet", "Round the corners of a curve with arcs of a radius.", "rec(3m, 2m)\n  |> fillet(100mm)",
             (CurvePath curve, double radius, Units units, double? tolerance = null) => Fillet(curve, radius, CurveQueries.Tolerance(tolerance, units))),
         new("tween", "A curve between two others. 0 gives the first and 1 the second.", "tween(circle(1m), rec(4m, 3m), 0.5)", Tween),
-        new("rebuild", "Draw a curve again as a smooth one with this many control points.", "rec(4m, 3m) |> rebuild(12)", Rebuild),
+        new("rebuild", "Draw a curve again as a smooth one with this many control points.", "rec(4m, 3m)\n  |> rebuild(12)", Rebuild),
         new("simplify_curve", "Leave out the points of a polyline that it does not need to stay within a tolerance. Other curves become such a polyline.",
-            "circle(2m) |> simplify_curve(10mm)", Simplify),
-        new("smooth_curve", "Cut the corners of a polyline again and again, which makes it look smooth.", "rec(3m, 2m) |> smooth_curve(3)", Smooth),
+            "circle(2m)\n  |> simplify_curve(10mm)", Simplify),
+        new("smooth_curve", "Cut the corners of a polyline again and again, which makes it look smooth.", "rec(3m, 2m)\n  |> smooth_curve(3)", Smooth),
     ];
 
     private static void Order(double from, double to)
@@ -96,7 +96,7 @@ internal static class CurveEdits
     {
         if (curve is not PolyPath path)
             return Array.ConvertAll(curve.Pieces(), p => p is PolyPath { SegmentCount: 1 } side ? new Line(side.Points[0], side.Points[1]) : p.Value);
-        ExpansionBudget.Reserve(path.SegmentCount);
+        ExpansionBudget.Check(path.SegmentCount);
         var lines = new object[path.SegmentCount];
         for (int i = 0; i < lines.Length; i++) lines[i] = new Line(path.Points[i], path.Points[i + 1]);
         return lines;
@@ -225,7 +225,7 @@ internal static class CurveEdits
     {
         int least = curve.IsClosed ? 3 : 2;
         if (count < least) throw new ArgumentException($"count must be at least {least}{(curve.IsClosed ? " for a closed curve" : "")}.");
-        ExpansionBudget.Reserve(count);
+        ExpansionBudget.Check(count);
         return NurbsPath.Fit(curve, count, CurveKit.Degree(degree, count));
     }
 
@@ -270,7 +270,7 @@ internal static class CurveEdits
         for (int round = 0; round < count && points.Length > 2; round++)
         {
             int sides = points.Length - 1;
-            ExpansionBudget.Reserve(2L * sides);
+            ExpansionBudget.Check(2L * sides);
             var next = new Point3d[closed ? 2 * sides + 1 : 2 * sides];
             for (int i = 0; i < sides; i++)
             {

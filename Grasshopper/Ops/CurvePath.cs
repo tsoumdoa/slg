@@ -5,7 +5,7 @@ namespace Slg;
 /// <summary>Any curve, evaluated without calls into Rhino unless nothing else can. A parameter of this type
 /// accepts every curve and shape outline. Positions t run from 0 to 1 over the curve's own parameter.
 /// Its SLG type is Curve.</summary>
-public abstract class CurvePath : IImmutable
+internal abstract class CurvePath : IImmutable
 {
     private Table? table;
     private Outline? outline;
@@ -251,7 +251,7 @@ public abstract class CurvePath : IImmutable
         var breaks = Breaks;
         List<double> result = [breaks[0]];
         for (int i = 1; i < breaks.Length; i++) Add(breaks[i - 1], At(breaks[i - 1]), breaks[i], At(breaks[i]), 0);
-        ExpansionBudget.Reserve(result.Count);
+        ExpansionBudget.Check(result.Count);
         return [.. result];
 
         void Add(double a, Point3d from, double b, Point3d to, int depth)

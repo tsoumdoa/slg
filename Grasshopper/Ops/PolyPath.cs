@@ -4,7 +4,7 @@ namespace Slg;
 
 /// <summary>An immutable polyline. It costs a fraction of a Rhino curve to make and measure, and
 /// becomes one only on a wire or in a kernel operation. Its SLG type is Curve.</summary>
-public sealed class PolyPath : CurvePath
+internal sealed class PolyPath : CurvePath
 {
     private double[]? lengths;
     private SegmentTree? tree;
@@ -163,7 +163,7 @@ public sealed class PolyPath : CurvePath
 
     internal override CurvePath[] Pieces()
     {
-        ExpansionBudget.Reserve(SegmentCount);
+        ExpansionBudget.Check(SegmentCount);
         var pieces = new CurvePath[SegmentCount];
         for (int i = 0; i < pieces.Length; i++) pieces[i] = new PolyPath([Points[i], Points[i + 1]]);
         return pieces;

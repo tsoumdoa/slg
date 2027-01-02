@@ -136,7 +136,7 @@ internal static class CurveKit
     // Corners on two radii in turn.
     private static PolyPath Ring(Plane plane, long count, double even, double odd)
     {
-        ExpansionBudget.Reserve(count);
+        ExpansionBudget.Check(count);
         var points = new Point3d[count + 1];
         for (int i = 0; i < count; i++)
         {
@@ -201,7 +201,7 @@ internal static class CurveKit
         Positive(turns, "turns");
         // With 24 cubics per turn the curve stays within a hundred millionth of the radius.
         double pieces = Math.Ceiling(24 * turns);
-        ExpansionBudget.Reserve((long)Math.Min(pieces, int.MaxValue));
+        ExpansionBudget.Check((long)Math.Min(pieces, int.MaxValue));
         int count = (int)pieces;
         double angle = Math.Tau * turns / count, rise = pitch * turns / count, pull = 4 * Math.Tan(angle / 4) * radius;
         var points = new Point3d[count + 1];

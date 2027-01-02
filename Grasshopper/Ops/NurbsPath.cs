@@ -4,7 +4,7 @@ namespace Slg;
 
 /// <summary>An immutable NURBS curve. It evaluates without the kernel and becomes a Rhino curve only on a
 /// wire or in a kernel operation. Its SLG type is Curve.</summary>
-public sealed class NurbsPath : CurvePath
+internal sealed class NurbsPath : CurvePath
 {
     // A control point times its weight, followed by the weight.
     private readonly record struct Weighted(double X, double Y, double Z, double W)

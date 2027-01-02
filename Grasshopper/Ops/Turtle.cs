@@ -23,7 +23,6 @@ internal static class Turtle
             switch (c)
             {
                 case 'F':
-                    ExpansionBudget.Reserve(1);
                     if (stroke == null) strokes.Add(now.Stroke = stroke = [now.Place]);
                     stroke.Add(now.Place += ahead * step);
                     break;

@@ -10,23 +10,23 @@ internal static class CurveQueries
     internal static readonly Op[] All =
     [
         new("point_at", "The point at a position from 0 to 1 along the curve's own parameter. Every side of a polyline or a rectangle "
-            + "takes an equal share of it, whatever its length.", "circle(2m) |> point_at(0.25)",
+            + "takes an equal share of it, whatever its length.", "circle(2m)\n  |> point_at(0.25)",
             (CurvePath curve, double t) => curve.At(Position(t))),
-        new("point_at_length", "The point at a distance along a curve.", "circle(2m) |> point_at_length(1m)",
+        new("point_at_length", "The point at a distance along a curve.", "circle(2m)\n  |> point_at_length(1m)",
             (CurvePath curve, double length) => curve.At(AtLength(curve, length))),
         new("divide", "Points that divide a curve into parts of equal length. An open curve has one point more than it has parts.",
-            "circle(2m) |> divide(12)", (CurvePath curve, int count) => Array.ConvertAll(Divide(curve, count), curve.At)),
+            "circle(2m)\n  |> divide(12)", (CurvePath curve, int count) => Array.ConvertAll(Divide(curve, count), curve.At)),
         new("divide_length", "Points at every step of this length along a curve. The last part of an open curve can be shorter.",
-            "circle(2m) |> divide_length(500mm)", DivideLength),
+            "circle(2m)\n  |> divide_length(500mm)", DivideLength),
         new("tangent_at", "The direction of a curve at a position from 0 to 1, as a unit vector. A corner has the direction of the side after it.",
-            "circle(2m) |> tangent_at(0.25)", (CurvePath curve, double t) => curve.Tangent(Position(t))),
+            "circle(2m)\n  |> tangent_at(0.25)", (CurvePath curve, double t) => curve.Tangent(Position(t))),
         new("curvature_at", "How sharply a curve bends at a position from 0 to 1: one divided by the radius there. A straight line has 0.",
-            "circle(2m) |> curvature_at(0.25)", (CurvePath curve, double t) => Curvature(curve, Position(t))),
+            "circle(2m)\n  |> curvature_at(0.25)", (CurvePath curve, double t) => Curvature(curve, Position(t))),
         new("frame_at", "A plane across a curve at a position from 0 to 1. Its normal follows the curve and its y axis points up.",
-            "circle(2m) |> frame_at(0.25)", (CurvePath curve, double t) => Upright(curve.At(Position(t)), curve.Tangent(t))),
+            "circle(2m)\n  |> frame_at(0.25)", (CurvePath curve, double t) => Upright(curve.At(Position(t)), curve.Tangent(t))),
         new("frames", "Planes across a curve at the points of divide. They turn as little as possible from one to the next, which suits ribs and sweeps.",
-            "circle(2m) |> frames(12)", Frames),
-        new("closest_point", "The point on a shape that is closest to another point.", "circle(2m) |> closest_point(point(3m, 1m))",
+            "circle(2m)\n  |> frames(12)", Frames),
+        new("closest_point", "The point on a shape that is closest to another point.", "circle(2m)\n  |> closest_point(point(3m, 1m))",
             (CurvePath curve, Point3d point) => curve.At(curve.Closest(point)),
             (Plane plane, Point3d point) => point - plane.ZAxis * ((point - plane.Origin) * plane.ZAxis),
             (Sphere sphere, Point3d point) => Closest(sphere, point),
@@ -34,13 +34,13 @@ internal static class CurveQueries
             (Mesh mesh, Point3d point) => mesh.ClosestPoint(point),
             (Brep brep, Point3d point) => brep.ClosestPoint(point)),
         new("closest_parameter", "The position from 0 to 1 where a curve is closest to a point, for use with point_at.",
-            "circle(2m) |> closest_parameter(point(3m, 1m))", (CurvePath curve, Point3d point) => curve.Closest(point)),
+            "circle(2m)\n  |> closest_parameter(point(3m, 1m))", (CurvePath curve, Point3d point) => curve.Closest(point)),
         new("distance", "The distance between two points, or between a point and the closest place on a curve.", "distance(origin, point(3m, 4m))",
             (Point3d from, Point3d to) => from.DistanceTo(to),
             (Point3d point, CurvePath curve) => point.DistanceTo(curve.At(curve.Closest(point))),
             (CurvePath curve, Point3d point) => point.DistanceTo(curve.At(curve.Closest(point)))),
         new("intersections", "The points where two curves meet, in the direction of the first. Where they run together, both ends of that stretch.",
-            "circle(2m) |> intersections(line(origin, point(3m, 1m)))",
+            "circle(2m)\n  |> intersections(line(origin, point(3m, 1m)))",
             (CurvePath curve, CurvePath other, Units units, double? tolerance = null) => Crossings.Of(curve, other, Tolerance(tolerance, units))),
     ];
 
@@ -77,7 +77,6 @@ internal static class CurveQueries
     private static double[] Positions(CurvePath curve, double step, int count)
     {
         var lengths = new double[curve.IsClosed ? count : count + 1];
-        ExpansionBudget.Reserve(lengths.Length);
         for (int i = 0; i < lengths.Length; i++) lengths[i] = i == count ? curve.Length : i * step;
         return curve.AtLengths(lengths);
     }
@@ -115,7 +114,6 @@ internal static class CurveQueries
             {
                 // Between corners nothing turns. Visit the sides in between one by one.
                 int first = path.Side(from) + 1, last = i < positions.Length ? path.Side(to) : path.SegmentCount - 1;
-                ExpansionBudget.Reserve(Math.Max(0, last - first));
                 for (int side = first; side <= last; side++) Carry(path.Points[side], path.Points[side + 1] - path.Points[side]);
             }
             else for (int k = 1; k <= steps; k++)
