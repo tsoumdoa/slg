@@ -3,6 +3,7 @@
 param(
     [string]$Rhino = 'C:/Program Files/Rhino 8',
     [ValidateRange(1, 600)][int]$TimeoutSeconds = 120,
+    [ValidateSet('NativeWorker.ps1', 'NativeOperations.ps1')][string]$Checks = 'NativeWorker.ps1',
     [string]$Definitions
 )
 $ErrorActionPreference = 'Stop'
@@ -18,7 +19,7 @@ $start.UseShellExecute = $false
 $start.CreateNoWindow = $true
 $start.RedirectStandardOutput = $true
 $start.RedirectStandardError = $true
-foreach ($arg in '-NoProfile', '-NonInteractive', '-STA', '-File', "$PSScriptRoot/NativeWorker.ps1", '-Rhino', $install) {
+foreach ($arg in '-NoProfile', '-NonInteractive', '-STA', '-File', "$PSScriptRoot/$Checks", '-Rhino', $install) {
     $start.ArgumentList.Add($arg)
 }
 if ($Definitions) {

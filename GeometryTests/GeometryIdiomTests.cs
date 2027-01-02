@@ -14,7 +14,12 @@ public class GeometryIdiomTests
     [MemberData(nameof(Idioms), DisableDiscoveryEnumeration = true)]
     public void Runs(Idiom idiom) => idiom.Check(Library, Show);
 
-    public static TheoryData<string> Names() => new(Catalog.Current.Declared.Select((op, i) => $"{i} {op.Name}"));
+    public static TheoryData<string> Names()
+    {
+        // The plug-in declares its operations when it loads. Before that the catalogue only holds the core.
+        Assert.NotEmpty(Library);
+        return new(Catalog.Current.Declared.Select((op, i) => $"{i} {op.Name}"));
+    }
 
     [Theory]
     [MemberData(nameof(Names), DisableDiscoveryEnumeration = true)]

@@ -24,26 +24,36 @@ Several kits can declare the same name. Their overloads combine, so `distance` c
 | `T` such as `double`, `Point3d` or `Curve` | One item. Lists and trees are matched around it. |
 | `int` | One whole number. Anything else is an error. |
 | `T[]`, `T[][]` | A list, or a list of rows. Deeper lists and tree branches are matched around it. |
-| `object`, `object[]` | One item, or a whole list of anything. |
+| `object` | One item of any type. Lists and trees are matched around it. |
+| `object[]` | A whole list of anything. |
 | `Shape` | Any geometry. Return a `Shape` to promise the same type back. |
 | `Func<Point3d, double>` | A function of the language. |
 | `Tree` | A whole tree. |
+| `Value` | Anything as it is: an item, a list or a tree. For the state of a loop or an item to insert. |
 | `Units` | Nothing. SLG supplies the model scale and a tolerance, and hides the parameter. |
 
-Optional parameters use ordinary C# defaults. Names appear in snake_case, so `toLow` reads `to_low`. Exact types win over converted ones: a Point also works as a Plane or a Vector, and a Line, Circle, Arc, Ellipse or Rectangle as a Curve. Register a new type or conversion in `HostTypes.cs`.
+Optional parameters use ordinary C# defaults. Names appear in snake_case, so `toLow` reads `to_low`. A Point also works as a Plane or a Vector, and a Line, Circle, Arc, Ellipse or Rectangle as a Curve. Register a new type or conversion in `HostTypes.cs`.
 
-When the derived signature says too little, describe the result with type variables. `Item` and `State` stand for any type and carry through to the result:
+When the derived signature says too little, describe the result with type variables. `Item` stands for one item of any type and `Value` for anything, and both carry through to the result. Write one text per function, in the same order:
 
 ```csharp
 new("window", "Slide a window over a list, one item at a time.", "window([1, 2, 3, 4], 2)", Window)
     { Shows = ["(items: Item[], size) → Item[][]"] },
 ```
 
+## Which overload runs
+
+1. One that takes the arguments as they are.
+2. One that converts them. A single value also works as a list of one, and a list as a tree.
+3. The one with the fewest levels of lists and trees to match around it.
+
+The first declared wins a tie, so put the overload for single items before a faster one for lists when both should give the same result. The editor follows the same rules for its type hints. A tree is matched branch by branch, and a branch with one value supplies it to a parameter for one item: `window(rows, sizes)` can use another size for every branch.
+
 ## Results and errors
 
 Return the plain value or an array. Results that are not finite are rejected for you. Throw `ArgumentException` with a short sentence that names the parameter and says what it needs, such as `radius must be positive.` The location in the script is added later.
 
-Never modify or return an argument. Lists and geometry still belong to the wire they came from. An operation that may find nothing returns an empty list. Call `ExpansionBudget.Reserve` before allocating from a count that the script controls.
+Never modify or return an argument. Lists and geometry still belong to the wire they came from. An operation that may find nothing returns an empty list. Returned arrays count toward the evaluation budget on their own. Call `ExpansionBudget.Check(count)` before allocating from a count that the script controls, so that a slip is an error and not a frozen canvas.
 
 ## Conventions
 

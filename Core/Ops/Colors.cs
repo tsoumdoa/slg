@@ -97,7 +97,7 @@ internal static class ColorKit
     private static Color[] Palette(int count)
     {
         if (count < 0) throw new ArgumentException("count must not be negative.");
-        ExpansionBudget.Reserve(count);
+        ExpansionBudget.Check(count);
         var colors = new Color[count];
         // Every hue exists at this lightness and chroma. The first is a warm clay.
         for (int i = 0; i < count; i++) colors[i] = Oklch(0.7, 0.09, 0.7 + Math.Tau * i / count).ToColor();
