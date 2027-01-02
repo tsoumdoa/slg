@@ -15,7 +15,7 @@ internal static class HostFile
         foreach (var op in Catalog.Combine([.. ops]).OrderBy(op => op.Name, StringComparer.Ordinal))
         {
             text.Append('\n').Append(op.Name).Append('\n')
-                .Append("  ").Append(op.Help).Append('\n')
+                .Append("  ").Append(op.Help.Replace("\n", Break)).Append('\n')
                 .Append("  ").Append(op.Example.Replace("\n", Break)).Append('\n');
             foreach (var s in op.Signatures) text.Append("  ").Append(s.Text[op.Name.Length..]).Append('\n');
         }
@@ -35,7 +35,7 @@ internal static class HostFile
             if (line.Split(": ") is [var name, var others]) Conversions.Accept(name.Trim(), others.Split(' '));
         return Array.ConvertAll(blocks[2..], lines =>
         {
-            return new Op(lines[0], lines[1].Trim(), lines[2].Trim().Replace(Break, "\n"), (Raw)(_ => throw NotLoaded(lines[0])))
+            return new Op(lines[0], lines[1].Trim().Replace(Break, "\n"), lines[2].Trim().Replace(Break, "\n"), (Raw)(_ => throw NotLoaded(lines[0])))
                 { Shows = lines[3..].Select(s => s.Trim()).ToArray(), IsDescribed = true };
         });
     }
