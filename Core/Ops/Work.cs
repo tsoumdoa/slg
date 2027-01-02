@@ -13,7 +13,7 @@ public static class Work
     /// <param name="cost">Rough number of simple steps for one index, such as 10 for a distance.</param>
     /// <param name="callbacks">Language functions the body calls. One that needs the interpreter keeps all
     /// of the work on the calling thread.</param>
-    /// <remarks>Call ExpansionBudget.Reserve before this. The budget does not follow to other threads.</remarks>
+    /// <remarks>Call ExpansionBudget.Check before this. The budget does not follow to other threads.</remarks>
     public static void For(int count, int cost, Action<int, int> body, params Delegate[] callbacks)
     {
         if (count <= 0) return;

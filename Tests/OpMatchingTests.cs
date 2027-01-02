@@ -13,6 +13,16 @@ public class OpMatchingTests
 
     private static Op Named(params Delegate[] overloads) => new("f", "", "", overloads);
 
+    [Fact]
+    public void AnEmptyListLeavesTheChoiceToTheTypesBesideIt()
+    {
+        // The list on its own suits the second overload better, which cannot take a text.
+        var op = Named((string text, string part) => text.Contains(part), (double[] items, double n) => items.Contains(n));
+        Assert.Equal("[]", Show(Run("f([], \"a\")", op)));
+        Assert.Equal("false", Show(Run("f([], 1)", op)));
+        Assert.Equal("[]", Show(Run("f([], true)", Named((string text, string part) => text.Contains(part)))));
+    }
+
     // Every overload answers with its own parameters.
     private static readonly Delegate[] Overloads =
     [

@@ -7,6 +7,7 @@ internal static class Result<T>
 {
     internal static Func<T, bool>? Valid { get; set; }
     internal static Func<T, object>? To { get; set; }
+    internal static Func<T, long>? Size { get; set; }
     private static readonly Func<T, object>? List = !typeof(T).IsArray ? null
         : typeof(T) == typeof(object[]) ? (Func<T, object>)(object)(Func<object[], object>)Result.Items
         : typeof(T) == typeof(object[][]) ? (Func<T, object>)(object)(Func<object[][], object>)Result.Rows
@@ -23,6 +24,7 @@ internal static class Result<T>
         if (value is null) throw new ArgumentException("No result for these values.");
         if (List is { } list) return list(value);
         if (Valid is { } valid && !valid(value)) throw new ArgumentException("The result is not valid. Check the values.");
+        if (Size is { } size) ExpansionBudget.Reserve(size(value));
         return To is { } to ? to(value) : value;
     }
 }
