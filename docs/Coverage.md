@@ -57,10 +57,10 @@ A typed GH wrapper, the Rhino object returned by its ScriptVariable and the orig
 
 | Data | Available now | Boundary |
 | --- | --- | --- |
-| Numbers and units | Arithmetic, comparisons, abs, floor, ceil, round, sqrt, pow, min, max, clamp, trigonometry, radians and degrees | Numeric values are doubles. Length literals convert to model units. No dimensional type checking. |
+| Numbers and units | Arithmetic, comparisons, abs, sign, floor, ceil, round, trunc, fract, mod, snap, sqrt, pow, exp, log, min, max, clamp, trigonometry, radians and degrees, remap, rescale, smoothstep, ping_pong, ease, lerp, ramp, linspace, random, random_normal, hash, noise, find_root, find_minimum | Numeric values are doubles. Length literals convert to model units. No dimensional type checking. |
 | Booleans and conditions | Comparisons, and, or, not, if, all, any, type_of, is_type | if evaluates one branch. Use map for per-item choices and filter for selection. |
 | Text | Quoted strings, concatenation, contains, upper, lower, split, join, text, number | Declare Text to preserve numeric-looking Panel labels. Untyped finite numeric strings convert to numbers. |
-| Color | rgb with optional alpha, red, green, blue, alpha | Integer channels from 0 to 255 |
+| Color | rgb, hsl, hsv, oklch, with_alpha, lerp, ramp, colormap, palette, red, green, blue, alpha, hue, saturation, lightness, hex | rgb and its channels count from 0 to 255, everything else from 0 to 1. Results have 8 bits per channel. |
 | Interval | interval, start, end, length, min, max, mid | A directed one-dimensional interval. No Interval2D toolkit. |
 | Lists | range, series, map, filter, sort_by, partition, mask, dispatch, indices, distinct, first, last, at, take, drop, chunk, sum, average | range excludes its stop. An empty list produces no scalar pairs. |
 | Trees | tree, paths, branch, branches, flatten, graft, with_paths, map_branches, filter_branches, repath, simplify, item_at, map_index, filter_index | Exact full paths across trees. Lists broadcast across branches. Nested output lists extend the path. |

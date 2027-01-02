@@ -48,13 +48,13 @@ try {
         $result = $script.Run($null,$library)
         if (($result -join ',') -cne $expected) { throw "$($code.Text)$suffix returned $result instead of $expected" }
     }
-    Test-InsertedValue '5 |> ' 'rgb(' '.green' '180'
+    Test-InsertedValue '5 |> ' 'rgb(' '.green' '90'
     Test-InsertedValue '5 |> ' 'point(' '.y' '2'
     Test-InsertedValue '5 |> ' 'vector(' '.y' '2'
     Test-InsertedValue '5 |> ' 'interval(' '.end' '10'
-    Test-InsertedValue '5 |> ' 'lerp(' '' '7.5'
-    Test-InsertedValue 'origin |> ' 'lerp(' '.x' '2'
-    Test-InsertedValue ':X |> ' 'lerp(' '.z' '0.5'
+    Test-InsertedValue '5 |> ' 'lerp(' '' '8.75'
+    Test-InsertedValue 'origin |> ' 'lerp(' '.x' '1'
+    Test-InsertedValue ':X |> ' 'lerp(b: Vector' '.z' '0.25'
     Test-InsertedValue 'world_xy |> ' 'box(xInterval' '.height' '1'
     Test-InsertedValue 'interval(0,4) |> ' 'box(yInterval' '.width' '4'
     Test-InsertedValue '5 |> ' 'ellipse(' '.radius_y' '2'
