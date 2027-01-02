@@ -1,5 +1,13 @@
 Written by GeometryTests from Grasshopper/Ops. Do not edit.
 
+types
+  Brep: Box Sphere Cylinder Surface
+  Curve: Line Circle Arc Ellipse Rectangle
+  Geometry: Line Curve Arc Ellipse Rectangle Circle Plane Point Surface Brep Mesh Box Sphere Cylinder
+  Plane: Point
+  Point: Vector
+  Vector: Point
+
 *
   Multiply per coordinate.
   vector(1, 2) * 3
@@ -75,7 +83,6 @@ closest_point
   Find the nearest point of a list, or the nearest point on geometry.
   closest_point([origin, point(3m, 0)], point(2m, 1m))
   (points: Point[], point: Point) → Point
-  (geometry: Geometry, point: Point) → Point
 
 cluster
   Sort points into groups that lie close together.

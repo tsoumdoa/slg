@@ -4,7 +4,7 @@ namespace Slg;
 
 /// <summary>Curves that meet at their ends. As a parameter type it receives the whole list and is built once
 /// per evaluation.</summary>
-public sealed class Network
+internal sealed class Network
 {
     // A polyline is kept as points. Only other curves need Rhino, to measure and to join them.
     private sealed record Edge(Point3d Start, Point3d End, double Length, Point3d[]? Points, object Value);

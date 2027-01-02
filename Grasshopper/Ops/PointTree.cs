@@ -6,7 +6,7 @@ namespace Slg;
 /// <summary>A balanced k-d tree over a list of points. As a parameter type it receives the whole list and is
 /// built once per evaluation, however often a callback asks. Equal distances are settled by the lower index,
 /// so every answer is the one a search through the whole list gives.</summary>
-public sealed class PointTree
+internal sealed class PointTree
 {
     private const int LeafSize = 8;
 

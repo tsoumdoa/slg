@@ -14,30 +14,20 @@ public static class Derived
         public override int GetHashCode() => HashCode.Combine(RuntimeHelpers.GetHashCode(Source), Type);
     }
 
-    internal sealed class Store() : ConcurrentDictionary<Key, object>(1, 31);
+    internal sealed class Store() : ConcurrentDictionary<Key, Lazy<object?>>(1, 31);
 
     [ThreadStatic] private static Store? current;
 
     // Outside an evaluation nothing would end the life of a store.
     internal static Store? Current => current ??= ExpansionBudget.Active ? new Store() : null;
 
-    /// <summary>Make a T from this source, or return the one made earlier. Null is not remembered.</summary>
+    /// <summary>Make a T from this source, or return what was made earlier, even when that is null. Making it
+    /// can ask for other values and use other threads.</summary>
     public static T? Of<T>(object source, Func<object, T?> make) where T : class => (T?)Of(source, typeof(T), make);
 
-    internal static object? Of(object source, Type type, Func<object, object?> make)
-    {
-        if (Current is not { } store) return make(source);
-        var key = new Key(source, type);
-        if (store.TryGetValue(key, out var value)) return value;
-        // Several threads can ask for the same tree at once. Build it once.
-        lock (store)
-        {
-            if (store.TryGetValue(key, out value)) return value;
-            value = make(source);
-            if (value != null) store[key] = value;
-            return value;
-        }
-    }
+    // Each value has its own lock, so threads only wait for one that is already being made.
+    internal static object? Of(object source, Type type, Func<object, object?> make) => Current is not { } store ? make(source)
+        : store.GetOrAdd(new(source, type), static (key, make) => new(() => make(key.Source)), make).Value;
 
     /// <summary>Run part of an evaluation on another thread with what it already knows.</summary>
     internal static void With(Store? store, Action<int, int> body, int from, int to)

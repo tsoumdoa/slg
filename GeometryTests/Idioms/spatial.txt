@@ -6,6 +6,14 @@ anchors = [origin, point(10, 0)]
 closest_point(anchors, [point(1, 1), point(7, 1), point(8, 0)]).x
 => [0, 10, 10]
 
+## As many targets as points: still one answer per target, each from the whole list
+closest_point([origin, point(10, 0)], [point(9, 0), point(8, 0)]).x
+=> [10, 10]
+
+## A list of points for every branch
+closest_point(tree([[origin, point(10, 0)], [point(20, 0), point(30, 0)]]), point(12, 0)).x
+=> {0} [10] {1} [20]
+
 closest_point(point(5, 5), origin)
 => (5, 5, 0)
 
@@ -18,7 +26,7 @@ closest_point(rails, [point(3, 1), point(4, 9)])
 => [(3, 0, 0), (4, 5, 0)]
 
 closest_point(["a"], origin)
-=> error: Expected closest_point(points: Point[], point: Point)
+=> error: closest_point: Expected a curve, plane
 
 ## Columns that get thicker close to an attractor
 columns = [origin, point(3, 0), point(9, 0)]

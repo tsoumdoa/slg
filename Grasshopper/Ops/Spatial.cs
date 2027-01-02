@@ -10,9 +10,6 @@ internal static class SpatialKit
         new("closest_point", "Find the nearest point of a list, or the nearest point on geometry.",
             "closest_point([origin, point(3m, 0)], point(2m, 1m))", ClosestPoint)
             { Shows = ["(points: Point[], point: Point) → Point"] },
-        // The curves, meshes and surfaces kits replace this with an overload for each type.
-        new("closest_point", "Find the nearest point on a boundary or surface.", "closest_point(line(origin, point(2, 0)), point(1, 2))",
-            (Shape geometry, Point3d point) => QueryOps.Closest(geometry.Value, point)),
         new("nearest_indices", "Find the positions in the list of the points nearest to a target, nearest first.",
             "nearest_indices([origin, point(3m, 0), point(1m, 0)], origin, 2)", NearestIndices),
         new("neighbors", "List for every point the positions of the other points within a radius.",

@@ -17,7 +17,7 @@ internal static class QueryOps
             ? Divide(profile, step) : throw new ArgumentException("Expected divide_length(curve, positive finite length)."));
     }
 
-    internal static Point3d Closest(object target, Point3d point)
+    private static Point3d Closest(object target, Point3d point)
     {
         Point3d result;
         switch (target)
