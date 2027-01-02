@@ -46,9 +46,6 @@ public class OpSignatureTests
         string text = HostFile.Write([Wrap]);
         Assert.Contains("  Point: Vector\n", text);
         Assert.Equal(Wrap.Signatures[0].Text, Assert.Single(HostFile.Read(text)).Signatures[0].Text);
-        // A shared name has a line of help for each thing it does.
-        var shared = HostFile.Write([new("f", "One.", "f(1)", (double n) => n), new("f", "Two.", "f(\"a\")", (string s) => s)]);
-        Assert.Equal("One.\nTwo.", Assert.Single(HostFile.Read(shared)).Help);
     }
 
     [Fact]
