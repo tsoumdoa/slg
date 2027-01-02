@@ -22,6 +22,8 @@ internal abstract class CurvePath : IImmutable
     /// <summary>A new Rhino curve that the caller owns.</summary>
     public abstract Curve ToCurve();
 
+    /// <summary>How many points it is made of, which count toward the evaluation budget.</summary>
+    internal virtual int Size => 1;
     /// <summary>What the language sees when an operation returns this curve.</summary>
     internal virtual object Value => this;
     /// <summary>A version that can outlive the evaluation, when this one borrows a curve from a wire.</summary>

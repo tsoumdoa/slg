@@ -26,6 +26,7 @@ internal sealed class NurbsPath : CurvePath
 
     internal int Degree { get; }
     public override bool IsClosed { get; }
+    internal override int Size => controls.Length;
 
     private NurbsPath(int degree, Weighted[] controls, double[] knots)
     {

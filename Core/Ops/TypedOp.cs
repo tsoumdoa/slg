@@ -63,11 +63,11 @@ internal sealed class TypedOp
         if (single) return fallback is Raw older ? older(args) : throw Mismatch(args);
 
         var kinds = Array.ConvertAll(args, ArgumentKind.Of);
-        // An empty list calls nothing, so the types next to it do not matter.
-        if (Array.Exists(kinds, k => k.Type.Length == 0)) kinds = Array.ConvertAll(kinds, k => k with { Type = "" });
-        if (chosen == null || !chosen.Signature.Suits(kinds))
+        // An empty list calls nothing. The types next to it still tell overloads apart, but need not fit any.
+        var loose = Array.Exists(kinds, k => k.Type.Length == 0) ? Array.ConvertAll(kinds, k => k with { Type = "" }) : kinds;
+        if (chosen == null || !chosen.Signature.Suits(loose))
         {
-            if (OpSignature.Choose(overloads, kinds, out _) is not { } closest)
+            if ((OpSignature.Choose(overloads, kinds, out _) ?? (fallback == null ? OpSignature.Choose(overloads, loose, out _) : null)) is not { } closest)
                 return fallback != null ? Callback.Invoke(fallback, args) : throw Mismatch(args);
             chosen = Functions[Array.IndexOf(overloads, closest)];
         }

@@ -15,6 +15,7 @@ internal sealed class PolyPath : CurvePath
     /// <summary>Never change these. A closed path repeats its first point at the end.</summary>
     public Point3d[] Points { get; }
     public override bool IsClosed => Points.Length > 3 && Points[0] == Points[^1];
+    internal override int Size => Points.Length;
     public int SegmentCount => Points.Length - 1;
     /// <summary>Adds up the sides. Only places along the path need the array of lengths.</summary>
     public override double Length

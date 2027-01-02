@@ -154,6 +154,7 @@ internal static class CurveKit
         int different = Distinct(points, closed).Length;
         if (different < 2) throw new ArgumentException("A polyline needs at least 2 different points.");
         if (closed && different < 3) throw new ArgumentException("A closed polyline needs at least 3 different points.");
+        ExpansionBudget.Reserve(different);
         return PolyPath.Through(points, closed);
     }
 

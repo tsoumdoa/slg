@@ -53,7 +53,7 @@ The first declared wins a tie, so put the overload for single items before a fas
 
 Return the plain value or an array. Results that are not finite are rejected for you. Throw `ArgumentException` with a short sentence that names the parameter and says what it needs, such as `radius must be positive.` The location in the script is added later.
 
-Never modify or return an argument. Lists and geometry still belong to the wire they came from. An operation that may find nothing returns an empty list. Returned arrays count toward the evaluation budget on their own. Call `ExpansionBudget.Check(count)` before allocating from a count that the script controls, so that a slip is an error and not a frozen canvas.
+Never modify or return an argument. Lists and geometry still belong to the wire they came from. An operation that may find nothing returns an empty list. Results count toward the evaluation budget on their own: the items of an array, the corners of a `PolyPath`, the vertices and faces of a `PolyMesh`. Call `ExpansionBudget.Check(count)` before allocating from a count that the script controls, so that a slip is an error and not a frozen canvas.
 
 ## Conventions
 

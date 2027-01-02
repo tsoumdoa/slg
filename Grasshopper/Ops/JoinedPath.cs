@@ -11,6 +11,8 @@ internal sealed class JoinedPath : CurvePath
     private double[]? lengths;
     public override bool IsClosed { get; }
 
+    internal override int Size => parts.Sum(p => p.Size);
+
     private JoinedPath(CurvePath[] parts, double[] positions, bool closed)
     {
         this.parts = parts;
