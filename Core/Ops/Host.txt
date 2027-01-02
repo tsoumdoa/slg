@@ -410,6 +410,11 @@ decimate
   icosphere(1, 4) ⏎   |> decimate(200)
   (mesh: Mesh, face_count) → Mesh
 
+diamond
+  A surface that branches like a diamond crystal and repeats every 1 unit along each axis. Use diamond(p / size) * size for larger cells.
+  diamond(point(0.1, 0.2, 0.3))
+  (point: Point) → Number
+
 difference
   Cut closed outlines out of others. An outline inside another one is a hole. Curved shapes become polylines. ⏎ Cut the second solid out of the first.
   difference(rec(4m, 2m), rec(point(3m, 1m), 4m, 2m))
@@ -504,6 +509,16 @@ frames
   circle(2m) ⏎   |> frames(12)
   (curve: Curve, count) → Plane[]
 
+gradient
+  The direction in which a field grows fastest. Its length is the slope, which is 1 for a distance.
+  gradient(p -> sd_sphere(p, 1m), point(2m, 0))
+  (field: Point -> Number, point: Point, [step]) → Vector
+
+gyroid
+  A wavy surface that repeats every 1 unit along each axis. Use gyroid(p / size) * size for larger cells and abs(d) - thickness / 2 for a wall.
+  gyroid(point(0.1, 0.2, 0.3))
+  (point: Point) → Number
+
 hash
   A random number from 0 to 1 that depends only on the point, for use inside a function.
   hash(point(1, 2))
@@ -551,6 +566,17 @@ isocurve
   The curves on a surface that run along "u" or "v", at a fixed t from 0 to 1 of the other. Holes split them.
   isocurve(extrude(circle(2m), :Z * 1m), "u", 0.5)
   (surface: Surface, direction: Text, t) → Curve[]
+
+isolines
+  Draw curves through equal values of a field. size is the cell size. Several levels give one list of curves each.
+  isolines(p -> sd_circle(p, 1m), rec(point(-2m, -2m), 4m, 4m), 50cm, 0)
+  (field: Point -> Number, rectangle: Rectangle, size, levels) → Curve[]
+  (field: Point -> Number, rectangle: Rectangle, size, levels: Number[]) → Curve[][]
+
+isosurface
+  Build a closed mesh around everything below a level, with sharp edges kept and the ends at the bounds capped. size is the cell size. sd_ shapes are centered on the origin, while box(w, d, h) starts at its corner, so start the bounds at a negative point.
+  isosurface(p -> sd_sphere(p, 1m), box(point(-2m, -2m, -2m), 4m, 4m, 4m), 50cm)
+  (field: Point -> Number, bounds: Box, size, [level = 0]) → Mesh
 
 join_curves
   Connect curves whose ends meet, whatever their order and direction.
@@ -708,6 +734,61 @@ ruled
   ruled(line(origin, point(4m, 0)), line(point(0, 3m, 2m), point(4m, 3m)))
   (a: Curve, b: Curve) → Surface
 
+schwarz_p
+  A surface of connected spheres that repeats every 1 unit along each axis. Use schwarz_p(p / size) * size for larger cells.
+  schwarz_p(point(0.1, 0.2, 0.3))
+  (point: Point) → Number
+
+sd_box
+  Signed distance to a box centered on the origin. box(w, d, h) starts at its corner instead, so move the point by half of each size to match it.
+  sd_box(point(3m, 0), 2m, 2m, 1m)
+  (point: Point, width, depth, height, [rounding = 0]) → Number
+
+sd_capsule
+  Signed distance to a line with round ends.
+  sd_capsule(point(1m, 1m), origin, point(2m, 0), 20cm)
+  (point: Point, start: Point, end: Point, radius) → Number
+
+sd_circle
+  Signed distance to a circle around the origin, seen from above. In space it is an endless cylinder.
+  sd_circle(point(3m, 0), 1m)
+  (point: Point, radius) → Number
+
+sd_cone
+  Signed distance to an upright cone. The origin is halfway between its base and its tip.
+  sd_cone(point(3m, 0), 1m, 2m)
+  (point: Point, radius, height) → Number
+
+sd_cylinder
+  Signed distance to an upright cylinder centered on the origin.
+  sd_cylinder(point(3m, 0), 1m, 2m)
+  (point: Point, radius, height) → Number
+
+sd_plane
+  Signed distance to a plane, positive on the side of its normal. Combine it with max to cut a shape.
+  sd_plane(point(0, 0, 2m), world_xy)
+  (point: Point, plane: Plane) → Number
+
+sd_polygon
+  Signed distance to a closed planar outline, measured in its plane. In space it is an endless prism.
+  sd_polygon(point(3m, 0), rec(2m, 1m))
+  (point: Point, outline: Curve) → Number
+
+sd_rectangle
+  Signed distance to a rectangle centered on the origin, seen from above. rec(w, h) starts at its corner instead.
+  sd_rectangle(point(3m, 0), 2m, 1m)
+  (point: Point, width, height, [rounding = 0]) → Number
+
+sd_sphere
+  Signed distance to a sphere around the origin. Distances are negative inside. Subtract a center from the point to move the shape.
+  sd_sphere(point(3m, 0), 1m)
+  (point: Point, radius) → Number
+
+sd_torus
+  Signed distance to a ring around the z axis.
+  sd_torus(point(3m, 0), 2m, 50cm)
+  (point: Point, radius, tube_radius) → Number
+
 section
   The curves where a plane cuts a shape. ⏎ Cut a mesh with a plane. Returns the curves of the cut.
   section(sphere(2m), world_xy)
@@ -729,10 +810,20 @@ smooth_curve
   rec(3m, 2m) ⏎   |> smooth_curve(3)
   (curve: Curve, [count = 1]) → Curve
 
+smooth_max
+  Intersect two distances with a rounded transition. Use smooth_max(a, -b, radius) to cut b out of a, and max for sharp edges.
+  smooth_max(3, 2, 2)
+  (a, b, radius) → Number
+
 smooth_mesh
   Move each vertex toward the middle of its neighbors. Open borders stay.
   icosphere(1) ⏎   |> smooth_mesh(3)
   (mesh: Mesh, [count = 1], [strength = 0.5]) → Mesh
+
+smooth_min
+  Join two distances with a rounded transition. Surfaces at a right angle get a fillet of this radius. Use min for a sharp union.
+  smooth_min(3, 2, 2)
+  (a, b, radius) → Number
 
 solid_extrude
   Extrude a closed planar curve into a closed solid.
@@ -767,6 +858,11 @@ star
   star(2m, 1m, 5)
   (outer, inner, count) → Curve
   (plane: Plane, outer, inner, count) → Curve
+
+streamline
+  Follow the directions of a field from a start, with points a step apart. It ends after count steps or where the field vanishes. A negative step goes backwards.
+  streamline(p -> vector(-p.y, p.x), point(2m, 0), 20cm, 50)
+  (field: Point -> Vector, start: Point, step, count) → Curve
 
 subdivide_mesh
   Divide each face into quads and round the shape (Catmull-Clark). Open borders become smooth curves.
