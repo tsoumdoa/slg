@@ -173,7 +173,7 @@ public static class PortEditing
 
         var result = new StringBuilder();
         int cursor = 0;
-        foreach (var edit in edits.OrderBy(e => e.Start).ThenBy(e => e.End))
+        foreach (var edit in edits.Distinct().OrderBy(e => e.Start).ThenBy(e => e.End))
         {
             result.Append(source, cursor, edit.Start - cursor).Append(edit.Text);
             cursor = edit.End;
@@ -219,7 +219,7 @@ public static class PortEditing
                 // Inserting an independent output between two stages needs a
                 // shared local so the original pipeline still evaluates once.
                 var used = tokens.Select(t => t.Text).Concat(script.ModuleExports).ToHashSet();
-                foreach (System.Text.RegularExpressions.Match match in Parser.Lexeme.Matches(expression)) used.Add(match.Value);
+                foreach (var token in Lexer.Tokens(expression)) used.Add(token.Text);
                 var prefix = new StringBuilder();
                 string? prior = null;
                 int start = resultStart;
@@ -325,7 +325,7 @@ public static class PortEditing
         void Walk(Expr value) => Visit(value, scope, target, reference);
         while (node is Let let)
         {
-            Walk(let.Value);
+            Visit(let.Value, let.Recursive && !Editing.IsFunction(let.Id) ? scope.Add(let.Id) : scope, target, reference);
             scope = scope.Add(let.Id, let.Value);
             node = let.Body;
         }

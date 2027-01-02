@@ -34,7 +34,7 @@ public sealed partial class Script
         catch (FormatException e) { throw new FormatException($"lib: {e.Message}", e); }
         var exports = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
         for (var node = module; node is Let binding; node = binding.Body)
-            if (!binding.Id.StartsWith('_')) exports.Add(binding.Id);
+            if (binding.Id[0] is not ('_' or '$')) exports.Add(binding.Id);
         ModuleExports = exports.ToImmutable();
         foreach (var port in DeclaredInputs)
             if (ModuleExports.Contains(port.Id))
@@ -113,7 +113,7 @@ public sealed partial class Script
             {
                 // A direct pipe receiver such as plane |> out(frame) still
                 // denotes the input even after lowering the output binding.
-                Visit(let.Value, scope, data: let.Id.StartsWith('$'));
+                Visit(let.Value, let.Recursive && !known.Contains(let.Id) ? scope.Add(let.Id) : scope, data: let.Id.StartsWith('$'));
                 if (seen.TryGetValue(let.Id, out var reference) && reference.Order >= start)
                     throw new FormatException($"{reference.Site.Location}: '{let.Id}' is used before its binding. Move the binding above this expression.");
                 scope = scope.Add(let.Id, let.Value);
@@ -141,7 +141,7 @@ public sealed partial class Script
                     // plane(...) and map(points, plane) use the function. A branch of if, a list
                     // or an argument of your own function can hold either, so the function wins.
                     bool builtin = call.Target is Name op && !scope.Hides(op.Id);
-                    bool takesData = builtin && call.Target is not Name { Id: "if" or "overload" };
+                    bool takesData = builtin && call.Target is not Name { Id: "if" or "try" or "overload" };
                     for (int i = 0; i < call.Args.Length; i++)
                     {
                         bool slot = builtin && call.IsCallback(i);
@@ -159,6 +159,7 @@ public sealed partial class Script
     }
 
     private static readonly ImmutableHashSet<string> Builtins = Runtime.DefaultBuiltinNames;
+    internal static bool IsBuiltin(string name) => Builtins.Contains(name) || Editing.IsFunction(name);
 
     private CachePlan GetCachePlan() =>
         LazyInitializer.EnsureInitialized(ref cachePlan, () => CachePlan.Build(module, program));
@@ -199,7 +200,7 @@ public sealed partial class Script
         bool hasModule = module is Let;
         // Module closures capture only earlier declarations, never canvas inputs.
         for (var node = module; node is Let binding; node = binding.Body)
-            scope = scope.SetItem(binding.Id, runtime.EvalBinding(binding, binding.Value, scope));
+            scope = runtime.Bind(binding, scope, program: true);
 
         int initialCapacity = (hasModule ? ModuleExports.Count : 0) + (inputs?.Count ?? 0) + DeclaredInputs.Count;
         Dictionary<string, object>? baseBindings = initialCapacity > 0
@@ -224,6 +225,7 @@ public sealed partial class Script
             foreach (var port in DeclaredInputs)
             {
                 var value = baseBindings.GetValueOrDefault(port.Id) ?? new MissingInput(port.Id);
+                if (value is MissingInput && port.Default != null) value = runtime.Eval(port.Default, Runtime.Scope.Empty);
                 if (value is not (MissingInput or InvalidInput) && port.Type != null)
                     value = new Runtime.GuardedInput(value, runtime.Guard(port, value));
                 baseBindings[port.Id] = value;
@@ -236,14 +238,14 @@ public sealed partial class Script
     }
 }
 
-internal sealed class Runtime : IDisposable
+internal sealed partial class Runtime : IDisposable
 {
-    private static readonly string[] Operators = ["+", "-", "*", "/", "%", "==", "!=", "<", ">", "<=", ">=", "neg"];
+    private static readonly string[] Operators = ["+", "-", "*", "/", "%", "^", "==", "!=", "<", ">", "<=", ">=", "neg"];
     private static readonly string[] InstanceBuiltinNames =
         ["overload", "longest", "shortest", "cycle", "strict", "branches", "map", "filter", "sort_by"];
     /// <summary>Built-in names that hold data, so they never become sockets.</summary>
     internal static readonly FrozenSet<string> Constants = new[]
-        { "true", "false", "pi", "meter", "origin", "x", "y", "z", "world_xy", "world_yz", "world_zx" }.ToFrozenSet(StringComparer.Ordinal);
+        { "true", "false", "pi", "tau", "meter", "origin", "x", "y", "z", "world_xy", "world_yz", "world_zx" }.ToFrozenSet(StringComparer.Ordinal);
 
     private static readonly object BoxedTrue = true;
     private static readonly object BoxedFalse = false;
@@ -295,6 +297,10 @@ internal sealed class Runtime : IDisposable
     private int depth;
     private int maxDepth;
     private int remaining = 2_000_000;
+    // The stack check usually stops a runaway recursion first. This bounds it on a thread with a huge stack.
+    private const int MaxDepth = 20_000;
+    private static LimitException TooDeep() =>
+        new("Expression nesting limit exceeded. A function that calls itself needs a condition that ends it.");
 
     internal double Meter => meter;
     internal void DisableCache() => cache = null;
@@ -354,6 +360,7 @@ internal sealed class Runtime : IDisposable
             ["true"] = BoxedTrue,
             ["false"] = BoxedFalse,
             ["pi"] = BoxedPi,
+            ["tau"] = Math.Tau,
             ["not"] = (Native)(args =>
             {
                 Arity("not", args, 1);
@@ -429,7 +436,7 @@ internal sealed class Runtime : IDisposable
         {
             "+" => x + y, "-" => x - y, "*" => x * y,
             "/" or "%" when y == 0 => throw new InvalidOperationException("Division by zero."),
-            "/" => x / y, "%" => x % y,
+            "/" => x / y, "%" => x % y, "^" => NumericMatching.Power(x, y),
             "==" => x == y ? BoxedTrue : BoxedFalse,
             "!=" => x != y ? BoxedTrue : BoxedFalse,
             ">" => x > y ? BoxedTrue : BoxedFalse,
@@ -452,6 +459,7 @@ internal sealed class Runtime : IDisposable
         builder.UnionWith(DefaultOperators.Keys);
         builder.UnionWith(InstanceBuiltinNames);
         builder.UnionWith(ext.Keys);
+        builder.UnionWith(Forms);
         builder.UnionWith(Catalog.CoreFunctions.Keys);
         return builder.ToImmutable();
     }
@@ -577,13 +585,9 @@ internal sealed class Runtime : IDisposable
             return value as object[] ?? [value];
         });
 
-    private static object ApplyAt(object source, object index)
-    {
-        if (source is Tree) throw new InvalidOperationException("at expects a list. Use branch or item_at for trees.");
-        var list = source as object[] ?? [source];
-        int i = Count(index);
-        return i < list.Length ? list[i] : throw new InvalidOperationException($"Index {i} outside list of length {list.Length}.");
-    }
+    // A wire with one text or one index carries it without a list, so neither means anything else here.
+    private static object ApplyAt(object source, object index) =>
+        Pick(source is string ? new object[] { source } : source, index is object[] { Length: 1 } one ? one[0] : index);
 
     private static object[] ApplyReverseItems(object[] items)
     {
@@ -800,7 +804,7 @@ internal sealed class Runtime : IDisposable
         internal object CallOne(object arg)
         {
             if (numeric != null && arg is double x && runtime.remaining >= numeric.Cost &&
-                runtime.depth < 184 && RuntimeHelpers.TryEnsureSufficientExecutionStack())
+                runtime.depth < MaxDepth - 8 && RuntimeHelpers.TryEnsureSufficientExecutionStack())
             {
                 runtime.remaining -= numeric.Cost;
                 return numeric.Invoke(x);
@@ -808,6 +812,11 @@ internal sealed class Runtime : IDisposable
             int paramCount = lambda.Parameters.Length;
             if (paramCount == 0 || (paramCount > 1 && lambda.Defaults[1] == null))
             {
+                // A pair from zip or group_by fills (x, y) -> ... by itself.
+                if (arg is object[] { Length: > 1 } items && items.Length <= paramCount
+                    && (items.Length == paramCount || lambda.Defaults[items.Length] != null)) return Call(items);
+                if (arg is object[] { Length: > 1 } other)
+                    throw new InvalidOperationException($"Function {lambda.Signature} cannot take a list of {other.Length} items apart.");
                 if (lambda.Defaults.LastOrDefault() == null) Arity("Function", [arg], paramCount);
                 throw new InvalidOperationException($"Function expects {lambda.Signature}, received 1 arguments.");
             }
@@ -898,39 +907,45 @@ internal sealed class Runtime : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void Tick()
     {
-        if (--remaining < 0) throw new InvalidOperationException("Evaluation budget exceeded.");
+        if (--remaining < 0) throw new LimitException("Evaluation budget exceeded.");
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ChargeTicks(int count)
     {
         remaining -= count;
-        if (remaining < 0) throw new InvalidOperationException("Evaluation budget exceeded.");
+        if (remaining < 0) throw new LimitException("Evaluation budget exceeded.");
     }
 
     private static bool Boolean(object value, string op) => value is bool flag ? flag :
-        throw new InvalidOperationException($"{op} requires a boolean, got {ValueKind(value)}. Use map or filter for collections.");
+        throw new InvalidOperationException($"{op} expects a boolean, received {ValueKind(value)}.");
 
-    internal object EvalBinding(Let binding, Expr valueExpr, Scope env)
+    internal Scope Bind(Let binding, Scope env, bool program)
     {
-        if (cache != null && plan != null && plan.Slots.TryGetValue(binding, out var slot))
-            return EvalCachedSlot(slot, valueExpr, env, localBlock: false);
-        return Eval(valueExpr, env);
+        // An outer value or a built-in function of the same name keeps its meaning inside the function.
+        if (binding.Recursive && !env.ContainsKey(binding.Id) && !TryGlobal(binding.Id, out _))
+        {
+            var self = env.SetItem(binding.Id, CacheValues.Absent);
+            self.Complete(binding.Id, Eval(binding.Value, self));
+            return self;
+        }
+        return env.SetItem(binding.Id, program && cache != null && plan != null && plan.Slots.TryGetValue(binding, out var slot)
+            ? EvalCachedSlot(slot, binding.Value, env, localBlock: false) : Eval(binding.Value, env));
     }
 
     internal object EvalProgram(Expr expr, Scope env)
     {
         Tick();
-        if (depth >= 192 || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
-            throw new InvalidOperationException("Expression nesting limit exceeded.");
+        if (depth >= MaxDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            throw TooDeep();
         depth++;
         if (depth > maxDepth) maxDepth = depth;
         try
         {
             while (expr is Let binding)
             {
-                if (env.ContainsKey(binding.Id)) throw new InvalidOperationException($"Duplicate name '{binding.Id}'.");
-                env = env.SetItem(binding.Id, EvalBinding(binding, binding.Value, env));
+                if (env.ContainsKey(binding.Id)) throw Duplicate(binding);
+                env = Bind(binding, env, program: true);
                 expr = binding.Body;
             }
             if (expr is Outputs outputs) return EvaluateOutputs(outputs, env);
@@ -959,15 +974,15 @@ internal sealed class Runtime : IDisposable
         if (cache!.TryGet(slot.Index, slot.Dependencies, env, this,
             sameInputs ? site!.LastValue : null, out var cached, out int tickCost, out long expansionCost, out int depthCost, out int sequenceCost))
         {
-            if (depth + depthCost > 192)
-                throw new InvalidOperationException("Expression nesting limit exceeded.");
+            if (depth + depthCost > MaxDepth)
+                throw TooDeep();
             maxDepth = Math.Max(maxDepth, depth + depthCost);
             ChargeTicks(tickCost);
             if (sequenceCost > 0)
             {
                 if (sequences != null) sequences.Charge(sequenceCost);
                 else if (sequenceCost > DataOps.Instance.Limit - deferredSequenceCost)
-                    throw new InvalidOperationException("Sequence budget exceeded.");
+                    throw new LimitException("Sequence budget exceeded.");
                 else deferredSequenceCost += sequenceCost;
             }
             if (expansionCost > 0) ExpansionBudget.Reserve(expansionCost);
@@ -996,177 +1011,184 @@ internal sealed class Runtime : IDisposable
         }
     }
 
+    // Scripts can recurse until the stack runs out. The methods between one expression and the next
+    // therefore keep small frames and leave everything else to methods that return before going deeper.
     private object EvaluateCall(Call call, Scope env)
     {
-        if (call.IsCache && call.Target is Lambda cacheLambda)
-        {
-            if (cache != null && plan != null && plan.Slots.TryGetValue(call, out var slot))
-                return EvalCachedSlot(slot, cacheLambda.Body, env, localBlock: true);
-            return Eval(cacheLambda.Body, env, localBlock: true);
-        }
-
         try
         {
-            // Special forms must select a branch before evaluating arguments.
             // Keep user-defined functions with these names valid in old scripts.
-            if (call.Target is Name op && !env.ContainsKey(op.Id))
-            {
-                string id = op.Id;
-                if (id is "if" or "and" or "or")
+            if (call.Target is Name op && (!op.IsIdentifier || !env.ContainsKey(op.Id)))
+                switch (call.Operation)
                 {
-                    Arity(id, call.Args, id == "if" ? 3 : 2);
-                    bool first = Boolean(Eval(call.Args[0], env), id);
-                    if (id == "if") return Eval(call.Args[first ? 1 : 2], env);
-                    if (id == "and" ? !first : first) return first ? BoxedTrue : BoxedFalse;
-                    return Boolean(Eval(call.Args[1], env), id) ? BoxedTrue : BoxedFalse;
-                }
-
-                // Inline scalar operator fast paths (avoiding object[] and delegate dispatch).
-                if (call.Args.Length == 2 && id is "+" or "-" or "*" or "/" or "%" or "==" or "!=" or "<" or ">" or "<=" or ">=")
-                {
-                    var left = Eval(call.Args[0], env);
-                    var right = Eval(call.Args[1], env);
-                    if (left is double x && right is double y)
-                    {
-                        ChargeTicks(2);
-                        return id switch
-                        {
-                            "+" => x + y, "-" => x - y, "*" => x * y,
-                            "/" or "%" when y == 0 => throw new InvalidOperationException("Division by zero."),
-                            "/" => x / y, "%" => x % y,
-                            "==" => x == y ? BoxedTrue : BoxedFalse,
-                            "!=" => x != y ? BoxedTrue : BoxedFalse,
-                            ">" => x > y ? BoxedTrue : BoxedFalse,
-                            "<" => x < y ? BoxedTrue : BoxedFalse,
-                            ">=" => x >= y ? BoxedTrue : BoxedFalse,
-                            "<=" => x <= y ? BoxedTrue : BoxedFalse,
-                            _ => throw new InvalidOperationException()
-                        };
-                    }
-                    if (left is string ls && right is string rs)
-                    {
-                        ChargeTicks(2);
-                        int order = string.CompareOrdinal(ls, rs);
-                        return id switch
-                        {
-                            "+" => ls + rs,
-                            "==" => order == 0 ? BoxedTrue : BoxedFalse,
-                            "!=" => order != 0 ? BoxedTrue : BoxedFalse,
-                            "<" => order < 0 ? BoxedTrue : BoxedFalse,
-                            "<=" => order <= 0 ? BoxedTrue : BoxedFalse,
-                            ">" => order > 0 ? BoxedTrue : BoxedFalse,
-                            ">=" => order >= 0 ? BoxedTrue : BoxedFalse,
-                            _ => throw new InvalidOperationException($"'{id}' is not defined for text.")
-                        };
-                    }
-                    if (left is bool lb && right is bool rb && id is "==" or "!=")
-                    {
-                        ChargeTicks(2);
-                        return (id == "==" ? lb == rb : lb != rb) ? BoxedTrue : BoxedFalse;
-                    }
-                    Tick();
-                    var scalarOperator = (Native)GetOperator(id);
-                    if ((left is object[] or Tree || right is object[] or Tree) && NumericMatching.TryParseOp(id, out var numericOp))
-                        return NumericMatching.LiftBinary(numericOp, left, right, scalarOperator, ref remaining);
-                    return Invoke(scalarOperator, [left, right]);
-                }
-
-                if (call.Args.Length == 1)
-                {
-                    if (id == "-u")
-                    {
-                        var arg = Eval(call.Args[0], env);
-                        if (arg is double x) { ChargeTicks(2); return -x; }
+                    case Operation.Binary: return Operate(call, op.Id, Eval(call.Args[0], env), Eval(call.Args[1], env));
+                    case Operation.Unary: return Operate(op.Id, Eval(call.Args[0], env));
+                    case Operation.Logic: return Decide(call, op.Id, env);
+                    case Operation.Try: return Attempt(call, env);
+                    case Operation.Callback:
                         Tick();
-                        var neg = (Native)GetOperator("-u");
-                        return arg is object[] or Tree ? NumericMatching.LiftUnary(NumericOp.Neg, arg, neg, ref remaining)
-                            : Invoke(neg, [arg]);
-                    }
-                    if (id == "not")
-                    {
-                        var arg = Eval(call.Args[0], env);
-                        if (arg is bool flag) { ChargeTicks(2); return !flag ? BoxedTrue : BoxedFalse; }
-                        Tick();
-                        return Invoke(StaticBuiltins["not"], [arg]);
-                    }
-                    if (id == "len")
-                    {
-                        Tick();
-                        var source = Eval(call.Args[0], env);
-                        return source is Tree t ? EachBranch(t, static b => (double)b.Length)
-                            : (double)(source is object[] list ? list.Length : 1);
-                    }
-                    if (id == "sum")
-                    {
-                        Tick();
-                        var source = Eval(call.Args[0], env);
-                        return source is Tree t ? EachBranch(t, ApplySumItems) : ApplySumItems(source as object[] ?? [source]);
-                    }
-                    if (id == "average")
-                    {
-                        Tick();
-                        var source = Eval(call.Args[0], env);
-                        return source is Tree t ? EachBranch(t, ApplyAverageItems) : ApplyAverageItems(source as object[] ?? [source]);
-                    }
-                    if (id == "reverse")
-                    {
-                        Tick();
-                        var source = Eval(call.Args[0], env);
-                        static object Rev(object[] b) { ExpansionBudget.Reserve(b.Length); return ApplyReverseItems(b); }
-                        return source is Tree t ? EachBranch(t, Rev) : Rev(source as object[] ?? [source]);
-                    }
-                }
-                else if (call.Args.Length == 2)
-                {
-                    if (id == "map")
-                    {
-                        Tick();
-                        return ApplyMap(Eval(call.Args[0], env), ResolveCallable(call.Args[1], env));
-                    }
-                    if (id == "filter")
-                    {
-                        Tick();
-                        return ApplyFilter(Eval(call.Args[0], env), ResolveCallable(call.Args[1], env));
-                    }
-                    if (id == "sort_by")
-                    {
-                        Tick();
-                        return ApplySortBy(Eval(call.Args[0], env), ResolveCallable(call.Args[1], env));
-                    }
-                    if (id == "at")
-                    {
+                        return ApplyCallback(op.Id, Eval(call.Args[0], env), ResolveCallable(call.Args[1], env));
+                    case Operation.At:
                         Tick();
                         return ApplyAt(Eval(call.Args[0], env), Eval(call.Args[1], env));
-                    }
+                    case Operation.Form: return EvaluateForm(op.Id, call.Args, env);
                 }
-            }
-
-            var fn = ResolveCallable(call.Target, env);
-            bool builtinRaw = fn is Raw && call.Target is Name opName && !(env.TryGetValue(opName.Id, out var own) && own is Delegate);
-            if (call.Args.Length == 1 && fn is Raw { Target: Closure singleClosure })
-            {
-                var arg0 = builtinRaw && call.IsCallback(0)
-                    ? ResolveCallable(call.Args[0], env)
-                    : Eval(call.Args[0], env);
-                return singleClosure.CallOne(arg0);
-            }
-
-            var args = call.Args.Length == 0 ? Array.Empty<object>() : new object[call.Args.Length];
-            for (int i = 0; i < args.Length; i++)
-                args[i] = builtinRaw && call.IsCallback(i)
-                    ? ResolveCallable(call.Args[i], env) : Eval(call.Args[i], env);
-            return Invoke(fn, args);
+            return CallFunction(call, env);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ArithmeticException
-            && call.Site is { Line: > 0 } name && !ex.Data.Contains(typeof(Runtime)))
+            && call.Site is { Line: > 0 } && !ex.Data.Contains(typeof(Runtime)))
         {
-            // Keep the innermost location when a map or other higher-order function calls a lambda.
-            string context = call.IsPipe ? " (pipe supplies the first argument)" : "";
-            string message = name.Id is "+" or "-" or "*" or "/" or "%" or "==" or "!=" or ">" or "<" or ">=" or "<="
-                ? $"{ex.Message} {name.Location}: '{name.Id}'"
-                : $"{name.Location}: {name.Id}: {ex.Message}";
-            throw Located(message + context, ex);
+            throw Describe(ex, call, env);
         }
+    }
+
+    private object CallFunction(Call call, Scope env)
+    {
+        if (call.IsCache && call.Target is Lambda cacheLambda)
+            return cache != null && plan != null && plan.Slots.TryGetValue(call, out var slot)
+                ? EvalCachedSlot(slot, cacheLambda.Body, env, localBlock: true) : Eval(cacheLambda.Body, env, localBlock: true);
+        var fn = ResolveCallable(call.Target, env);
+        bool builtinRaw = fn is Raw && call.Target is Name opName && !(env.TryGetValue(opName.Id, out var own) && own is Delegate);
+        if (call.Args.Length == 1 && fn is Raw { Target: Closure singleClosure })
+            return singleClosure.CallOne(builtinRaw && call.IsCallback(0) ? ResolveCallable(call.Args[0], env) : Eval(call.Args[0], env));
+
+        var args = call.Args.Length == 0 ? Array.Empty<object>() : new object[call.Args.Length];
+        for (int i = 0; i < args.Length; i++)
+            args[i] = builtinRaw && call.IsCallback(i)
+                ? ResolveCallable(call.Args[i], env) : Eval(call.Args[i], env);
+        return Invoke(fn, args);
+    }
+
+    private static InvalidOperationException Describe(Exception ex, Call call, Scope env)
+    {
+        // Keep the innermost location when a map or other higher-order function calls a lambda.
+        var name = call.Site!;
+        string reason = ex.Message;
+        if (name.Id is "==" or "!=" && call.Args[0] is Call { Target: Name { Id: "==" or "!=" } })
+            reason += " Compare in two steps, e.g. a == b and b == c.";
+        else if ((reason.StartsWith("Expected", StringComparison.Ordinal) || reason.Contains("Number", StringComparison.Ordinal)) && call.Args.Select(Axis).FirstOrDefault(axis => axis != null) is string axis)
+            reason += $" Here {axis} is the world {axis.ToUpperInvariant()} axis. To use it as a number, define {axis} or declare it with in {{ {axis}: Number }}.";
+        string message = call.Operation == Operation.Form ? $"{name.Location}: {reason}"
+            : call.Operation == Operation.Binary || name.Id == "-" ? $"{reason} {name.Location}: '{name.Id}'"
+            : $"{name.Location}: {name.Id}: {reason}";
+        return Located(message + (call.IsPipe ? " (pipe supplies the first argument)" : ""), ex);
+
+        // People from shaders and mathematics expect x to be a number.
+        string? Axis(Expr expr) => expr switch
+        {
+            Name { Id: "x" or "y" or "z" } axis when !env.ContainsKey(axis.Id) => axis.Id,
+            Call { Operation: Operation.Binary or Operation.Unary } inner => inner.Args.Select(Axis).FirstOrDefault(axis => axis != null),
+            _ => null
+        };
+    }
+
+    // Scalar operators avoid an argument array and a delegate.
+    private object Operate(Call call, string id, object left, object right)
+    {
+        if (left is double x && right is double y)
+        {
+            ChargeTicks(2);
+            return id switch
+            {
+                "+" => x + y, "-" => x - y, "*" => x * y,
+                "/" or "%" when y == 0 => throw new InvalidOperationException("Division by zero."),
+                "/" => x / y, "%" => x % y, "^" => NumericMatching.Power(x, y),
+                "==" => x == y ? BoxedTrue : BoxedFalse,
+                "!=" => x != y ? BoxedTrue : BoxedFalse,
+                ">" => x > y ? BoxedTrue : BoxedFalse,
+                "<" => x < y ? BoxedTrue : BoxedFalse,
+                ">=" => x >= y ? BoxedTrue : BoxedFalse,
+                "<=" => x <= y ? BoxedTrue : BoxedFalse,
+                _ => throw new InvalidOperationException()
+            };
+        }
+        if (left is string ls && right is string rs)
+        {
+            ChargeTicks(2);
+            int order = string.CompareOrdinal(ls, rs);
+            return id switch
+            {
+                "+" => ls + rs,
+                "==" => order == 0 ? BoxedTrue : BoxedFalse,
+                "!=" => order != 0 ? BoxedTrue : BoxedFalse,
+                "<" => order < 0 ? BoxedTrue : BoxedFalse,
+                "<=" => order <= 0 ? BoxedTrue : BoxedFalse,
+                ">" => order > 0 ? BoxedTrue : BoxedFalse,
+                ">=" => order >= 0 ? BoxedTrue : BoxedFalse,
+                _ => throw new InvalidOperationException($"'{id}' is not defined for text.")
+            };
+        }
+        if (left is bool lb && right is bool rb && id is "==" or "!=")
+        {
+            ChargeTicks(2);
+            return (id == "==" ? lb == rb : lb != rb) ? BoxedTrue : BoxedFalse;
+        }
+        Tick();
+        var scalarOperator = (Native)GetOperator(id);
+        if ((left is object[] or Tree || right is object[] or Tree) && NumericMatching.TryParseOp(id, out var numericOp))
+            return NumericMatching.LiftBinary(numericOp, left, right, scalarOperator, ref remaining);
+        return Invoke(scalarOperator, [left, right]);
+    }
+
+    private object Operate(string id, object arg)
+    {
+        switch (id)
+        {
+            case "-u":
+                if (arg is double x) { ChargeTicks(2); return -x; }
+                Tick();
+                var neg = (Native)GetOperator("-u");
+                return arg is object[] or Tree ? NumericMatching.LiftUnary(NumericOp.Neg, arg, neg, ref remaining)
+                    : Invoke(neg, [arg]);
+            case "not":
+                if (arg is bool flag) { ChargeTicks(2); return !flag ? BoxedTrue : BoxedFalse; }
+                Tick();
+                return Invoke(StaticBuiltins["not"], [arg]);
+        }
+        Tick();
+        Func<object[], object> apply = id switch
+        {
+            "len" => static b => (double)b.Length,
+            "sum" => ApplySumItems,
+            "average" => ApplyAverageItems,
+            _ => static b => { ExpansionBudget.Reserve(b.Length); return ApplyReverseItems(b); }
+        };
+        return arg is Tree t ? EachBranch(t, apply) : apply(arg as object[] ?? [arg]);
+    }
+
+    private object ApplyCallback(string id, object source, object fn) =>
+        id == "map" ? ApplyMap(source, fn) : id == "filter" ? ApplyFilter(source, fn) : ApplySortBy(source, fn);
+
+    // Evaluates only the branch or the operand that decides.
+    private object Decide(Call call, string id, Scope env)
+    {
+        if (id == "if") return Choose(call, env, out var value) is Expr branch ? Eval(branch, env) : value!;
+        Arity(id, call.Args, 2);
+        var first = Eval(call.Args[0], env);
+        bool list = first is object[] or Tree;
+        if (!list && Boolean(first, id) == (id == "or")) return first;
+        var second = Eval(call.Args[1], env);
+        if (list || second is object[] or Tree) return Lift(id == "and" ? Both : Either, [first, second]);
+        return Boolean(second, id) ? BoxedTrue : BoxedFalse;
+    }
+
+    /// <summary>The branch of an if to evaluate next, or its value when a list of conditions needed both branches.</summary>
+    private Expr? Choose(Call call, Scope env, out object? value)
+    {
+        Arity("if", call.Args, 3);
+        value = null;
+        var test = Eval(call.Args[0], env);
+        if (test is not (object[] or Tree)) return call.Args[Boolean(test, "if") ? 1 : 2];
+        value = Lift(Choose, [test, Eval(call.Args[1], env), Eval(call.Args[2], env)]);
+        return null;
+    }
+
+    private object Attempt(Call call, Scope env)
+    {
+        Arity("try", call.Args, 2);
+        try { return Eval(call.Args[0], env); }
+        catch (Exception error) when (!LimitException.Caused(error)) { }
+        return Eval(call.Args[1], env);
     }
 
     // Data never hides a function. A socket named offset can supply the distance
@@ -1200,10 +1222,12 @@ internal sealed class Runtime : IDisposable
     internal static string UnknownMessage(Name name, IEnumerable<string> available)
     {
         if (name.Id is "if" or "and" or "or") return BareConditional(name);
+        string prefix = name.Line == 0 ? "" : name.Location + ": ";
+        if (Foreign.Name(name.Id, available) is string foreign) return prefix + foreign;
         bool member = name.Id.StartsWith('.');
         var candidates = available
             .Where(k => k.StartsWith('.') == member && k.Length > 0 &&
-                (member || char.IsAsciiLetter(k[0]) || k[0] == '_'))
+                (member ? k.Length > 1 && char.IsAsciiLetter(k[1]) : char.IsAsciiLetter(k[0]) || k[0] == '_'))
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
         int best = name.Id.TrimStart('.').Length switch { < 2 => 0, < 6 => 1, _ => 2 };
         string? suggestion = null;
@@ -1220,7 +1244,6 @@ internal sealed class Runtime : IDisposable
             : member && candidates.Any() ? " Available members: " + string.Join(", ", candidates) + "."
             : name.InModule ? " Module functions can only use built-ins and earlier bindings. Pass canvas values as arguments."
             : "";
-        string prefix = name.Line == 0 ? "" : name.Location + ": ";
         return $"{prefix}Unknown {(member ? "member" : "name")} '{name.Id}'.{help}";
     }
 
@@ -1266,31 +1289,50 @@ internal sealed class Runtime : IDisposable
         Tick();
         // A higher-order callback can traverse many native/managed frames
         // per expression. The host thread may have only a 1 MB stack.
-        if (depth >= 192 || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
-            throw new InvalidOperationException("Expression nesting limit exceeded.");
+        if (depth >= MaxDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            throw TooDeep();
         depth++;
         if (depth > maxDepth) maxDepth = depth;
         try
         {
-            while (expr is Let binding)
+            while (true)
             {
-                if (!localBlock && env.ContainsKey(binding.Id)) throw new InvalidOperationException($"Duplicate name '{binding.Id}'.");
-                env = env.SetItem(binding.Id, Eval(binding.Value, env));
-                expr = binding.Body;
+                if (expr is Let binding)
+                {
+                    if (!localBlock && env.ContainsKey(binding.Id)) throw Duplicate(binding);
+                    env = Bind(binding, env, program: false);
+                    expr = binding.Body;
+                }
+                // The chosen branch continues here, so a recursion grows by its call alone.
+                else if (expr is Call { Operation: Operation.Logic, Target: Name { Id: "if" } } test && !env.ContainsKey("if"))
+                {
+                    if (Branch(test, env, out var value) is not Expr branch) return value!;
+                    Tick();
+                    expr = branch;
+                    localBlock = false;
+                }
+                else return expr is Call call ? EvaluateCall(call, env) : EvalNode(expr, env);
             }
-            return EvalNode(expr, env);
         }
         finally { depth--; }
+    }
+
+    private static InvalidOperationException Duplicate(Let binding) => new($"Duplicate name '{binding.Id}'.");
+
+    private Expr? Branch(Call call, Scope env, out object? value)
+    {
+        try { return Choose(call, env, out value); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ArithmeticException
+            && call.Site is { Line: > 0 } && !ex.Data.Contains(typeof(Runtime)))
+        {
+            throw Describe(ex, call, env);
+        }
     }
 
     private object EvalNode(Expr expr, Scope env) => expr switch
     {
         Text t => t.Value,
-        Number n => n.Value * (n.Unit switch
-        {
-            "mm" => meter / 1000, "cm" => meter / 100, "m" => meter,
-            "deg" => Math.PI / 180, _ => 1
-        }),
+        Number n => n.Unit.Length == 0 ? n.Value : n.Value * Number.Scale(n.Unit, meter)!.Value,
         Name n => env.TryGetValue(n.Id, out var local) ?
             local is MissingInput missing
                 ? throw Located($"{n.Location}: Missing input: {missing.Id}. Connect data or reapply after changing lib.")
@@ -1299,7 +1341,7 @@ internal sealed class Runtime : IDisposable
             TryGlobal(n.Id, out var global) ? global :
             throw Unknown(n, env),
         Outputs outputs => EvaluateOutputs(outputs, env),
-        Items items => EvalItems(items.Values, env),
+        Items items => items.Spreads ? EvalSpread(items.Values, env) : EvalItems(items.Values, env),
         Call call => EvaluateCall(call, env),
         Lambda lambda => (Raw)new Closure(this, lambda, env).Call,
         _ => throw new InvalidOperationException("Unknown expression.")
@@ -1322,7 +1364,7 @@ internal sealed class Runtime : IDisposable
 
         private readonly Scope? parent;
         private readonly string? key;
-        private readonly object? value;
+        private object? value;
         private readonly Dictionary<string, object>? map;
         private readonly int chainLength;
 
@@ -1345,6 +1387,13 @@ internal sealed class Runtime : IDisposable
             var collapsed = Materialize();
             collapsed[name] = val;
             return new Scope(collapsed);
+        }
+
+        /// <summary>Sets the value of the name that was added last. A function needs its own name in its scope.</summary>
+        internal void Complete(string name, object val)
+        {
+            if (key != null) value = val;
+            else map![name] = val;
         }
 
         private Dictionary<string, object> Materialize()

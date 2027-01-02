@@ -67,7 +67,7 @@ public static partial class Editing
             int start = starts[site.Line - 1] + site.Column - 1;
             string token = site.Id.TrimStart('.');
             // Direction pipes introduce a synthetic move() at the axis location.
-            if (!source.AsSpan(start).StartsWith(token, StringComparison.Ordinal)
+            if (token.Length == 0 || !source.AsSpan(start).StartsWith(token, StringComparison.Ordinal)
                 || !char.IsAsciiLetter(token[0]) && token[0] is not ('_' or ':')) return;
             if (node is Call { IsPipe: true, Site.Id: "move" }
                 && !source.AsSpan(start + token.Length).TrimStart().StartsWith("(")) return;

@@ -21,7 +21,7 @@ public sealed partial class BlockComponent
         var used = new HashSet<string>(["lib", "if", "true", "false", "and", "or", "not", "in", "out", "from"]);
         used.UnionWith(DataInputs.Select(p => p.NickName));
         used.UnionWith(Script.Compile(source, module).ModuleExports);
-        foreach (Match token in PanelSyntax.Tokens.Matches(source)) used.Add(token.Value);
+        foreach (var token in Lexer.Tokens(source)) used.Add(token.Text);
         string name = stem;
         for (int i = 2; used.Contains(name); i++) name = $"{stem}_{i}";
         return name;

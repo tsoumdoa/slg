@@ -7,16 +7,39 @@ public sealed record InvalidInput(string Message);
 
 public abstract record Expr;
 public sealed record Text(string Value) : Expr;
-public sealed record Number(double Value, string Unit = "") : Expr;
+public sealed record Number(double Value, string Unit = "") : Expr
+{
+    internal const string Units = "mm cm m km in ft yd deg rad turn pi tau";
+
+    /// <summary>What to multiply the value by, where a meter has this many model units. Null for an unknown unit.</summary>
+    internal static double? Scale(string unit, double meter) => unit switch
+    {
+        "" or "rad" => 1,
+        "mm" => meter / 1000, "cm" => meter / 100, "m" => meter, "km" => meter * 1000,
+        "in" => meter * 0.0254, "ft" => meter * 0.3048, "yd" => meter * 0.9144,
+        "deg" => Math.PI / 180, "turn" or "tau" => Math.Tau, "pi" => Math.PI,
+        _ => null
+    };
+}
 public sealed record Name(string Id) : Expr
 {
     public int Line { get; init; }
     public int Column { get; init; }
     internal bool InModule { get; init; }
+    /// <summary>False for operators and members, which a script cannot define.</summary>
+    internal bool IsIdentifier => Id.Length > 0 && (char.IsAsciiLetter(Id[0]) || Id[0] is '_' or '$' && Id.Length > 1);
     internal string Location => $"{(InModule ? "lib: " : "")}Line {Line}, column {Column}";
 }
-public sealed record Items(Expr[] Values) : Expr;
-public sealed record Let(string Id, Expr Value, Expr Body) : Expr;
+public sealed record Items(Expr[] Values) : Expr
+{
+    /// <summary>Some value is a call to "...", which adds the items of a list instead of the list.</summary>
+    internal bool Spreads { get; init; }
+}
+public sealed record Let(string Id, Expr Value, Expr Body) : Expr
+{
+    /// <summary>The value is a function that may call itself by this name.</summary>
+    internal bool Recursive { get; init; }
+}
 public sealed record Lambda(string[] Parameters, Expr Body) : Expr
 {
     public string?[] Types { get; init; } = new string?[Parameters.Length];
@@ -62,9 +85,22 @@ public sealed record Call(Expr Target, Expr[] Args) : Expr
         "longest" or "shortest" or "cycle" or "strict" or "match_parent" or "fold" or "scan" => i == 2,
         _ => Catalog.IsCallback(operation, i)
     };
+    /// <summary>How the runtime evaluates this call, unless the script defines a function with the same name.</summary>
+    internal Operation Operation { get; } = Target is not Name op ? Operation.Function : op.Id switch
+    {
+        "if" or "and" or "or" => Operation.Logic,
+        "+" or "-" or "*" or "/" or "%" or "^" or "==" or "!=" or "<" or ">" or "<=" or ">=" when Args.Length == 2 => Operation.Binary,
+        "-u" or "not" or "len" or "sum" or "average" or "reverse" when Args.Length == 1 => Operation.Unary,
+        "map" or "filter" or "sort_by" when Args.Length == 2 => Operation.Callback,
+        "at" when Args.Length == 2 => Operation.At,
+        "try" => Operation.Try,
+        _ => Runtime.Forms.Contains(op.Id) ? Operation.Form : Operation.Function
+    };
     internal bool IsPipe { get; init; }
     internal bool IsCache { get; init; }
 }
+
+internal enum Operation : byte { Function, Binary, Unary, Logic, Callback, At, Try, Form }
 
 public sealed record OutputRename(Name Site, string From)
 {

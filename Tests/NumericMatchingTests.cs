@@ -261,7 +261,7 @@ public class NumericMatchingTests
 
         // Budget exhausted BEFORE division by zero throws budget error first.
         rem = 0;
-        var budgetErr = Assert.Throws<InvalidOperationException>(() =>
+        var budgetErr = Assert.Throws<LimitException>(() =>
             NumericMatching.TryLift(globals, div, [new object[] { 1d }, 0d], ref rem, out _));
         Assert.Contains("Evaluation budget exceeded", budgetErr.Message);
 
@@ -303,7 +303,7 @@ public class NumericMatchingTests
         using (ExpansionBudget.Enter())
         {
             ExpansionBudget.Reserve(ExpansionBudget.Limit - 2);
-            var ex = Assert.Throws<InvalidOperationException>(() =>
+            var ex = Assert.Throws<LimitException>(() =>
                 NumericMatching.TryLift(globals, add, [new object[] { 1d, 2d, 3d }, 1d], ref rem, out _));
             Assert.Contains("Collection expansion budget exceeded", ex.Message);
         }

@@ -1,18 +1,19 @@
-using System.Globalization;
-using System.Text.Json;
-using System.Text.RegularExpressions;
-
 namespace Slg;
 
 public sealed partial class Parser
 {
-    internal readonly record struct Token(string Text, int Line, int Column, int Position = 0);
-    internal static readonly Regex Lexeme = new(
-        """\G(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|[ \t]+|\r\n?|\n|//[^\r\n]*|[A-Za-z_][A-Za-z_0-9]*|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[A-Za-z]*|\|>|->|==|!=|<=|>=|[-+*/%(),;.=<>{}:\[\]])""",
-        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    internal readonly record struct Token(string Text, int Line, int Column, int Position = 0, TokenKind Kind = TokenKind.Symbol)
+    {
+        internal int End => Position + Text.Length;
+        internal bool IsValue => Kind is TokenKind.Number or TokenKind.Text or TokenKind.Color or TokenKind.TextEnd
+            || Kind == TokenKind.Name && Text is not ("and" or "or" or "not") || Text is ")" or "]" or "}";
+    }
 
     private readonly List<Token> tokens = [];
     private readonly bool module;
+    // For every opening bracket the index of its closing one, or 0.
+    private readonly int[] closing;
+    private readonly bool placeholders;
     private int index;
     private int depth;
     private Token Current => tokens[index];
@@ -21,40 +22,53 @@ public sealed partial class Parser
     {
         this.module = module;
         ArgumentNullException.ThrowIfNull(source);
-        int line = 1, start = 0, pos = 0;
-        var matches = Lexeme.EnumerateMatches(source.AsSpan());
-        while (pos < source.Length)
+        int line = 1, start = 0;
+        var lexer = new Lexer(source);
+        while (lexer.Next())
         {
-            var remaining = source.AsSpan(pos);
-            string? suggestion = source[pos] switch
-            {
-                '=' when remaining.StartsWith("=>") => "Use '->' for a function, e.g. x -> x * 2",
-                '&' when remaining.StartsWith("&&") => "Use 'and' instead of '&&'",
-                '|' when remaining.StartsWith("||") => "Use 'or' instead of '||'",
-                '^' => "Use pow(base, exponent) for powers, e.g. pow(x, 2)",
-                _ => null
-            };
-            if (suggestion != null) throw Error(new("", line, pos - start + 1), suggestion);
-            bool found = matches.MoveNext() && matches.Current.Index == pos;
-            if (!found && source[pos] == '"')
-                throw Error(new("\"", line, pos - start + 1), "Unterminated text literal. Close it with a double quote");
-            if (!found)
-                throw Error(new(source[pos].ToString(), line, pos - start + 1), $"Unexpected character '{source[pos]}'");
-            var text = remaining[..matches.Current.Length];
-            if (text[0] is '\n' or '\r')
+            int at = lexer.Start;
+            if (lexer.Kind is TokenKind.Space or TokenKind.Comment) continue;
+            if (lexer.Kind == TokenKind.NewLine)
             {
                 line++;
-                start = pos + text.Length;
+                start = at + lexer.Length;
+                continue;
             }
-            else if (text[0] is not (' ' or '\t') && !text.StartsWith("//", StringComparison.Ordinal))
-            {
-                tokens.Add(new(text.ToString(), line, pos - start + 1, pos));
-                if (tokens.Count > 16384)
-                    throw Error(tokens[^1], "Too many tokens");
-            }
-            pos += text.Length;
+            var text = source.AsSpan(at, lexer.Length);
+            if ((lexer.Kind == TokenKind.Unknown || text is "=" or "*") && Foreign.Symbol(source.AsSpan(at)) is string help)
+                throw Error(new("", line, at - start + 1), help);
+            tokens.Add(new(Symbol(text) ?? text.ToString(), line, at - start + 1, at, lexer.Kind));
+            if (tokens.Count > 16384)
+                throw Error(tokens[^1], "Too many tokens");
         }
-        tokens.Add(new("", line, pos - start + 1));
+        tokens.Add(new("", line, source.Length - start + 1, source.Length));
+        closing = Pair();
+        placeholders = tokens.Exists(token => token.Text == "_");
+    }
+
+    // Symbols are compared and copied often, so they share their text.
+    private static readonly string[] Symbols = "( ) [ ] { } , ; : . .. = + - * / % ^ < > <= >= == != -> |>".Split(' ');
+    private static string? Symbol(ReadOnlySpan<char> text)
+    {
+        if (text.Length > 2 || char.IsAsciiLetterOrDigit(text[0])) return null;
+        foreach (string symbol in Symbols)
+            if (text.SequenceEqual(symbol)) return symbol;
+        return null;
+    }
+
+    private int[] Pair()
+    {
+        int[] pairs = new int[tokens.Count];
+        var open = new Stack<int>();
+        for (int i = 0; i < tokens.Count; i++)
+        {
+            var token = tokens[i];
+            if (token.Kind is not (TokenKind.Symbol or >= TokenKind.TextStart)) continue;
+            if ((token.Text is ")" or "]" or "}" || token.Kind is TokenKind.TextMiddle or TokenKind.TextEnd) && open.TryPop(out int start))
+                pairs[start] = i;
+            if (token.Text is "(" or "[" or "{" || token.Kind is TokenKind.TextStart or TokenKind.TextMiddle) open.Push(i);
+        }
+        return pairs;
     }
 
     private static Exception Error(Token token, string message) =>
@@ -121,6 +135,7 @@ public sealed partial class Parser
                 if (name is "lib" or "true" or "false" or "and" or "or" or "not")
                     throw Error(site, $"Reserved input name '{name}'");
                 if (!defined.Add(name)) throw Error(site, $"Duplicate input '{name}'");
+                plain |= name == "_";
                 string? type = null, from = null;
                 if (Take(":"))
                 {
@@ -138,7 +153,14 @@ public sealed partial class Parser
                         throw Error(old, $"Invalid or repeated rename from '{from}'");
                     end = old.Position + from.Length;
                 }
-                ports.Add(new InputSpec(Located(site), type, from) { Start = start.Position, End = end });
+                Expr? value = null;
+                if (Take("="))
+                {
+                    if (Current.Text is "" or "," or "}") throw Error(Current, $"Expected a value for '{name}', e.g. in {{ width: Number = 3000 }}");
+                    value = Expression();
+                    if (syntheticStart == int.MaxValue) CheckConstant(value, site);
+                }
+                ports.Add(new InputSpec(Located(site), type, from) { Start = start.Position, End = end, Default = value });
             } while (Take(",") && Current.Text != "}");
             Expect("}");
             if (previous.Count != 0)
@@ -166,6 +188,8 @@ public sealed partial class Parser
             Take(";");
             if (Current.Text != "") throw Error(Current, $"Unexpected token '{Current.Text}'");
         }
+        CheckOpenRange();
+        CheckItem();
         result = Bind(bindings, result);
 
         // Flat chains of calls, pipes or operators can build deep trees without
@@ -204,20 +228,81 @@ public sealed partial class Parser
         return ports.Count == 0 ? result : new InputBlock(ports.ToArray(), result);
     }
 
+    // Sockets have no order of calculation, so a default cannot depend on another one.
+    private static void CheckConstant(Expr value, Token input)
+    {
+        switch (value)
+        {
+            case Number or Text: break;
+            case Name name when Runtime.Constants.Contains(name.Id) || name.Id.StartsWith(':'): break;
+            case Items list: foreach (var item in list.Values) CheckConstant(item, input); break;
+            case Call { Target: Name { IsIdentifier: false } or Name { Id: "point" or "vector" } } call:
+                foreach (var argument in call.Args) CheckConstant(argument, input);
+                break;
+            default:
+                throw Error(input, $"The default of '{input.Text}' must be a fixed value such as 3000, 2m, \"A\" or (0, 0). Calculate the rest below the inputs");
+        }
+    }
+
+    // A name and a value in a row are never valid, so "let x" and "for i" can only come from another language.
+    private void CheckStatement()
+    {
+        var next = tokens[index + 1];
+        bool value = next.Line == Current.Line && next.Kind is TokenKind.Name or TokenKind.Number or TokenKind.Text && next.Text is not ("and" or "or");
+        if ((value || next.Text == "(" && Current.Text is "for" or "while" or "function" or "return")
+            && Foreign.Statement(Current.Text, next.Text) is string help) throw Error(Current, help);
+    }
+
     private List<(Token Name, Expr Value)> ReadBindings(HashSet<string> defined)
     {
         var bindings = new List<(Token Name, Expr Value)>();
-        while (Identifier(Current.Text) && tokens[index + 1].Text == "=")
+        while (true)
         {
+            if (Current.Text == "[" && tokens[closing[index] + 1].Text == "=")
+            {
+                Destructure(defined, bindings);
+                continue;
+            }
+            if (!Identifier(Current.Text)) break;
+            CheckStatement();
+            if (tokens[index + 1].Text != "=") break;
             var name = Current;
             if (!defined.Add(name.Text)) throw Error(name, $"Duplicate binding '{name.Text}'");
             index += 2;
+            plain |= name.Text == "_";
             if (Current.Text is "" or ";" or "}") throw Error(Current, $"Expected a value after '{name.Text} ='");
             bindings.Add((name, BindingValue()));
-            if (!Take(";") && Current.Text is not ("" or "}") && Current.Line == tokens[index - 1].Line)
-                throw Error(Current, "Expected a newline or ';' after binding");
+            EndBinding();
         }
         return bindings;
+    }
+
+    private void EndBinding()
+    {
+        if (!Take(";") && Current.Text is not ("" or "}") && Current.Line == tokens[index - 1].Line)
+            throw Error(Current, "Expected a newline or ';' after binding");
+    }
+
+    // [low, high] = extent(xs) names the list, checks its length and then names its items.
+    private void Destructure(HashSet<string> defined, List<(Token Name, Expr Value)> bindings)
+    {
+        var open = tokens[index++];
+        var names = new List<Token>();
+        do
+        {
+            var name = Current;
+            ReadName();
+            if (name.Text != "_" && !defined.Add(name.Text)) throw Error(name, $"Duplicate binding '{name.Text}'");
+            names.Add(name);
+        } while (Take(","));
+        if (!Take("]")) throw Error(Current, "Expected ',' between names or ']', e.g. [low, high] = extent(xs)");
+        index++;
+        if (Current.Text is "" or ";" or "}") throw Error(Current, "Expected a list after '='");
+        var list = Hidden();
+        bindings.Add((open with { Text = list.Id }, new Call(Located(open, "[=]"), [Expression(), new Number(names.Count)])));
+        for (int i = 0; i < names.Count; i++)
+            if (names[i].Text != "_") bindings.Add((names[i], new Call(Located(names[i], "[]"), [list, new Number(i)])));
+        EndBinding();
     }
 
     // Try multiline prefix negation first. If it swallowed the required
@@ -243,11 +328,21 @@ public sealed partial class Parser
         return Located(tokens[index++]);
     }
 
+    private static readonly Comparer<Token> TokenOrder = Comparer<Token>.Create((a, b) => a.Position.CompareTo(b.Position));
+
     private Expr Bind(List<(Token Name, Expr Value)> bindings, Expr result)
     {
         for (int i = bindings.Count - 1; i >= 0; i--)
         {
-            result = new Let(bindings[i].Name.Text, bindings[i].Value, result);
+            var (name, value) = bindings[i];
+            bool recursive = false;
+            if (value is Lambda)
+            {
+                int end = i + 1 < bindings.Count ? bindings[i + 1].Name.Position : Current.Position;
+                for (int at = tokens.BinarySearch(name, TokenOrder) + 2; tokens[at].Position < end && !recursive; at++)
+                    recursive = tokens[at].Text == name.Text;
+            }
+            result = new Let(name.Text, value, result) { Recursive = recursive };
             declarations?.Add(result, [Located(bindings[i].Name)]);
         }
         return result;
@@ -339,217 +434,5 @@ public sealed partial class Parser
                 if (names.Contains(port.From))
                     throw new FormatException($"{port.Site.Location}: Output '{port.From}' is being renamed. Give it a different source with 'from' or remove it.");
         }
-    }
-
-    private static int Precedence(string op) => op switch
-    {
-        "|>" => 1,
-        "or" => 2,
-        "and" => 3,
-        "==" or "!=" => 4,
-        "<" or "<=" or ">" or ">=" => 5,
-        "+" or "-" => 6,
-        "*" or "/" or "%" => 7,
-        _ => 0
-    };
-
-    private Expr Expression(int min = 1, bool resultPipe = false)
-    {
-        if (++depth > 128 || !System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
-            throw Error(Current, "Too many nested expressions");
-        Expr left;
-        if (min == 1 && IsLambda())
-        {
-            var types = new List<string?>();
-            var defaults = new List<Expr?>();
-            string[] parameters;
-            var sites = declarations == null ? null : new List<Name>();
-            if (Take("("))
-            {
-                var names = new List<string>();
-                if (!Take(")"))
-                {
-                    do
-                    {
-                        var token = Current;
-                        var name = ReadName();
-                        if (names.Contains(name)) throw Error(token, $"Duplicate parameter '{name}'");
-                        names.Add(name);
-                        sites?.Add(Located(token));
-                        string? type = null;
-                        if (Take(":"))
-                        {
-                            var typeToken = Current;
-                            type = ReadName();
-                            type = SlgTypes.Canonical(type);
-                            if (!SlgTypes.Names.Contains(type))
-                                throw Error(typeToken, $"Unknown parameter type '{type}'. Use a type such as Number, Point or Plane");
-                        }
-                        types.Add(type);
-                        if (Take("=")) defaults.Add(Expression());
-                        else if (defaults.Count > 0 && defaults[^1] != null)
-                            throw Error(token, $"Required parameter '{name}' must precede optional parameters");
-                        else defaults.Add(null);
-                    } while (Take(","));
-                    Expect(")");
-                }
-                parameters = names.ToArray();
-            }
-            else
-            {
-                sites?.Add(Located(Current));
-                parameters = [ReadName()];
-                types.Add(null);
-                defaults.Add(null);
-            }
-            Expect("->");
-            var body = Take("{") ? LambdaBlock(parameters) : Expression();
-            left = new Lambda(parameters, body) { Types = types.ToArray(), Defaults = defaults.ToArray() };
-            declarations?.Add(left, sites!.ToArray());
-        }
-        // "not a == b" reads as "not (a == b)" and stops before "and" / "or".
-        // A bare "not" in map(items, not) is the same first-class predicate.
-        else if (Current.Text == "not" && tokens[index + 1].Text is not ("" or ")" or "]" or "}" or "," or ";" or "|>"))
-            left = new Call(Located(tokens[index++]), [Expression(4)]);
-        else if (Take("-"))
-        {
-            // The operator must not resolve a user binding named "neg".
-            var minus = tokens[index - 1];
-            left = new Call(Located(minus, "-u"), [Expression(8)]) { Site = Located(minus) };
-        }
-        else if (Take("+")) left = Expression(8);
-        else left = Postfix(Atom());
-
-        while (Precedence(Current.Text) >= min)
-        {
-            var op = tokens[index++];
-            if (op.Text == "|>")
-            {
-                if (Current.Text is "" or "." or ")" or "]" or "}" or "," or ";" or "|>")
-                    throw Error(Current, "Expected a function after '|>', e.g. |> move(z)");
-                var start = Current;
-                if (resultPipe && start.Text == "out" && tokens[index + 1].Text == "(")
-                {
-                    left = ReadPipeOutput(left);
-                    continue;
-                }
-                // Direction stages need a second pipe and a distance. Keep ordinary
-                // calls such as |> sample().x on the normal postfix path.
-                if (start.Text == ":" || Identifier(start.Text) && tokens[index + 1].Text == "."
-                    && tokens[index + 2].Text is "x" or "y" or "z" && tokens[index + 3].Text == "|>")
-                {
-                    var direction = Postfix(Atom());
-                    if (!Take("|>") || Current.Text is "" or "," or ")" or "]" or "}" or ";")
-                        throw Error(Current, "Expected a distance after the direction, e.g. |> :Z |> 60mm");
-                    left = new Call(Located(start, "move"), [left, direction, Expression(2)]) { IsPipe = true };
-                    continue;
-                }
-                var target = Atom();
-                Expr[] args = Current.Line == tokens[index - 1].Line && Take("(") ? Arguments(")") : [];
-                left = Postfix(new Call(target, [left, .. args])
-                {
-                    IsPipe = true, Site = target as Name ?? Located(start, "pipe target")
-                });
-            }
-            else
-            {
-                if (Current.Text is "" or ")" or "]" or "}" or "," or ";")
-                    throw Error(Current, $"Expected a value after '{op.Text}'");
-                left = new Call(Located(op), [left, Expression(Precedence(op.Text) + 1)]);
-            }
-        }
-        depth--;
-        return left;
-    }
-
-    private bool IsLambda()
-    {
-        if (Identifier(Current.Text)) return tokens[index + 1].Text == "->";
-        if (Current.Text != "(") return false;
-        // Defaults can contain nested calls and lambdas.
-        int nesting = 1;
-        for (int i = index + 1; i < tokens.Count - 1; i++)
-        {
-            if (tokens[i].Text == "(") nesting++;
-            else if (tokens[i].Text == ")" && --nesting == 0) return tokens[i + 1].Text == "->";
-        }
-        return false;
-    }
-
-    private Expr Atom()
-    {
-        if (Take("("))
-        {
-            var value = Expression();
-            Expect(")");
-            return value;
-        }
-        if (Take("[")) return new Items(Arguments("]"));
-        var token = Current;
-        if (Take(":"))
-        {
-            if (Current.Text is not ("X" or "Y" or "Z")) throw Error(Current, "Expected a world axis :X, :Y or :Z");
-            return Located(token, ":" + tokens[index++].Text);
-        }
-        if (token.Text.StartsWith('"'))
-        {
-            index++;
-            try { return new Text(JsonSerializer.Deserialize<string>(token.Text)!); }
-            catch (JsonException) { throw Error(token, @"Invalid text escape. Use \n, \t, \"" or \\"); }
-        }
-        if (token.Text == "cache" && tokens[index + 1].Text == "{")
-        {
-            index += 2;
-            return CacheBlock();
-        }
-        if (Identifier(token.Text)) return Located(tokens[index++]);
-        if (token.Text.Length == 0 || !(char.IsAsciiDigit(token.Text[0]) || token.Text[0] == '.'))
-            throw Error(token, "Expected an expression");
-
-        index++;
-        int end = token.Text.Length;
-        while (end > 0 && char.IsAsciiLetter(token.Text[end - 1])) end--;
-        var unit = token.Text[end..];
-        if (unit is not ("" or "mm" or "cm" or "m" or "deg" or "rad"))
-            throw Error(token, $"Unknown unit '{unit}'");
-        if (!double.TryParse(token.Text.AsSpan(0, end), NumberStyles.Float, CultureInfo.InvariantCulture, out var valueNumber)
-            || !double.IsFinite(valueNumber))
-            throw Error(token, $"Invalid number '{token.Text}'");
-        return new Number(valueNumber, unit);
-    }
-
-    private Expr Postfix(Expr value)
-    {
-        while (true)
-        {
-            if (Current.Text == "[" && Current.Line == tokens[index - 1].Line)
-                throw Error(Current, "Use at(items, index) for indexing, e.g. at(xs, 0)");
-            if (Current.Line == tokens[index - 1].Line && Take("("))
-            {
-                var site = value as Name ?? Located(tokens[index - 1], "call");
-                value = new Call(value, Arguments(")")) { Site = site };
-            }
-            else if (Take("."))
-            {
-                var token = Current;
-                if (!Identifier(token.Text)) throw Error(token, "Expected a member name after '.', e.g. .center");
-                value = new Call(Located(token, "." + ReadName()), [value]);
-            }
-            else return value;
-        }
-    }
-
-    private Expr[] Arguments(string close)
-    {
-        if (Take(close)) return [];
-        var args = new List<Expr>();
-        do
-        {
-            if (Current.Text is "," or ")" or "]" or "}" or "")
-                throw Error(Current, $"Expected a value or '{close}'");
-            args.Add(Expression());
-        } while (Take(",") && Current.Text != close);
-        if (!Take(close)) throw Error(Current, $"Expected ',' between values or '{close}'");
-        return args.ToArray();
     }
 }
