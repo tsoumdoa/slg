@@ -16,6 +16,8 @@ internal sealed class TypedOp
     internal TypedFunction[] Functions { get; }
     /// <summary>Native when every parameter takes one item, so the runtime's own matching applies.</summary>
     internal Delegate Callable { get; }
+    /// <summary>Some argument can be a function of the language.</summary>
+    internal bool TakesFunctions { get; }
 
     internal TypedOp(Op op, Units units, Delegate? fallback = null)
     {
@@ -24,6 +26,7 @@ internal sealed class TypedOp
         this.fallback = fallback;
         Functions = op.Typed;
         overloads = Array.ConvertAll(Functions, f => f.Signature);
+        TakesFunctions = fallback is Raw || overloads.Any(o => o.Parameters.Any(p => p.IsCallback));
         bool items = fallback is not Raw && overloads.All(o => o.Parameters.All(p => p.Rank == 0 && !p.IsWhole && !p.IsCallback));
         Callable = items ? (Native)Invoke : (Raw)Match;
     }
@@ -42,17 +45,24 @@ internal sealed class TypedOp
     {
         var exact = new Attempt(units, converts: false);
         foreach (var f in Functions)
-            if (f.Invoke(args, ref exact) is { } result) return result;
+            if (f.Takes(args.Length) && f.Invoke(args, ref exact) is { } result) return result;
         return TryConvert(args, trees: false);
     }
+
+    /// <summary>A point works as a plane or a vector, but it has only its own properties: points.length is a slip.</summary>
+    internal bool HasOwn(string type) => Op.Name[0] == '.' && type == "Point";
+
+    /// <summary>A property that such a point does not have.</summary>
+    internal static bool Borrows(TypedFunction f) => f.Signature.Parameters[0].Type is "Vector" or "Plane";
 
     private object? TryConvert(object[] args, bool trees)
     {
         var attempt = new Attempt(units, converts: true, trees);
+        bool own = HasOwn(Op.Name[0] == '.' ? Conversions.KindOf(args[0]) : "");
         try
         {
             foreach (var f in Functions)
-                if (f.Invoke(args, ref attempt) is { } result) return result;
+                if (!(own && Borrows(f)) && f.Invoke(args, ref attempt) is { } result) return result;
         }
         finally { attempt.Release(); }
         return fallback is Native native && !Array.Exists(args, a => a is object[] or Tree) ? native(args) : null;
@@ -82,8 +92,18 @@ internal sealed class TypedOp
                 return fallback != null ? Callback.Invoke(fallback, args) : throw Mismatch(args);
             chosen = Functions[Array.IndexOf(overloads, closest)];
         }
-        var parameters = chosen.Signature.Parameters;
+        if (Around(args, chosen, kinds, depth, known) is { } matched) return matched;
+        if (TryInvoke(args) is { } result) return result;
+        // The first item suited a whole list but a later one did not, such as a circle after points.
+        return (OpSignature.Choose(overloads, kinds, out _, apart: true) is { } other
+            ? Around(args, Functions[Array.IndexOf(overloads, other)], kinds, depth, known) : null)
+            ?? TryConvert(args, trees: true) ?? throw Mismatch(args);
+    }
 
+    // Calls the function for every item or branch, or returns null when it takes the arguments whole.
+    private object? Around(object[] args, TypedFunction chosen, ArgumentKind[] kinds, int depth, ArgumentKind?[] known)
+    {
+        var parameters = chosen.Signature.Parameters;
         Tree? tree = null;
         var lists = new object[]?[args.Length];
         int shortest = int.MaxValue, longest = 0;
@@ -102,7 +122,7 @@ internal sealed class TypedOp
             longest = Math.Max(longest, items.Length);
         }
         if (tree != null) return EachBranch(tree, args, chosen, kinds, depth, known);
-        if (shortest == int.MaxValue) return TryInvoke(args) ?? TryConvert(args, trees: true) ?? throw Mismatch(args);
+        if (shortest == int.MaxValue) return null;
         if (shortest == 0) return Array.Empty<object>();
 
         ExpansionBudget.Reserve(longest);

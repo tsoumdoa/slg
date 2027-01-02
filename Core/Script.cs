@@ -645,8 +645,14 @@ internal sealed partial class Runtime : IDisposable
         return output;
     }
 
+    // Points and vectors add up too. Their operation has the same name.
+    private static object? Declared(string name, object[] items) =>
+        items.Length > 0 && !Numeric(items[0]) && items[0] is not (string or bool)
+            && Catalog.Current.ByName.TryGetValue(name, out var op) && op.IsTyped ? ((Raw)op.Bind(new Units(1)))([items]) : null;
+
     private static object ApplySumItems(object[] items)
     {
+        if (Declared("sum", items) is { } other) return other;
         double total = 0;
         for (int i = 0; i < items.Length; i++) total += Num(items[i]);
         return total;
@@ -655,6 +661,7 @@ internal sealed partial class Runtime : IDisposable
     private static object ApplyAverageItems(object[] items)
     {
         if (items.Length == 0) return items;
+        if (Declared("average", items) is { } other) return other;
         double total = 0;
         for (int i = 0; i < items.Length; i++) total += Num(items[i]);
         return total / items.Length;
@@ -1123,7 +1130,8 @@ internal sealed partial class Runtime : IDisposable
             return cache != null && plan != null && plan.Slots.TryGetValue(call, out var slot)
                 ? EvalCachedSlot(slot, cacheLambda.Body, env, localBlock: true) : Eval(cacheLambda.Body, env, localBlock: true);
         var fn = ResolveCallable(call.Target, env);
-        bool builtinRaw = fn is Raw && call.Target is Name opName && !(env.TryGetValue(opName.Id, out var own) && own is Delegate);
+        // Looking up which arguments can be functions costs more than most operations, so skip it when none can.
+        bool builtinRaw = fn is Raw { Target: not TypedOp { TakesFunctions: false } } && call.Target is Name opName && !(env.TryGetValue(opName.Id, out var own) && own is Delegate);
         if (call.Args.Length == 1 && fn is Raw { Target: Closure singleClosure })
             return singleClosure.CallOne(builtinRaw && call.IsCallback(0) ? ResolveCallable(call.Args[0], env) : Eval(call.Args[0], env));
 

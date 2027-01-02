@@ -34,7 +34,10 @@ public static class SlgTypes
 
     public static bool Is(string? actual, string expected)
     {
+        if (actual == null) return false;
+        // Operations ask this for every item, and nearly always with the exact name.
+        if (Score(actual, Canonical(expected)) >= 0) return true;
         string? known = Names.FirstOrDefault(t => t.Equals(expected, StringComparison.OrdinalIgnoreCase));
-        return actual != null && known != null && Score(actual, Canonical(known)) >= 0;
+        return known != null && Score(actual, Canonical(known)) >= 0;
     }
 }

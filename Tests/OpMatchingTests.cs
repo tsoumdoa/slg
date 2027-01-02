@@ -171,6 +171,18 @@ public class OpMatchingTests
         Assert.Equal("[2, 0]", Show(Run("f([1, 1, 2], [1, 3])", beside)));
     }
 
+    [Theory]
+    [InlineData("f([1, \"a\"])", "[1, \"text\"]")]
+    [InlineData("f([1, 2])", "3")]
+    [InlineData("f(tree([[1, 2], [3, \"a\"]]))", "{0} [3] {1} [3, \"text\"]")]
+    [InlineData("f([[1, 2], [3, \"a\"]])", "[3, [3, \"text\"]]")]
+    public void AListOfMixedTypesIsMatchedItemByItem(string source, string expected)
+    {
+        Delegate each = (object item) => item is double ? item : "text", all = (double[] items) => items.Sum();
+        Assert.Equal(expected, Show(Run(source, Named(each, all))));
+        Assert.Equal(expected, Show(Run(source, Named(all, each))));
+    }
+
     [Fact]
     public void AnOlderFunctionServesTheTypesThatNoOverloadTakes()
     {
