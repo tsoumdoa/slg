@@ -39,21 +39,24 @@ internal sealed class OpSignature
             IsWhole = Leaves is ["Tree"] or ["Value"];
         }
 
-        /// <summary>List levels of the argument to match around this parameter. A tree is no list of lists.</summary>
-        internal int Lift(ArgumentKind argument) => IsWhole || IsCallback || IsVariable && Rank > 0 ? 0 : Math.Max(argument.Outside, argument.Rank - Rank);
+        /// <summary>List levels of the argument to match around this parameter. A tree is no list of lists, and a
+        /// parameter for one takes each tree in a list.</summary>
+        internal int Lift(ArgumentKind argument) => Type == "Tree" ? argument.Outside
+            : IsWhole || IsCallback || IsVariable && Rank > 0 ? 0 : Math.Max(argument.Outside, argument.Rank - Rank);
 
         /// <summary>The argument is taken apart before this parameter can use it.</summary>
         internal bool IsDeeper(ArgumentKind argument) => Lift(argument) > 0 || argument.IsTree && !IsWhole;
 
-        // 2 for the same type, 1 when it converts, otherwise -1.
+        // 2 for the same type, 1 when it converts, 0 for a list that becomes a tree, otherwise -1.
         internal int Score(ArgumentKind argument)
         {
             if (argument.Type.Length == 0) return 2;
             if (IsCallback) return argument.Type == "Function" ? 2 : -1;
             int best = IsVariable || IsWhole ? 2 : -1;
             foreach (string leaf in Leaves) best = Math.Max(best, Conversions.Score(argument.Type, leaf));
-            // A single value becomes a list of one, and a list becomes a tree.
-            return best == 2 && (argument.Rank - argument.Outside < Rank || Type == "Tree" && !argument.IsTree) ? 1 : best;
+            if (Type == "Tree" && !argument.IsTree && argument.Outside == 0) return 0;
+            // A single value becomes a list of one.
+            return best == 2 && argument.Rank - argument.Outside < Rank ? 1 : best;
         }
     }
 
@@ -100,10 +103,13 @@ internal sealed class OpSignature
         }
     }
 
+    // More than all the levels that can be matched around an overload.
+    private const int LastResort = 1001;
+
     /// <summary>
     /// The overload for these arguments. The runtime and type inference choose alike: one that takes them as
-    /// they are, then one that converts them, then the one with the fewest list levels matched around it. The
-    /// first declared wins a tie.
+    /// they are, then one that converts them, then the one with the fewest list levels matched around it. A
+    /// list becomes a tree only when nothing else works. The first declared wins a tie.
     /// </summary>
     /// <param name="tied">An equally good overload has another result.</param>
     internal static OpSignature? Choose(OpSignature[] overloads, ArgumentKind[] args, out bool tied)
@@ -131,7 +137,7 @@ internal sealed class OpSignature
         {
             int score = Parameters[i].Score(args[i]);
             if (score < 0) return -1;
-            if (score == 1) converts = 1;
+            if (score < 2) converts = Math.Max(converts, score == 1 ? 1 : LastResort);
             lists = Math.Max(lists, Parameters[i].Lift(args[i]));
             // All trees are matched together, before any list.
             if (args[i].IsTree && Parameters[i].IsDeeper(args[i])) trees = 1;
