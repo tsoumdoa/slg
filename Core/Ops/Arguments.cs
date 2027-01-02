@@ -3,14 +3,16 @@ using System.Runtime.CompilerServices;
 
 namespace Slg;
 
-/// <summary>One try at calling an operation. The first takes exact types only, the second also converts.</summary>
-internal struct Attempt(Units units, bool converts)
+/// <summary>One try at calling an operation. The first takes exact types only, the second also converts and
+/// the last even makes a tree from a list.</summary>
+internal struct Attempt(Units units, bool converts, bool trees = false)
 {
     // Made for this call only, such as a Rhino curve for a circle.
     private List<IDisposable>? temporaries;
 
     internal readonly Units Units => units;
     internal readonly bool Converts => converts;
+    internal readonly bool Trees => trees;
 
     internal void Keep(object made)
     {
@@ -48,7 +50,7 @@ internal static class Arg<T>
     /// knows when something converted for it ends.</summary>
     internal static bool Keep(object value, out T result)
     {
-        var attempt = new Attempt(default, converts: true);
+        var attempt = new Attempt(default, converts: true, trees: true);
         return Read(value, ref attempt, out result);
     }
 }
@@ -167,8 +169,9 @@ internal sealed class TreeReader : Reader<Tree>
 
     internal override bool Read(object value, ref Attempt attempt, out Tree result)
     {
-        bool fits = Suits(value, attempt.Converts);
-        result = fits ? Shapes.ToTree(value) : Tree.Empty;
+        bool fits = value is Tree || attempt.Trees;
+        // The items of a tree can be lists. Only a plain list turns its rows into branches.
+        result = fits ? TreeAccess.AsTree(value) : Tree.Empty;
         return fits;
     }
 }

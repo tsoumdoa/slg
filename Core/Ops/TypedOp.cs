@@ -35,12 +35,12 @@ internal sealed class TypedOp
         var exact = new Attempt(units, converts: false);
         foreach (var f in Functions)
             if (f.Invoke(args, ref exact) is { } result) return result;
-        return TryConvert(args);
+        return TryConvert(args, trees: false);
     }
 
-    private object? TryConvert(object[] args)
+    private object? TryConvert(object[] args, bool trees)
     {
-        var attempt = new Attempt(units, converts: true);
+        var attempt = new Attempt(units, converts: true, trees);
         try
         {
             foreach (var f in Functions)
@@ -53,16 +53,19 @@ internal sealed class TypedOp
     // When no overload takes the arguments as they are, match lists and trees around the closest one, a level
     // at a time. The levels below keep that overload while their types suit it, so the number of values in a
     // branch never decides what runs.
-    private object Spread(object[] args, TypedFunction? chosen, int depth)
+    // Looking at a long list takes time, so what is known about one that stays whole goes along to the next level.
+    private object Spread(object[] args, TypedFunction? chosen, int depth, ArgumentKind?[]? known = null)
     {
         Shapes.CheckDepth(depth);
         var exact = new Attempt(units, converts: false);
         if (chosen?.Invoke(args, ref exact) is { } same) return same;
         bool single = !Array.Exists(args, a => a is object[] or Tree);
         if ((single || chosen == null) && TryInvoke(args) is { } direct) return direct;
-        if (single) return fallback is Raw older ? older(args) : throw Mismatch(args);
+        if (single) return TryConvert(args, trees: true) ?? (fallback is Raw older ? older(args) : throw Mismatch(args));
 
-        var kinds = Array.ConvertAll(args, ArgumentKind.Of);
+        var kinds = new ArgumentKind[args.Length];
+        for (int i = 0; i < kinds.Length; i++) kinds[i] = known?[i] ?? ArgumentKind.Of(args[i]);
+        known = Array.ConvertAll(kinds, k => (ArgumentKind?)k);
         // An empty list calls nothing. The types next to it still tell overloads apart, but need not fit any.
         var loose = Array.Exists(kinds, k => k.Type.Length == 0) ? Array.ConvertAll(kinds, k => k with { Type = "" }) : kinds;
         if (chosen == null || !chosen.Signature.Suits(loose))
@@ -79,6 +82,7 @@ internal sealed class TypedOp
         for (int i = 0; i < args.Length; i++)
         {
             if (!parameters[i].IsDeeper(kinds[i])) continue;
+            known[i] = null;
             if (args[i] is Tree branches)
             {
                 if (tree != null) Shapes.RequireSamePaths(tree, branches);
@@ -89,8 +93,8 @@ internal sealed class TypedOp
             shortest = Math.Min(shortest, items.Length);
             longest = Math.Max(longest, items.Length);
         }
-        if (tree != null) return EachBranch(tree, args, chosen, kinds, depth);
-        if (shortest == int.MaxValue) return TryInvoke(args) ?? throw Mismatch(args);
+        if (tree != null) return EachBranch(tree, args, chosen, kinds, depth, known);
+        if (shortest == int.MaxValue) return TryInvoke(args) ?? TryConvert(args, trees: true) ?? throw Mismatch(args);
         if (shortest == 0) return Array.Empty<object>();
 
         ExpansionBudget.Reserve(longest);
@@ -100,12 +104,12 @@ internal sealed class TypedOp
         {
             // The last item of a shorter list repeats.
             for (int i = 0; i < row.Length; i++) row[i] = lists[i] is { } items ? items[Math.Min(k, items.Length - 1)] : args[i];
-            output[k] = Spread(row, chosen, depth + 1);
+            output[k] = Spread(row, chosen, depth + 1, known);
         }
         return output;
     }
 
-    private Tree EachBranch(Tree tree, object[] args, TypedFunction chosen, ArgumentKind[] kinds, int depth) => tree.MapBranches((path, _) =>
+    private Tree EachBranch(Tree tree, object[] args, TypedFunction chosen, ArgumentKind[] kinds, int depth, ArgumentKind?[] known) => tree.MapBranches((path, _) =>
     {
         var row = new object[args.Length];
         var parameters = chosen.Signature.Parameters;
@@ -113,7 +117,7 @@ internal sealed class TypedOp
             row[i] = args[i] is Tree t && parameters[i].IsDeeper(kinds[i]) ? Supply(t.Branches[path], parameters[i]) : args[i];
         try
         {
-            var result = Spread(row, chosen, depth + 1);
+            var result = Spread(row, chosen, depth + 1, known);
             return result as object[] ?? [result];
         }
         catch (ArgumentException e) { throw new ArgumentException($"Branch {{{path}}}: {e.Message}", e); }

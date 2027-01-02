@@ -23,6 +23,41 @@ public class OpMatchingTests
         Assert.Equal("[]", Show(Run("f([], true)", Named((string text, string part) => text.Contains(part)))));
     }
 
+    [Fact]
+    public void ATreeStaysWholeWithTheListsItHolds()
+    {
+        var keep = Named((double n, Tree tree) => tree);
+        Assert.Equal("{0} [[1, 2]]", Show(Run("f(1, tree([[1, 2], [3]]) |> map_branches((items, path) -> [items]) |> filter_branches((items, path) -> first(path) == 0))", keep)));
+    }
+
+    [Theory]
+    [InlineData("f([[1, 2], [3, 4]])", "2")]
+    [InlineData("f([[[1, 2], [3, 4]], [[5, 6]]])", "[2, 1]")]
+    [InlineData("f([[[[1], [2]]], [[[3]], [[4]]]])", "[[2], [1, 1]]")]
+    [InlineData("f(tree([[1, 2], [3, 4], [5]]))", "-3")]
+    public void AListBecomesATreeOnlyWhenNothingElseWorks(string source, string expected) =>
+        Assert.Equal(expected, Show(Run(source, Named((Tree rows) => -rows.Count, (double[][] rows) => rows.Length))));
+
+    [Fact]
+    public void AListOrAnItemBecomesATreeForAnOperationOnTreesAlone()
+    {
+        var count = Named((Tree rows) => rows.Count);
+        Assert.Equal("[2, 1]", Show(Run("[f([[1, 2], [3, 4]]), f(7)]", count)));
+        Assert.Equal("[2, 1]", Show(Run("f([tree([[1, 2], [3, 4]]), tree([[5]])])", count)));
+    }
+
+    [Fact]
+    public void AWholeListIsLookedAtOnceHoweverManyItemsMatchAroundIt()
+    {
+        // Looking at 100,000 numbers again for each of 50,000 items would take many seconds.
+        Conversions.Register<Numbers>("Number[]", from: v => v is object[] items ? new Numbers(items.Length) : null, shared: true);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal("100000", Show(((object[])Run("f(range(50000), range(100000))", Named((double n, Numbers items) => items.Count)))[^1]));
+        Assert.InRange(watch.ElapsedMilliseconds, 0, 3000);
+    }
+
+    private sealed record Numbers(int Count);
+
     // Every overload answers with its own parameters.
     private static readonly Delegate[] Overloads =
     [
@@ -52,9 +87,6 @@ public class OpMatchingTests
                 foreach (string a in Arguments)
                     foreach (string b in Arguments)
                     {
-                        // Trees in a list convert to rows and to one tree, and then each of them suits the tree better.
-                        if (a == Arguments[^1] && first.GetMethodInfo().GetParameters()[0].ParameterType == typeof(double[][])
-                            && second.GetMethodInfo().GetParameters()[0].ParameterType == typeof(Tree)) continue;
                         var op = Named(first, second);
                         string source = $"f({a}, {b})";
                         ArgumentKind[] kinds = [ArgumentKind.Of(Run(a)), ArgumentKind.Of(Run(b))];
@@ -67,13 +99,14 @@ public class OpMatchingTests
                         var expected = chosen == op.Signatures[0] ? first : second;
                         var result = Run(source, op);
                         if (Leaves(result).Any(leaf => !leaf.Equals(expected.DynamicInvoke(new object[2])))) wrong.Add($"{source}: {chosen.Text} gave {Show(result)}");
-                        // One list around the result for every level that was matched. A branch is always a list.
+                        // One list around the result for every level that was matched. A branch of a tree that is
+                        // taken apart is always a list.
                         int levels = Enumerable.Range(0, 2).Max(i => !chosen.Parameters[i].IsDeeper(kinds[i]) ? 0 : Math.Max(
-                            chosen.Parameters[i].Lift(kinds[i]), kinds[i].IsTree || kinds[i].Outside > 0 ? kinds[i].Outside + 1 : 0));
+                            chosen.Parameters[i].Lift(kinds[i]), !chosen.Parameters[i].IsWhole && (kinds[i].IsTree || kinds[i].Outside > 0) ? kinds[i].Outside + 1 : 0));
                         if (levels != ArgumentKind.Of(result).Rank) wrong.Add($"{source}: {chosen.Text} gave {Show(result)}, not {levels} levels");
                         compared++;
                     }
-        Assert.Empty(wrong);
+        Assert.True(wrong.Count == 0, string.Join("\n", wrong.Take(60)));
         Assert.InRange(compared, 1000, int.MaxValue);
 
         static IEnumerable<object> Leaves(object value) => value switch
