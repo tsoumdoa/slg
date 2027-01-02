@@ -41,18 +41,29 @@ internal sealed class PlanarRegion : IImmutable
         Center = area > 0 ? new(o.X + x / (3 * area), o.Y + y / (3 * area)) : new((Min.X + Max.X) / 2, (Min.Y + Max.Y) / 2);
     }
 
-    public static PlanarRegion? From(object profile) => profile is PlanarRegion region ? region
-        : profile is Line or Arc { IsCircle: false } ? throw Open()
-        : Divide(profile) is { } points ? Of(points) : null;
+    public static PlanarRegion? From(object profile) => profile switch
+    {
+        PlanarRegion region => region,
+        Circle circle => Round(circle.Plane, circle.Radius, circle.Radius),
+        Ellipse ellipse => Round(ellipse.Plane, ellipse.Radius1, ellipse.Radius2),
+        Arc { IsCircle: true } arc => Round(arc.Plane, arc.Radius, arc.Radius),
+        Line or Arc => throw Open(),
+        _ => Divide(profile) is { } points ? Of(points) : null
+    };
 
     /// <summary>The corners of a polyline, or points that follow a curved profile closely. Null for anything else.</summary>
     internal static Point3d[]? Divide(object profile)
     {
-        switch (profile)
+        if (profile is Circle or Ellipse or Arc { IsCircle: true }) return From(profile)!.Outline().Points;
+        if (profile is Arc arc)
         {
-            case Circle circle: return Round(circle.Plane, circle.Radius, circle.Radius, 0, Math.Tau);
-            case Ellipse ellipse: return Round(ellipse.Plane, ellipse.Radius1, ellipse.Radius2, 0, Math.Tau);
-            case Arc arc: return Round(arc.Plane, arc.Radius, arc.Radius, arc.StartAngle, arc.IsCircle ? Math.Tau : arc.Angle);
+            var points = new Point3d[(int)Math.Ceiling(CurvedSides * Math.Abs(arc.Angle) / Math.Tau) + 1];
+            for (int i = 0; i < points.Length; i++)
+            {
+                var (sin, cos) = Math.SinCos(arc.StartAngle + arc.Angle * i / (points.Length - 1));
+                points[i] = arc.Plane.Origin + (arc.Plane.XAxis * cos + arc.Plane.YAxis * sin) * arc.Radius;
+            }
+            return points;
         }
         if (Geometry.AsPath(profile) is { } path) return path.Points;
         if (profile is not Curve curve) return null;
@@ -64,10 +75,10 @@ internal sealed class PlanarRegion : IImmutable
     /// <summary>A region from corners in order. The last repeats the first.</summary>
     public static PlanarRegion Of(ReadOnlySpan<Point3d> outline)
     {
-        if (outline.Length < 4 || outline[0].DistanceTo(outline[^1]) > 1e-9 * Size(outline)) throw Open();
+        double size = Size(outline);
+        if (outline.Length < 4 || outline[0].DistanceTo(outline[^1]) > 1e-9 * size) throw Open();
         outline = outline[..^1];
         var normal = VectorMath.AreaVector(outline);
-        double size = Size(outline);
         // The halves of a figure eight can cancel out. Its widest corner still has a normal.
         if (!(normal.Length > 1e-9 * size * size)) normal = WidestCorner(outline);
         if (!(normal.Length > 1e-12 * size * size)) throw new ArgumentException("The outline has no area.");
@@ -104,25 +115,28 @@ internal sealed class PlanarRegion : IImmutable
         return widest;
     }
 
-    private static Point3d[] Round(Plane plane, double radiusX, double radiusY, double start, double angle)
+    private static PlanarRegion Round(Plane own, double radiusX, double radiusY)
     {
-        bool full = angle == Math.Tau;
-        int sides = full ? CurvedSides : Math.Max(1, (int)Math.Ceiling(CurvedSides * Math.Abs(angle) / Math.Tau));
-        var points = new Point3d[sides + 1];
-        for (int i = 0; i <= sides; i++)
+        if (!(radiusX > 0 && radiusY > 0)) throw new ArgumentException("The outline has no area.");
+        var plane = Upright(own.Origin, own.ZAxis, out bool flipped);
+        var middle = own.Origin - plane.Origin;
+        double x = middle * plane.XAxis, y = middle * plane.YAxis;
+        Vector3d a = own.XAxis * radiusX, b = own.YAxis * (flipped ? -radiusY : radiusY);
+        double ax = a * plane.XAxis, ay = a * plane.YAxis, bx = b * plane.XAxis, by = b * plane.YAxis;
+        var corners = new Point2d[CurvedSides];
+        for (int i = 0; i < corners.Length; i++)
         {
-            var (sin, cos) = Math.SinCos(start + angle * i / sides);
-            points[i] = plane.Origin + plane.XAxis * (radiusX * cos) + plane.YAxis * (radiusY * sin);
+            var (sin, cos) = Math.SinCos(Math.Tau * i / CurvedSides);
+            corners[i] = new(x + ax * cos + bx * sin, y + ay * cos + by * sin);
         }
-        if (full) points[^1] = points[0];
-        return points;
+        return new(plane, corners);
     }
 
     internal static double Size(ReadOnlySpan<Point3d> points)
     {
         double size = 0;
-        foreach (var p in points) size = Math.Max(size, p.DistanceTo(points[0]));
-        return size;
+        foreach (var p in points) size = Math.Max(size, (p - points[0]).SquareLength);
+        return Math.Sqrt(size);
     }
 
     private static ArgumentException Open() => new("The outline must be a closed curve.");
@@ -139,6 +153,7 @@ internal sealed class PlanarRegion : IImmutable
     /// <summary>Whether the outline encloses these coordinates. Overlapping parts follow the even-odd rule.</summary>
     public bool Contains(double x, double y)
     {
+        if (x < Min.X || x > Max.X || y < Min.Y || y > Max.Y) return false;
         bool inside = false;
         for (int i = 0, j = Corners.Length - 1; i < Corners.Length; j = i++)
         {
