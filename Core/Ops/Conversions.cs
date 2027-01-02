@@ -23,8 +23,10 @@ public static class Conversions
     /// it after the call. A type named "Point[]" receives the whole list, so it can hold a search tree.</param>
     /// <param name="to">The language value of a result, when it differs from the typed one.</param>
     /// <param name="valid">Rejects results such as a point at infinity.</param>
+    /// <param name="size">How many items a result holds, such as the corners of a polyline. They count toward the
+    /// evaluation budget like the items of a list.</param>
     public static void Register<T>(string name, string also = "", Func<object, object?>? from = null, bool shared = false,
-        Func<T, object>? to = null, Func<T, bool>? valid = null)
+        Func<T, object>? to = null, Func<T, bool>? valid = null, Func<T, long>? size = null)
     {
         Names[typeof(T)] = name;
         if (also.Length > 0) Accept(name, also.Split(' '));
@@ -32,6 +34,7 @@ public static class Conversions
         Arg<T>.Shared = shared;
         Result<T>.To = to;
         Result<T>.Valid = valid;
+        Result<T>.Size = size;
     }
 
     internal static void Accept(string name, string[] others) => Converted[name] = others;
