@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Text.RegularExpressions;
 
@@ -13,7 +14,7 @@ public static partial class Editing
     internal static string[] KnownOperations => Known.Names;
 
     /// <summary>What the editor shows for the built-in names of one catalogue. Declared functions
-    /// replace the older hand-written entries for the receivers they take. Declared members add to them.</summary>
+    /// replace the older hand-written entries for the receivers they take and declared members add to them.</summary>
     internal sealed class Tables
     {
         internal Overload[] Signatures { get; }
@@ -80,8 +81,12 @@ public static partial class Editing
     /// <summary>A name in a signature that stands for a concrete SLG type. Others are type variables.</summary>
     internal static bool IsType(string name) => Array.IndexOf(SlgTypes.Names, name) >= 0;
 
+    [GeneratedRegex(@"\bItem\b")]
+    private static partial Regex ItemType();
+
     internal sealed class Overload
     {
+        private static readonly ConcurrentDictionary<string, FrozenSet<string>> Sets = new(StringComparer.Ordinal);
         private readonly OpSignature signature;
         private readonly string receivers;
         private readonly FrozenSet<string>? receiverSet;
@@ -100,19 +105,19 @@ public static partial class Editing
             this.signature = signature;
             this.receivers = receivers;
             // The first argument is both the overload discriminator and the pipe receiver.
-            if (receivers.Contains(' ')) receiverSet = receivers.Split(' ').ToFrozenSet(StringComparer.Ordinal);
+            if (receivers.Contains(' ')) receiverSet = Sets.GetOrAdd(receivers, static all => all.Split(' ').ToFrozenSet(StringComparer.Ordinal));
             var first = signature.Parameters.FirstOrDefault();
             Rank = first?.Rank ?? 0;
             FollowsReceiver = signature.Result is "same type" || Name is "trim" or "reverse_curve" or "split_curve"
                 || first?.Leaves is ["Geometry"] or ["Item"];
         }
 
-        /// <summary>The same for the receivers that no newer overload takes, or null when there are none.</summary>
+        /// <summary>The same for the receivers that no newer overload takes, or null when none are left.</summary>
         internal Overload? Without(Overload[] newer)
         {
             string left = string.Join(' ', receivers.Split(' ', StringSplitOptions.RemoveEmptyEntries)
                 .Where(type => !Array.Exists(newer, o => o.Name == Name && o.Accepts(type))));
-            return left.Length == 0 ? null : new(Signature, left);
+            return left.Length == 0 ? null : new(signature.Text, left);
         }
 
         public bool Accepts(string type) => type.Length == 0 || receivers.Length == 0
@@ -123,7 +128,7 @@ public static partial class Editing
             string text = pipe ? signature.PipeText : signature.Text;
             if (receiver.Length == 0 || !FollowsReceiver) return text;
             if (Name is "trim" or "reverse_curve" or "split_curve" && receiver == "Line") text = text.Replace("→ Curve", "→ Line");
-            if (signature.Parameters.FirstOrDefault()?.Leaves is ["Item"]) text = Regex.Replace(text, @"\bItem\b", receiver);
+            if (signature.Parameters.FirstOrDefault()?.Leaves is ["Item"]) text = ItemType().Replace(text, receiver);
             return text.Replace("→ same type", "→ " + receiver).Replace("→ Geometry", "→ " + receiver);
         }
     }

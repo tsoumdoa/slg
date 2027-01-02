@@ -168,7 +168,7 @@ internal static class SurfaceKit
     private static Point3d[][] Divide(Surface surface, int uCount, int vCount)
     {
         if (uCount < 1 || vCount < 1) throw new ArgumentException("u_count and v_count must be at least 1.");
-        ExpansionBudget.Reserve((uCount + 1L) * (vCount + 1L));
+        ExpansionBudget.Check((uCount + 1L) * (vCount + 1L));
         Interval du = surface.Domain(0), dv = surface.Domain(1);
         var rows = new Point3d[uCount + 1][];
         for (int i = 0; i <= uCount; i++)

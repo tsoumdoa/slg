@@ -5,7 +5,7 @@ namespace Slg;
 /// <summary>A parameter type for anything with a surface: a Brep, surface, box, sphere or cylinder. It
 /// becomes a Brep on first use and once per evaluation, so arguments are checked before the kernel runs
 /// and a callback can ask about the same solid many times. Its SLG type is Brep.</summary>
-public sealed class Body
+internal sealed class Body
 {
     private Brep? brep, solid;
     private BoundingBox? bounds;
@@ -61,7 +61,7 @@ public sealed class Body
 
 /// <summary>A parameter type for curves that go to the kernel. Like <see cref="Body"/> it waits until the
 /// arguments are checked, then makes the Rhino curve once per evaluation. Its SLG type is Curve.</summary>
-public sealed class Profile
+internal sealed class Profile
 {
     private readonly object source;
     private Curve? curve;
@@ -122,7 +122,7 @@ internal static class Kernel
     /// <summary>One new item for each index. If one fails, the others are disposed of.</summary>
     internal static T[] Each<T>(int count, Func<int, T?> make, string error) where T : GeometryBase
     {
-        ExpansionBudget.Reserve(count);
+        ExpansionBudget.Check(count);
         var items = new T[count];
         try
         {

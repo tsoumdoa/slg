@@ -16,7 +16,7 @@ public class GeometryIdiomTests
 
     public static TheoryData<string> Names()
     {
-        // Only the loaded plug-in declares its operations. Without it the list holds the core alone.
+        // The plug-in declares its operations when it loads. Before that the catalogue only holds the core.
         Assert.NotEmpty(Library);
         return new(Catalog.Current.Declared.Select((op, i) => $"{i} {op.Name}"));
     }

@@ -65,13 +65,12 @@ internal static class SolidKit
             (Sphere geometry, Point3d point) => SolidMath.Closest(geometry, point),
             (Cylinder geometry, Point3d point) => SolidMath.Closest(geometry, point),
             (Body geometry, Point3d point) => Closest(geometry, point)) { Shows = ["(geometry: Brep, point: Point) → Point"] },
-        new("distance", "The shortest distance from a point to another or to the surface of a solid, surface or Brep.", "distance(origin, point(3m, 4m))",
-            (Point3d a, Point3d b) => a.DistanceTo(b),
+        new("distance", "The shortest distance from a point to the surface of a solid, surface or Brep.", "distance(point(3m, 4m), sphere(2m))",
             (Point3d point, Box geometry) => point.DistanceTo(SolidMath.Closest(geometry, point)),
             (Point3d point, Sphere geometry) => Math.Abs(point.DistanceTo(geometry.Center) - geometry.Radius),
             (Point3d point, Cylinder geometry) => point.DistanceTo(SolidMath.Closest(geometry, point)),
             (Point3d point, Body geometry) => point.DistanceTo(Closest(geometry, point)))
-            { Shows = ["(a: Point, b: Point) → Number", "(point: Point, geometry: Brep) → Number"] },
+            { Shows = ["(point: Point, geometry: Brep) → Number"] },
 
         new("to_mesh", "Turn a solid or surface into a mesh. size is the longest edge. Boxes, spheres and cylinders become closed meshes of quads.",
             "to_mesh(sphere(2m), 50cm)",
