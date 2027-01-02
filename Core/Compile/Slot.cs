@@ -53,10 +53,10 @@ internal abstract record Slot
     }
 
     /// <summary>Another slot as the type an operation asks for, such as a Point3d[] or a search tree.</summary>
-    internal sealed record Converted(Slot Source, Type Type, bool Convert) : Slot
+    internal sealed record Converted(Slot Source, Reader Reader, bool Converts) : Slot
     {
         internal override object? Find(Runtime.Closure closure, object?[] values) =>
-            Arg.TryRead(Type, values[Source.Index]!, Convert, out var result) ? result : null;
+            Reader.Once(values[Source.Index]!, Converts);
     }
 
     /// <summary>The value as a local of the compiled code.</summary>

@@ -1,9 +1,8 @@
 using System.Collections.Concurrent;
-using System.Reflection;
 
 namespace Slg;
 
-/// <summary>Reads language values as the types an operation declares, and wraps its results.</summary>
+/// <summary>Names the types that operations declare and says which of them convert into each other.</summary>
 public static class Conversions
 {
     private static readonly ConcurrentDictionary<Type, string> Names = new()
@@ -12,7 +11,7 @@ public static class Conversions
         [typeof(bool)] = "Boolean", [typeof(string)] = "Text", [typeof(Tree)] = "Tree", [typeof(System.Drawing.Color)] = "Color"
     };
 
-    // Other types each name accepts, for completion and inference.
+    // Other types each name accepts.
     private static readonly ConcurrentDictionary<string, string[]> Converted = new(StringComparer.Ordinal);
 
     /// <summary>Name a host type and describe how values become and leave it.</summary>
@@ -28,37 +27,33 @@ public static class Conversions
         Func<T, object>? to = null, Func<T, bool>? valid = null)
     {
         Names[typeof(T)] = name;
-        if (also.Length > 0) Converted[name] = also.Split(' ');
+        if (also.Length > 0) Accept(name, also.Split(' '));
         Arg<T>.From = from;
         Arg<T>.Shared = shared;
         Result<T>.To = to;
         Result<T>.Valid = valid;
     }
 
-    private static readonly ConcurrentDictionary<(Type, Type), Delegate> Typed = new();
+    private static readonly ConcurrentDictionary<(Type, Type), Delegate> Direct = new();
 
     /// <summary>Let a value type work in place of another, such as a Point where a Vector is needed. Compiled
     /// callbacks convert without boxing. Register both types first.</summary>
     public static void Convert<TFrom, T>(Func<TFrom, T> convert) where TFrom : struct where T : struct
     {
-        Typed[(typeof(TFrom), typeof(T))] = convert;
+        Direct[(typeof(TFrom), typeof(T))] = convert;
         var others = Arg<T>.From;
         Arg<T>.From = v => v is TFrom value ? convert(value) : others?.Invoke(v);
-        string name = NameOf(typeof(T)), from = NameOf(typeof(TFrom));
-        Converted[name] = [.. Converted.GetValueOrDefault(name, []), from];
+        string name = NameOf(typeof(T));
+        Accept(name, [.. Converted.GetValueOrDefault(name, []), NameOf(typeof(TFrom))]);
     }
 
-    internal static Delegate? Direct(Type from, Type to) => Typed.GetValueOrDefault((from, to));
+    /// <summary>The function given to Convert for these types.</summary>
+    internal static Delegate? Between(Type from, Type to) => Direct.GetValueOrDefault((from, to));
 
-    /// <summary>Everything registered for a type, for code that only knows it at run time.</summary>
-    internal sealed record Rule(Func<object, object?>? From, Delegate? To, Delegate? Valid, Delegate Box);
+    internal static void Accept(string name, string[] others) => Converted[name] = others;
 
-    internal static Rule Rules(Type type) =>
-        (Rule)typeof(Conversions).GetMethod(nameof(RulesOf), BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(type).Invoke(null, null)!;
-
-    private static Rule RulesOf<T>() => new(Arg<T>.From, Result<T>.To, Result<T>.Valid, Result<T>.Box);
-
-    internal static bool CanConvert(Type from, Type to) => Rules(to).From != null && Score(NameOf(from), NameOf(to)) > 0;
+    /// <summary>The types each SLG type accepts in its place, in a fixed order.</summary>
+    internal static IEnumerable<KeyValuePair<string, string[]>> All => Converted.Where(c => Editing.IsType(c.Key)).OrderBy(c => c.Key, StringComparer.Ordinal);
 
     /// <summary>2 for the same type, 1 when it converts, otherwise -1.</summary>
     internal static int Score(string actual, string expected) => actual == expected ? 2
@@ -89,155 +84,38 @@ public static class Conversions
     };
 }
 
-/// <summary>Reads one argument. The first pass asks for exact types, the second allows conversions.</summary>
-internal static class Arg<T>
+/// <summary>What matching needs to know about an argument: the type of its first item, its list levels,
+/// whether a tree holds them and how many lists hold a tree. Each branch of a tree is a list. An empty type is
+/// unknown.</summary>
+internal readonly record struct ArgumentKind(string Type, int Rank = 0, bool IsTree = false, int Outside = 0)
 {
-    internal delegate bool Reader(object value, bool convert, out T result);
-    internal static readonly Reader Read = (Reader)Arg.Create(typeof(T), typeof(Reader));
-    internal static Func<object, object?>? From { get; set; }
-    internal static bool Shared;
-}
-
-internal static class Arg
-{
-    private delegate bool BoxedReader(object value, bool convert, out object? result);
-    private static readonly ConcurrentDictionary<Type, BoxedReader> Readers = new();
-
-    /// <summary>Read a value as a type that is only known at run time. Lists are read once per evaluation.</summary>
-    internal static bool TryRead(Type type, object value, bool convert, out object? result) => Readers.GetOrAdd(type, static t =>
-        typeof(Arg).GetMethod(nameof(Boxed), BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(t).CreateDelegate<BoxedReader>())
-        (value, convert, out result);
-
-    // A converted list must not pass for an exact one later.
-    private sealed class Loose<T>;
-
-    private static bool Boxed<T>(object value, bool convert, out object? result)
+    internal static ArgumentKind Of(object value)
     {
-        result = value is object[] && !Arg<T>.Shared
-            ? Derived.Of(value, convert ? typeof(Loose<T>) : typeof(Arg<T>), v => Arg<T>.Read(v, convert, out var read) ? read : null)
-            : Arg<T>.Read(value, convert, out var one) ? one : null;
-        return result != null;
-    }
+        string type = "";
+        int outside = -1, rank = Levels(value, 0);
+        return new(type, rank, value is Tree, Math.Max(0, outside));
 
-    internal static Delegate Create(Type type, Type reader)
-    {
-        string method = type == typeof(double) ? nameof(Number)
-            : type == typeof(int) ? nameof(Whole)
-            : type == typeof(Tree) ? nameof(AsTree) : "";
-        if (method.Length > 0) return Bind(method, null);
-        if (type.IsArray) return Bind(nameof(List), type.GetElementType());
-        if (Nullable.GetUnderlyingType(type) is Type inner) return Bind(nameof(Optional), inner);
-        if (typeof(Delegate).IsAssignableFrom(type)) return Bind(nameof(Function), type);
-        return Bind(nameof(Plain), type);
-
-        Delegate Bind(string name, Type? argument)
+        int Levels(object item, int depth)
         {
-            var target = typeof(Arg).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)!;
-            return Delegate.CreateDelegate(reader, argument == null ? target : target.MakeGenericMethod(argument));
+            if (item is object[] items) return 1 + Deepest(items, depth);
+            if (item is Tree tree)
+            {
+                if (outside < 0) outside = depth;
+                int deepest = 0;
+                foreach (var branch in tree.Values) deepest = Math.Max(deepest, Deepest(branch, depth));
+                return 1 + deepest;
+            }
+            if (type.Length == 0) type = Conversions.KindOf(item);
+            return 0;
         }
-    }
 
-    private static bool Number(object value, bool convert, out double result)
-    {
-        result = value switch { double d => d, int i => i, float f => f, long l => l, _ => double.NaN };
-        if (double.IsFinite(result)) return true;
-        return value is double or float ? throw new ArgumentException("Expected a finite number.") : false;
-    }
-
-    private static bool Whole(object value, bool convert, out int result)
-    {
-        result = 0;
-        if (!Number(value, convert, out double n) || n != Math.Truncate(n) || Math.Abs(n) > int.MaxValue) return false;
-        result = (int)n;
-        return true;
-    }
-
-    private static bool AsTree(object value, bool convert, out Tree result)
-    {
-        result = Shapes.ToTree(value);
-        return true;
-    }
-
-    private static bool Optional<T>(object value, bool convert, out T? result) where T : struct
-    {
-        bool found = Arg<T>.Read(value, convert, out var inner);
-        result = found ? inner : null;
-        return found;
-    }
-
-    private static bool List<T>(object value, bool convert, out T[] result)
-    {
-        // Grasshopper sends a list of one as a single item.
-        var items = value as object[] ?? [value];
-        if (items is T[] whole && typeof(T) == typeof(object)) { result = whole; return true; }
-        result = new T[items.Length];
-        for (int i = 0; i < items.Length; i++)
-            if (!Arg<T>.Read(items[i], convert, out result[i])) return false;
-        return true;
-    }
-
-    private static bool Function<T>(object value, bool convert, out T result) where T : Delegate
-    {
-        result = value is Native or Raw ? Callback.Create<T>(value) : null!;
-        return result != null;
-    }
-
-    private static bool Plain<T>(object value, bool convert, out T result)
-    {
-        if (value is T exact) { result = exact; return true; }
-        if (convert && Arg<T>.From is { } from
-            && (Arg<T>.Shared ? Derived.Of(value, typeof(T), from) : from(value)) is T converted)
+        int Deepest(object[] items, int depth)
         {
-            result = converted;
-            return true;
+            Shapes.CheckDepth(depth);
+            int deepest = 0;
+            foreach (var item in items)
+                if (type.Length == 0 || item is object[] or Tree) deepest = Math.Max(deepest, Levels(item, depth + 1));
+            return deepest;
         }
-        result = default!;
-        return false;
-    }
-
-    // A conversion can materialize a temporary, such as a curve for a circle. Dispose it after the call.
-    internal static void Release<T>(T value, object original)
-    {
-        if (value is IDisposable single) { if (!ReferenceEquals(single, original)) single.Dispose(); }
-        else if (value is IDisposable[] many)
-        {
-            var items = original as object[];
-            for (int i = 0; i < many.Length; i++)
-                if (!ReferenceEquals(many[i], items != null ? items[i] : original)) many[i]?.Dispose();
-        }
-    }
-}
-
-/// <summary>Wraps a typed result: numbers must be finite, arrays become lists.</summary>
-internal static class Result<T>
-{
-    internal static Func<T, bool>? Valid { get; set; }
-    internal static Func<T, object>? To { get; set; }
-    internal static readonly Func<T, object> Box = Create();
-
-    private static Func<T, object> Create()
-    {
-        if (typeof(T) == typeof(double)) return (Func<T, object>)(object)(Func<double, object>)Result.Number;
-        if (typeof(T) == typeof(int)) return (Func<T, object>)(object)(Func<int, object>)(n => (double)n);
-        if (typeof(T).IsArray && typeof(T) != typeof(object[]))
-            return typeof(Result).GetMethod(nameof(Result.List), BindingFlags.NonPublic | BindingFlags.Static)!
-                .MakeGenericMethod(typeof(T).GetElementType()!).CreateDelegate<Func<T, object>>();
-        return static value => value is null ? throw new ArgumentException("No result for these values.")
-            : Valid?.Invoke(value) == false ? throw new ArgumentException("The result is not valid. Check the values.")
-            : To?.Invoke(value) ?? value;
-    }
-}
-
-internal static class Result
-{
-    internal static object Number(double n) => double.IsFinite(n) ? n
-        : throw new ArgumentException("The result is not a finite number. Check the values.");
-
-    internal static object List<T>(T[] items)
-    {
-        ExpansionBudget.Reserve(items.Length);
-        var output = new object[items.Length];
-        for (int i = 0; i < items.Length; i++) output[i] = Result<T>.Box(items[i]);
-        return output;
     }
 }

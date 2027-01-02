@@ -17,8 +17,10 @@ namespace Slg;
 internal sealed class LambdaCompiler
 {
     private const int MaxNodes = 2000, MaxDepth = 100;
+    private const BindingFlags Hidden = BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
     private static readonly MethodInfo CompareText = typeof(string).GetMethod(nameof(string.CompareOrdinal), [typeof(string), typeof(string)])!;
     private static readonly MethodInfo JoinText = typeof(string).GetMethod(nameof(string.Concat), [typeof(string), typeof(string)])!;
+    private static readonly MethodInfo ReadOnce = typeof(Reader).GetMethod(nameof(Reader.Once), Hidden)!;
     private static readonly Expression True = Expression.Constant(true, typeof(object)), False = Expression.Constant(false, typeof(object));
 
     /// <summary>What is known about a subexpression.</summary>
@@ -250,8 +252,8 @@ internal sealed class LambdaCompiler
     private Expression Converted(Value value, Type type, bool convert)
     {
         if (known.TryGetValue((value.Slot, type, type), out var found)) return found!.Code;
-        if (!Arg.TryRead(type, value.Sample!, convert, out var sample)) throw new InvalidOperationException();
-        var slot = Add(i => new Slot.Converted(value.Slot!, type, convert) { Index = i }, sample!);
+        var reader = Reader.Of(type);
+        var slot = Add(i => new Slot.Converted(value.Slot!, reader, convert) { Index = i }, reader.Once(value.Sample!, convert)!);
         var local = Local(type);
         loads.Add(slot.Load(local, values));
         known[(value.Slot, type, type)] = new Value(type, local);
@@ -500,7 +502,7 @@ internal sealed class LambdaCompiler
         foreach (bool convert in new[] { false, true })
             foreach (var f in op.Functions)
             {
-                if (!f.Accepts(args.Length)) continue;
+                if (args.Length < f.Signature.Required || args.Length > f.Parameters.Length) continue;
                 bool fits = true;
                 for (int i = 0; i < args.Length && fits; i++)
                 {
@@ -517,24 +519,29 @@ internal sealed class LambdaCompiler
     {
         if (value.Function != null || type == typeof(Tree) || typeof(Delegate).IsAssignableFrom(type)) return null;
         if (Nullable.GetUnderlyingType(type) is { } inner) return Fits(value, inner, convert);
-        if (type == typeof(object)) return true;
+        if (type == typeof(Slg.Value)) return true;
         if (value.Type == typeof(object)) return null;
+        // One item. Lists are matched around it.
+        if (type == typeof(object)) return !value.IsList;
+        if (type == typeof(object[])) return value.IsList || convert;
         // The code checks that the number is whole.
         if (type == typeof(double) || type == typeof(int)) return value.Type == typeof(int) ? null : value.IsNumber;
         if (value.Slot != null)
         {
-            if (Arg.TryRead(type, value.Sample!, false, out _)) return true;
+            var reader = Reader.Of(type);
+            if (reader.Once(value.Sample!, false) != null) return true;
             // A list of fractions today can be one of whole numbers tomorrow, which changes the overload.
             if (type == typeof(int[]) || type == typeof(int[][])) return null;
             if (!convert) return false;
             // A converted curve would need an owner that disposes of it.
-            return Kind.IsDisposable(type) ? null : Arg.TryRead(type, value.Sample!, true, out _);
+            return Kind.IsDisposable(type) ? null : reader.Once(value.Sample!, true) != null;
         }
         if (type.IsArray)
         {
             var item = type.GetElementType()!;
-            if (value.IsList && value.Items == null) return item == typeof(object) ? true : null;
-            if (value.Items == null) return Fits(value, item, convert);
+            if (value.IsList && value.Items == null) return null;
+            // A single value becomes a list of one.
+            if (value.Items == null) return convert ? Fits(value, item, true) : false;
             bool all = true;
             foreach (var v in value.Items)
             {
@@ -549,8 +556,8 @@ internal sealed class LambdaCompiler
         if (type.IsAssignableFrom(value.Type)) return true;
         if (value.Type.IsAssignableFrom(type)) return null;
         if (!convert) return false;
-        if (Conversions.Direct(value.Type, type) != null) return true;
-        if (!Conversions.CanConvert(value.Type, type)) return holdsList ? null : false;
+        if (Conversions.Between(value.Type, type) != null) return true;
+        if (Conversions.Score(Conversions.NameOf(value.Type), Conversions.NameOf(type)) < 0) return holdsList ? null : false;
         return holdsList || Kind.IsDisposable(type) || type.IsValueType ? null : true;
     }
 
@@ -559,6 +566,7 @@ internal sealed class LambdaCompiler
     {
         if (Nullable.GetUnderlyingType(type) is { } inner) return Expression.Convert(Pass(value, inner, convert), type);
         if (type == typeof(object)) return Boxed(value);
+        if (type == typeof(Slg.Value)) return Expression.New(type.GetConstructors()[0], Boxed(value));
         if (type == typeof(double)) return RequireFinite(value).Code;
         if (type == typeof(int)) return Whole(value);
         if (value.Type == type && !type.IsArray) return value.Code;
@@ -569,15 +577,16 @@ internal sealed class LambdaCompiler
         }
         if (type.IsArray)
         {
+            // Only a parameter for any list takes one that was made for this item.
             if (value.IsList && value.Items == null) return value.Code;
             var item = type.GetElementType()!;
             return Expression.NewArrayInit(item, (value.Items ?? [value]).Select(v => Pass(v, item, convert)).ToArray());
         }
         if (type.IsAssignableFrom(value.Type)) return Expression.Convert(value.Code, type);
-        if (Conversions.Direct(value.Type, type) is { } direct) return Invoke(direct, [value.Code]);
+        if (Conversions.Between(value.Type, type) is { } direct) return Invoke(direct, [value.Code]);
         var converted = Local(type);
-        code.Add(Expression.Assign(converted, Expression.TypeAs(Expression.Invoke(
-            Expression.Constant(Conversions.Rules(type).From), Boxed(value)), type)));
+        code.Add(Expression.Assign(converted, Expression.TypeAs(
+            Expression.Call(Expression.Constant(Reader.Of(type)), ReadOnce, Boxed(value), Expression.Constant(true)), type)));
         Require(Expression.ReferenceNotEqual(converted, Expression.Constant(null)));
         return converted;
     }
@@ -624,14 +633,15 @@ internal sealed class LambdaCompiler
         var call = Invoke(f.Function, passed);
         if (result == typeof(double)) return RequireFinite(new(result, call));
         if (result == typeof(int)) return Keep(new(typeof(double), Expression.Convert(call, typeof(double))) { Finite = true });
-        if (result.IsArray || result == typeof(object) || Nullable.GetUnderlyingType(result) != null || Conversions.Rules(result).To != null)
+        var rules = typeof(Result<>).MakeGenericType(result);
+        if (result.IsArray || result == typeof(object) || result == typeof(Slg.Value) || Nullable.GetUnderlyingType(result) != null
+            || rules.GetProperty(nameof(Result<int>.To), Hidden)!.GetValue(null) != null)
         {
-            var boxed = Keep(new(typeof(object), Expression.Invoke(Expression.Constant(Conversions.Rules(result).Box), call)));
+            var boxed = Keep(new(typeof(object), Expression.Call(rules.GetMethod(nameof(Result<int>.Box), Hidden)!, call)));
             return result.IsArray ? Keep(new(typeof(object[]), Expression.Convert(boxed.Code, typeof(object[])))) : boxed;
         }
         var value = Keep(new(result, call));
-        if (!result.IsValueType) Require(Expression.ReferenceNotEqual(value.Code, Expression.Constant(null)));
-        if (Conversions.Rules(result).Valid is { } valid) Require(Invoke(valid, [value.Code]));
+        if (result != typeof(bool)) Require(Expression.Call(rules.GetMethod(nameof(Result<int>.IsValid), Hidden)!, value.Code));
         return value;
     }
 

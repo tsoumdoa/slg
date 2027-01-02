@@ -16,8 +16,8 @@ public class GeometryIdiomTests
 
     public static TheoryData<string> Names()
     {
-        // The geometry operations are only declared once the library has loaded.
-        _ = Library;
+        // The plug-in declares its operations when it loads. Before that the catalogue only holds the core.
+        Assert.NotEmpty(Library);
         return new(Catalog.Current.Declared.Select((op, i) => $"{i} {op.Name}"));
     }
 

@@ -26,6 +26,11 @@ public class CompiledLambdaTests(ITestOutputHelper log)
         new("same", "", "", (Shape shape) => shape),
         new("big", "", "", (double a, double b) => a > b, (Point3d a, double b) => a.X > b),
         new("total", "", "", (double[] items) => items.Sum(), (Point3d[] items) => items.Sum(p => p.X)),
+        new("hold", "", "", (Value value) => value),
+        new("kind", "", "", (object item) => item is double ? 1 : item is string ? 2 : 3),
+        new("how_many", "", "", (object[] items) => items.Length),
+        new("either", "", "", (double n, double[] more) => n + more.Length, (Vector3d v, double n) => v.Z - n,
+            (Plane plane, object[] more) => plane.Origin.X + more.Length, (Point3d p, Value rest) => p.Y),
         new("field_sum", "", "", (Point3d[] points, Func<Point3d, double> field) => Sample(points.Length, i => field(points[i]), field)),
         new("curve_points", "", "", (int count, Func<double, Point3d> curve) => Sample(count, i => curve(i / 10d), curve)),
         new("height_grid", "", "", (int count, Func<double, double, double> height) => Sample(count, i => height(i, -i), height)),
@@ -336,7 +341,7 @@ public class CompiledLambdaTests(ITestOutputHelper log)
             switch (type)
             {
                 case "number":
-                    return random.Next(26) switch
+                    return random.Next(30) switch
                     {
                         0 or 1 or 2 => $"({N()} + {N()})", 3 or 4 => $"({N()} - {N()})", 5 or 6 or 7 => $"({N()} * {N()})",
                         8 => $"({N()} / {N()})", 9 => $"({N()} % {N()})", 10 => $"(-{N()})",
@@ -345,7 +350,10 @@ public class CompiledLambdaTests(ITestOutputHelper log)
                         14 => $"remap({N()}, 0, {N()})", 15 => $"round({N()}, {Pick("1", "whole", "2", "k")})",
                         16 or 17 => $"({P()}).{Pick("x", "y", "z")}", 18 => $"({V()}).z", 19 => $"{Pick("away", "size", "distance_sq")}({P()})",
                         20 => $"at(xs, {Pick("whole", "1", "0", N())})", 21 => $"steps({N()})", 22 => $"scaled({N()})",
-                        23 => $"cloud_size(few, {N()})", 24 => $"total([{N()}, {N()}])", _ => $"apply({Pick("half", "sin", "size")}, {N()})"
+                        23 => $"cloud_size(few, {N()})", 24 => $"total([{N()}, {N()}])",
+                        26 => $"kind({Pick(Any(), "few", $"[{N()}, {T()}]")})", 27 => $"how_many({Pick(Any(), "ps", $"[{N()}, {P()}]")})",
+                        28 => $"either({Pick(N(), P(), V())}, {Pick(N(), $"[{N()}]", $"[{P()}, {N()}]", T(), "few", "[]")})",
+                        29 when random.Next(4) == 0 => $"hold({N()})", _ => $"apply({Pick("half", "sin", "size")}, {N()})"
                     };
                 case "point":
                     return random.Next(11) switch

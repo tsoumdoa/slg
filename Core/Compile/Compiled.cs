@@ -205,11 +205,15 @@ internal sealed class Compiled<A, R>(LambdaCode code, Runtime.Closure closure, o
         bool done = false;
         try
         {
-            var result = run(Values, a, ref done);
-            if (done) return result;
+            // The interpreter refuses an argument such as a point at infinity.
+            if (Result<A>.IsValid(a))
+            {
+                var result = run(Values, a, ref done);
+                if (done) return result;
+            }
         }
         catch (Exception e) when (e is not OperationCanceledException) { }
-        return Interpret<R>([a!]);
+        return Interpret<R>([Result<A>.Box(a)]);
     }
 
     internal override int Run(Source a, Source? b, int from, int to, Array results)
@@ -260,11 +264,14 @@ internal sealed class Compiled<A, B, R>(LambdaCode code, Runtime.Closure closure
         bool done = false;
         try
         {
-            var result = run(Values, a, b, ref done);
-            if (done) return result;
+            if (Result<A>.IsValid(a) && Result<B>.IsValid(b))
+            {
+                var result = run(Values, a, b, ref done);
+                if (done) return result;
+            }
         }
         catch (Exception e) when (e is not OperationCanceledException) { }
-        return Interpret<R>([a!, b!]);
+        return Interpret<R>([Result<A>.Box(a), Result<B>.Box(b)]);
     }
 
     internal override int Run(Source a, Source? b, int from, int to, Array results)

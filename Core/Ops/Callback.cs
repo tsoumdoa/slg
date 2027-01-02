@@ -25,21 +25,18 @@ internal static class Callback
             && Find(function, 1, Parameters[0], Parameters.ElementAtOrDefault(1), Signature.ReturnType, always: true) is { } code
             ? (T)Delegate.CreateDelegate(typeof(T), code, "Invoke") : null;
 
+        // The function sees language values, so arguments are wrapped as if they were results.
         private static Func<object, T> Build()
         {
+            const BindingFlags hidden = BindingFlags.NonPublic | BindingFlags.Static;
             var function = Expression.Parameter(typeof(object), "function");
             var parameters = Parameters.Select(p => Expression.Parameter(p)).ToArray();
             var call = Expression.Call(
-                typeof(Callback).GetMethod(nameof(Call), BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(Signature.ReturnType),
-                function, Expression.NewArrayInit(typeof(object), parameters.Select(Box)));
+                typeof(Callback).GetMethod(nameof(Call), hidden)!.MakeGenericMethod(Signature.ReturnType), function,
+                Expression.NewArrayInit(typeof(object), parameters.Select(p =>
+                    Expression.Call(typeof(Result<>).MakeGenericType(p.Type).GetMethod(nameof(Result<int>.Box), hidden)!, p))));
             return Expression.Lambda<Func<object, T>>(Expression.Lambda<T>(call, parameters), function).Compile();
         }
-
-        private static Expression Box(ParameterExpression p) => p.Type == typeof(int)
-            ? Expression.Convert(Expression.Convert(p, typeof(double)), typeof(object))
-            : p.Type.IsArray && p.Type != typeof(object[])
-                ? Expression.Invoke(Expression.Constant(Conversions.Rules(p.Type).Box), p)
-            : Expression.Convert(p, typeof(object));
     }
 
     /// <summary>Compiled code for a function and the types of its arguments, or null when interpreting is the
@@ -64,8 +61,15 @@ internal static class Callback
     private static T Call<T>(object function, object[] args) => Read<T>(Invoke(function, args));
 
     /// <summary>A result as the type the operation expects.</summary>
-    internal static T Read<T>(object value) => Arg<T>.Read(value, true, out var result) ? result
-        : throw new ArgumentException($"The function must return {Conversions.NameOf(typeof(T))}, received {Conversions.KindOf(value)}.");
+    internal static T Read<T>(object value)
+    {
+        // Nothing is matched around a result, so a list can be one too.
+        if (typeof(T) == typeof(object)) return (T)value;
+        // The operation keeps what this converts to, so only the garbage collector knows when it ends.
+        var attempt = new Attempt(default, converts: true);
+        return Arg<T>.Read(value, ref attempt, out var result) ? result
+            : throw new ArgumentException($"The function must return {Conversions.NameOf(typeof(T))}, received {Conversions.KindOf(value)}.");
+    }
 
     /// <summary>Call a Native or Raw value, matching lists around a Native one.</summary>
     internal static object Invoke(object function, object[] args)
