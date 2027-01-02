@@ -18,12 +18,11 @@ internal static class FaceOps
             [Brep brep] => Explode(brep),
             [Mesh mesh] => Explode(mesh),
             [Box box] => Explode(box),
-            _ => throw new ArgumentException("Expected explode(brep), explode(mesh) or explode(box). Use solid_extrude for a capped profile.")
+            _ => throw new ArgumentException("Expected explode(curve), explode(brep), explode(mesh) or explode(box). Use solid_extrude for a capped profile.")
         });
         lib[".normal"] = (Native)(args => args switch
         {
             [Surface surface] => GeometrySolveCache.Normal(surface, RepresentativeNormal),
-            [Rectangle3d r] => r.Plane.ZAxis,
             [Brep b] when b.Faces.Count == 1 => GeometrySolveCache.Normal(b, static brep => RepresentativeNormal(brep.Faces[0])),
             [Brep] => throw new ArgumentException("Use .faces.normal for the normals of a multi-face Brep."),
             [Mesh m] when m.Faces.Count == 1 => GeometrySolveCache.Normal(m, static mesh => MeshNormal(mesh, mesh.Faces[0])),

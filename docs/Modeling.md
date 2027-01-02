@@ -26,6 +26,33 @@ The marks lie at 0, 2, 4 and 5 meters. The two spans measure 1.25 and 3.75 meter
 
 A **profile** can be a line, rectangle, circle, arc, ellipse or curve. Parameter fractions follow the profile domain, so a quarter of the parameter range can cover more or less than a quarter of its length.
 
+## Draw and edit freeform curves
+
+```slg
+rail = interpolate([origin, point(3m, 2m, 1m), point(6m, 0, 2m)])
+out {
+  rail: rail,
+  ribs: frames(rail, 12) |> map(f -> circle(f, 200mm)),
+  between: tween(circle(1m), rec(4m, 3m), 0.5)
+}
+```
+
+| Call | What comes back |
+| --- | --- |
+| `polyline(points[, closed])` | Straight lines. Points that repeat the one before are left out. |
+| `bezier(points)`, `nurbs(points[, degree][, closed])` | Smooth curves pulled towards their points. |
+| `interpolate(points[, closed])` | A smooth curve through all points. |
+| `helix(radius, pitch, turns)`, `catenary(start, end, length)` | A spiral, and a hanging chain of a given length. |
+| `turtle(commands, angle, step)` | Lines drawn by text commands such as `F[+F]F`. |
+| `tangent_at(curve, t)`, `curvature_at(curve, t)`, `frame_at(curve, t)` | The direction, the bend and an upright plane across the curve. |
+| `frames(curve, count)` | Planes at the points of `divide` that turn as little as possible. |
+| `closest_parameter(curve, point)` | The `t` of the closest place, for `point_at` or `split_curve`. |
+| `extend_curve(curve, start, end)` | A longer curve. Arcs keep their radius, other curves continue straight. |
+| `rebuild(curve, count)`, `simplify_curve(curve, tolerance)`, `smooth_curve(polyline[, count])` | A smooth curve with fewer points, a polyline with fewer points, and a polyline with its corners cut. |
+| `explode(curve)`, `curve.vertices` | The parts between corners, and the corners or control points. |
+
+`t` is the curve's own parameter from 0 to 1. Every side of a polyline or a rectangle takes an equal share of it. `divide`, `divide_length`, `point_at_length` and `.mid` measure along the curve instead.
+
 ## Round and offset a footprint
 
 ```slg
@@ -38,10 +65,36 @@ out { profile: outline, curves: edges, hits: intersections(crossing, outline) }
 ```
 
 - `fillet(profile, radius[, tolerance])` rounds corners with a positive radius and a one-degree angular tolerance. Try a smaller radius if adjacent corners compete for space.
-- `offset(profile, distance[, plane][, tolerance])` returns a list of curves with sharp offset corners. The sign depends on curve direction and plane orientation. Reverse the sign to change sides. The distance must be nonzero. Lines default to world XY, so pass a parallel plane for tilted lines. Supplying a plane sets orientation and preserves the profile's elevation.
+- `offset(outline, distance[, corner])` returns a list, because an outline can split into several or vanish. A closed outline grows with a positive distance and shrinks with a negative one, whatever its direction. Corners are `"miter"`, `"round"` or `"bevel"`. A miter reaches at most four distances from its corner. An open curve moves to its side, which depends on its direction, so reverse the sign to change sides. For open and freeform curves you can add a tolerance, a plane, or a plane and a tolerance. A tilted line needs its own plane.
 - `join_curves(profiles[, tolerance])` joins adjacent segments in each innermost list or branch. Disconnected groups can yield several curves. For example, `join_curves(split_curve(line(origin, point(2m, 0)), 0.5))` returns a list containing one joined curve.
 
 In signatures, square brackets mark optional arguments. Omit the brackets when calling the function. For calls that accept a fitting tolerance, the default is **0.01 mm** converted to model units. An explicit tolerance must be a positive finite length. It can differ from Rhino's document tolerance.
+
+## Combine outlines
+
+```slg
+plan = difference(rec(12m, 8m), rec(point(5m, 3m), 2m, 2m))
+walls = [line(point(6m, 0), point(6m, 8m)), line(point(0, 4m), point(12m, 4m))]
+rooms = split_region(plan, walls)
+out { rooms: rooms, floors: offset(rooms, -100mm), lines: hatch(plan, 200mm, 45deg) }
+```
+
+These operations work on closed outlines in one plane: polylines, rectangles, circles and other closed curves. A list of outlines describes one area, and an outline inside another one is a hole. Results are lists of polylines. Outer outlines run counterclockwise and each is followed by its holes, which run clockwise. Circles and curves are divided into 256 sides per turn or finer.
+
+| Call | What comes back |
+| --- | --- |
+| `union(outlines)` | The outline around all of them. Everything inside any outline is filled. |
+| `union(a, b)`, `difference(a, b)`, `intersection(a, b)` | The combined area. Each side is one outline or a list. Nothing left gives an empty list. |
+| `offset_region(outlines, distance[, corner])` | The area grown on all sides, or shrunk with a negative distance. Holes shrink when it grows, and outlines that meet become one. |
+| `area(outlines)` | The area without its holes, as a number. |
+| `split_region(outlines, cutters)` | One outline per piece. A cutter that stops inside the area does not divide it. |
+| `contains(outlines, point)` | True inside and on the edge. The height above the plane does not matter. |
+| `hatch(outlines, spacing[, angle])` | Lines in drawing order. They line up between regions in the same plane. |
+| `convex_hull(points)`, `fit_rectangle(points)` | The tightest outline and the smallest rectangle around points. |
+
+Corners closer than 0.01 mm count as one, or closer than a millionth of the size for small shapes. So shapes that were drawn to share an edge join without slivers, and gaps or strips thinner than that disappear.
+
+`offset` moves every outline in a list on its own, and `.area` and `.center` measure one outline each. For a region with holes use `offset_region` and `area`.
 
 ## Loft, sweep and fill
 
@@ -92,7 +145,7 @@ The cutter extends beyond both faces to avoid coincident caps. The expected rema
 
 - `solid_extrude(profile, vector[, tolerance])` returns one closed Brep. Use a closed planar profile and a vector whose component normal to the profile exceeds the tolerance in magnitude.
 - `cap(surfaceOrBrep[, tolerance])` closes planar openings and requires a solid result. For example, `circle(1m) |> extrude(:Z * 2m) |> cap()` produces a capped cylinder as a Brep.
-- `union(a, b[, tolerance])`, `difference(a, b[, tolerance])` and `intersection(a, b[, tolerance])` accept closed Breps, boxes, spheres and finite cylinders. Each pair returns a **list of Breps**. Intersection or subtraction can leave zero pieces. Failed geometry calculations raise an error.
+- For solids, `union(a, b[, tolerance])`, `difference(a, b[, tolerance])` and `intersection(a, b[, tolerance])` accept closed Breps, boxes, spheres and finite cylinders. Each pair returns a **list of Breps**. Intersection or subtraction can leave zero pieces. Failed geometry calculations raise an error.
 - Use `.solid` to check a Brep before reading `.volume`. Use singular `intersection` for solid pieces and plural `intersections` for profile hits.
 
 ## Build and edit a mesh

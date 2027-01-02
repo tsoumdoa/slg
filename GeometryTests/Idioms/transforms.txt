@@ -184,3 +184,24 @@ solid_extrude(rec(2, 3), :Z) |> orient(world_yz)
 
 polygon(2, 6) |> move(:Z, 3) |> scale(2)
 => native: Curve
+
+## Every kind of curve follows a transform
+bezier([origin, point(2, 4), point(4, 0)]) |> move(:Z * 3) |> point_at(0.5)
+=> (2, 2, 3)
+
+interpolate([origin, point(3, 1), point(6, 0)]) |> scale(2) |> .end
+=> (12, 0, 0)
+
+slot = rec(6, 4) |> fillet(1)
+[slot.length, (slot |> rotate(30deg)).length, (slot |> scale(2)).length] |> round(4)
+=> [18.2832, 18.2832, 36.5664]
+
+rec(6, 4) |> fillet(1) |> scale(2, 1, 1) |> bounds() |> .width
+=> 12
+
+arc(2, 90deg) |> scale(1, 0.5, 1) |> map(a -> [a.start, a |> point_at(1)])
+=> [[(2, 0, 0), (0, 1, 0)]]
+
+## A wire that stands on the ground casts a shadow without its post
+polyline([point(0, 0, 3), origin, point(4, 0), point(4, 3)]) |> fillet(0.5) |> project(world_xy) |> .length |> round(4)
+=> 6.7854

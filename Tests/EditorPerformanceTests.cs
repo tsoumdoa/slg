@@ -48,9 +48,9 @@ public sealed class EditorPerformanceTests
         Assert.Equal("filter(items, predicate) → List", Editing.Signature("in { filter: Number }\nfilter("));
 
         // Line-preserving and same-type overloads still inspect receiver type.
-        Assert.Equal("trim(from, to) → Line   0 ≤ from < to ≤ 1",
+        Assert.Equal("trim(from, to) → Line",
             Editing.Signature("line(origin, point(1, 0)) |> trim("));
-        Assert.Equal("trim(from, to) → Curve   0 ≤ from < to ≤ 1",
+        Assert.Equal("trim(from, to) → Curve",
             Editing.Signature("circle(2) |> trim("));
         Assert.Equal("lerp(b: Point, t) → Point", Editing.Signature("origin |> lerp("));
 
@@ -64,7 +64,7 @@ public sealed class EditorPerformanceTests
     {
         Assert.Contains("if(condition, then, else) → value", Editing.Complete("if(a == 1, i"));
         Assert.Equal("if(condition, then, else) → value", Editing.Signature("if(a <= 2 and b != 3, "));
-        Assert.Equal("interval(a, b) → Interval", Editing.Signature("interval(1, "));
+        Assert.Equal("interval(start, end) → Interval", Editing.Signature("interval(1, "));
         Assert.Contains("width", Editing.Complete("in { width: Number }\nwid"));
         Assert.Empty(Editing.Complete("in { wid"));
         Assert.Empty(Editing.Complete("out { a: 1, wid"));

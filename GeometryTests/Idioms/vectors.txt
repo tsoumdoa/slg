@@ -37,7 +37,7 @@ project_vector(:X, :X * 0)
 
 ## A point has only its own properties
 [origin, point(3, 4)].length
-=> error: .length: Expected a va
+=> error: Received Point.
 
 ## Angles
 degrees(angle(:X, [:Y, -:Y, -:X]))
