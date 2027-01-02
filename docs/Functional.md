@@ -63,6 +63,7 @@ Groups follow the first appearance of each key. This example gives counts `[2, 1
 - `flat_map([1, 2], x -> [x, -x])` gives `[1, -1, 2, -2]`. A callback must return a list. Only one level is removed.
 - `fold`, `scan`, `pairwise`, `group_by` and `flat_map` restart at every branch. Empty branches survive. An empty fold returns its seed and an empty scan returns a one-item list containing the seed.
 - `zip` and `concat` require identical addresses on two trees. A plain list is reused for each branch of a tree. Choose `match_parent` explicitly to look up the closest ancestor.
+- `merge_branches(a, b)` joins branches with the same address and keeps the others. `flip(tree)` turns the items at each position into a branch.
 
 ## Name and order a grid of columns
 

@@ -9,8 +9,7 @@ internal static partial class TextKit
     internal static readonly Op[] All =
     [
         new("text", "Write a number or boolean as text.", "text(42)",
-            (object value) => Write(value))
-            { Shows = ["(value: Text|Number|Boolean) → Text"] },
+            (double value) => Write(value), (string value) => value, (bool value) => value ? "true" : "false"),
         new("number", "Read text as a number.", "number(\"3.14\")",
             (string text) => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) ? n
                 : throw new ArgumentException($"\"{Short(text)}\" is not a number. Use numbers to find the numbers inside a text.")),
