@@ -41,11 +41,11 @@ public sealed class EditorPerformanceTests
         const string priorCall = "xs = [1, 2, 3]\nkept = xs |> filter(n -> n > 1)\nfilter(kept, ";
         Assert.Equal("filter(items, predicate) → List", Editing.Signature(priorCall));
 
-        // Actual local bindings, lambda parameters and input sockets DO shadow builtins.
-        Assert.Null(Editing.Signature("filter = 1\nfilter("));
+        // Your own functions replace a built-in. Data with the same name does not.
+        Assert.Equal("filter(items, predicate) → List", Editing.Signature("filter = 1\nfilter("));
         Assert.Equal("filter(a: Number)", Editing.Signature("filter = (a: Number) -> a\nfilter("));
-        Assert.Equal("map(items, function) → List", Editing.Signature("map([1, 2], filter -> filter("));
-        Assert.Null(Editing.Signature("in { filter: Number }\nfilter("));
+        Assert.Equal("filter(items, predicate) → List", Editing.Signature("map([1, 2], filter -> filter("));
+        Assert.Equal("filter(items, predicate) → List", Editing.Signature("in { filter: Number }\nfilter("));
 
         // Line-preserving and same-type overloads still inspect receiver type.
         Assert.Equal("trim(from, to) → Line   0 ≤ from < to ≤ 1",

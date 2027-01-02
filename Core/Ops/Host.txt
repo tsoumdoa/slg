@@ -1,0 +1,99 @@
+Written by GeometryTests from Grasshopper/Ops. Do not edit.
+
+types
+  Brep: Box Sphere Cylinder Surface
+  Curve: Line Circle Arc Ellipse Rectangle
+  Geometry: Line Curve Arc Ellipse Rectangle Circle Plane Point Surface Brep Mesh Box Sphere Cylinder
+  Plane: Point
+  Point: Vector
+  Vector: Point
+
+*
+  Multiply per coordinate.
+  vector(1, 2) * 3
+  (a: Vector, n) → Vector
+  (n, a: Vector) → Vector
+  (a: Point, n) → Point
+  (n, a: Point) → Point
+  (a: Vector, b: Vector) → Vector
+  (a: Point, b: Point) → Point
+  (a: Point, b: Vector) → Point
+  (a: Vector, b: Point) → Point
+
++
+  Add per coordinate.
+  point(1, 2) + vector(3, 0)
+  (a: Point, b: Vector) → Point
+  (a: Vector, b: Vector) → Vector
+  (a: Point, b: Point) → Point
+  (a: Vector, b: Point) → Point
+  (a: Point, n) → Point
+  (a: Vector, n) → Vector
+  (n, a: Point) → Point
+  (n, a: Vector) → Vector
+
+-
+  Subtract per coordinate. One point minus another is the vector between them.
+  point(5, 5) - point(2, 1)
+  (a: Point, b: Point) → Vector
+  (a: Point, b: Vector) → Point
+  (a: Vector, b: Vector) → Vector
+  (a: Vector, b: Point) → Point
+  (a: Point, n) → Point
+  (a: Vector, n) → Vector
+  (n, a: Point) → Point
+  (n, a: Vector) → Vector
+  (a: Vector) → Vector
+  (a: Point) → Point
+
+.x
+  The first coordinate, or the x axis of a plane.
+  point(3, 4, 5).x
+  (point: Point) → Number
+  (vector: Vector) → Number
+  (plane: Plane) → Vector
+
+.y
+  The second coordinate, or the y axis of a plane.
+  point(3, 4, 5).y
+  (point: Point) → Number
+  (vector: Vector) → Number
+  (plane: Plane) → Vector
+
+.z
+  The third coordinate, or the normal of a plane.
+  point(3, 4, 5).z
+  (point: Point) → Number
+  (vector: Vector) → Number
+  (plane: Plane) → Vector
+
+/
+  Divide per coordinate.
+  vector(3, 6) / 3
+  (a: Vector, n) → Vector
+  (a: Point, n) → Point
+  (n, a: Vector) → Vector
+  (n, a: Point) → Point
+  (a: Vector, b: Vector) → Vector
+  (a: Point, b: Point) → Point
+  (a: Point, b: Vector) → Point
+  (a: Vector, b: Point) → Point
+
+point
+  A position in space. Without z it lies on the world XY plane.
+  point(1m, 2m, 3m)
+  (x, y, [z = 0]) → Point
+  (vector: Vector) → Point
+
+polygon
+  Draw a regular polygon inside a circle of the given radius.
+  polygon(2m, 6)
+  (radius, sides) → Curve
+  (plane: Plane, radius, sides) → Curve
+
+vector
+  A direction with a length, from its coordinates or from one point to another.
+  vector(1m, 2m)
+  (x, y, [z = 0]) → Vector
+  (point: Point) → Vector
+  (from: Point, to: Point) → Vector

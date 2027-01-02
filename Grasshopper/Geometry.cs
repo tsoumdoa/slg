@@ -37,47 +37,6 @@ public static class Geometry
             ["y"] = Vector3d.YAxis,
             ["z"] = Vector3d.ZAxis,
             ["origin"] = Point3d.Origin,
-            ["point"] = (Native)(args => args switch
-            {
-                [double x, double y] when Finite(x, y) => new Point3d(x, y, 0),
-                [double x, double y, double z] when Finite(x, y, z) => new Point3d(x, y, z),
-                _ => throw Expected("point(x, y[, z])")
-            }),
-            ["vector"] = (Native)(args => args switch
-            {
-                [double x, double y] when Finite(x, y) => new Vector3d(x, y, 0),
-                [double x, double y, double z] when Finite(x, y, z) => new Vector3d(x, y, z),
-                _ => throw Expected("vector(x, y[, z])")
-            }),
-            [".x"] = Coordinate(0),
-            [".y"] = Coordinate(1),
-            [".z"] = Coordinate(2),
-            ["+"] = (Native)(args => args switch
-            {
-                [Point3d p, Vector3d v] => p + v,
-                [Vector3d v, Point3d p] => p + v,
-                [Vector3d a, Vector3d b] => a + b,
-                _ => throw Expected("point + vector or vector + vector")
-            }),
-            ["-"] = (Native)(args => args switch
-            {
-                [Vector3d v] => -v,
-                [Point3d p, Vector3d v] => p - v,
-                [Point3d a, Point3d b] => a - b,
-                [Vector3d a, Vector3d b] => a - b,
-                _ => throw Expected("point - vector, point - point or vector - vector")
-            }),
-            ["*"] = (Native)(args => args switch
-            {
-                [Vector3d v, double n] => v * n,
-                [double n, Vector3d v] => v * n,
-                _ => throw Expected("vector * number or number * vector")
-            }),
-            ["/"] = (Native)(args => args switch
-            {
-                [Vector3d v, double n] when n != 0 => v / n,
-                _ => throw Expected("vector / nonzero number")
-            }),
             ["circle"] = (Native)(args => args switch
             {
                 [double r] when r > 0 && double.IsFinite(r) => new Circle(Point3d.Origin, r),
@@ -151,11 +110,6 @@ public static class Geometry
             })
         };
 
-        lib["type_of"] = (Native)(args => args is [var value]
-            ? TypeName(value.GetType()) ?? "Unknown" : throw Expected("type_of(value)"));
-        lib["is_type"] = (Native)(args => args is [var value, string name]
-            ? SlgTypes.Is(TypeName(value.GetType()), name)
-            : throw Expected("is_type(value, typeName)"));
         VectorOps.Register(lib);
         PlaneOps.Register(lib);
         ShapeOps.Register(lib);
@@ -167,7 +121,40 @@ public static class Geometry
         SolidOps.Register(lib);
         MeshOps.Register(lib);
         FaceOps.Register(lib);
+        foreach (var (name, value) in lib.ToArray()) lib[name] = ForRhino(value);
+        lib["type_of"] = (Native)(args => args is [var value]
+            ? TypeName(value.GetType()) ?? "Unknown" : throw Expected("type_of(value)"));
+        lib["is_type"] = (Native)(args => args is [var value, string name]
+            ? SlgTypes.Is(TypeName(value.GetType()), name)
+            : throw Expected("is_type(value, typeName)"));
+        // Declared operations come first. An older function of the same name still serves the types that no
+        // declaration takes.
+        var units = new Units(modelUnitsPerMeter);
+        foreach (var op in Catalog.HostOps(lib)) lib[op.Name] = op.Bind(units, lib.GetValueOrDefault(op.Name) as Delegate);
         return lib.ToFrozenDictionary(StringComparer.Ordinal);
+    }
+
+    // The functions registered above only know Rhino's own curves and meshes.
+    private static object ForRhino(object value)
+    {
+        return value switch
+        {
+            Native native => (Native)(args => native(Convert(args))),
+            Raw raw => (Raw)(args => raw(Convert(args))),
+            _ => value
+        };
+
+        static object[] Convert(object[] items) => Array.Exists(items, IsManaged) ? Array.ConvertAll(items, Item) : items;
+        static bool IsManaged(object item) => item is PolyPath or PolyMesh || item is object[] items && Array.Exists(items, IsManaged)
+            || item is Tree tree && tree.Branches.Values.Any(branch => Array.Exists(branch, IsManaged));
+        static object Item(object item) => item switch
+        {
+            PolyPath path => path.ToCurve(),
+            PolyMesh mesh => mesh.ToMesh(),
+            object[] items => Convert(items),
+            Tree tree => new Tree(tree.Branches.Select(branch => KeyValuePair.Create(branch.Key, Convert(branch.Value)))),
+            _ => item
+        };
     }
 
     internal static string? TypeName(Type? type)
@@ -179,7 +166,8 @@ public static class Geometry
         if (type == typeof(Transform)) return "Transform";
         if (type == typeof(Color)) return "Color";
         if (type == typeof(string)) return "Text";
-        if (typeof(Mesh).IsAssignableFrom(type)) return "Mesh";
+        if (typeof(Mesh).IsAssignableFrom(type) || type == typeof(PolyMesh)) return "Mesh";
+        if (type == typeof(PolyPath)) return "Curve";
         if (typeof(Brep).IsAssignableFrom(type)) return "Brep";
         if (type == typeof(Sphere)) return "Sphere";
         if (type == typeof(Cylinder)) return "Cylinder";
@@ -250,13 +238,6 @@ public static class Geometry
         args is [var value] ? read(value) ?? throw Expected($"a valid .{name} receiver, got {TypeName(value.GetType()) ?? value.GetType().Name}")
             : throw Expected($".{name} without arguments");
 
-    private static Native Coordinate(int index) => args => args switch
-    {
-        [Point3d p] => p[index],
-        [Vector3d v] => v[index],
-        _ => throw Expected("a point or vector for coordinate access")
-    };
-
     private static object Move(object[] args)
     {
         if (args is not [var geometry, Vector3d v] || !v.IsValid)
@@ -300,7 +281,29 @@ public static class Geometry
         Ellipse ellipse => ellipse.ToNurbsCurve() ?? throw Expected("a valid ellipse"),
         Rectangle3d rectangle => new PolylineCurve(rectangle.ToPolyline()),
         Line line => new LineCurve(line),
+        PolyPath path => path.ToCurve(),
         _ => throw Expected("a curve, circle, rectangle, line, arc or ellipse")
+    };
+
+    /// <summary>The value as a polyline, or null when it is curved.</summary>
+    internal static PolyPath? AsPath(object profile) => profile switch
+    {
+        PolyPath path => path,
+        Line line => new PolyPath([line.From, line.To]),
+        Rectangle3d r => new PolyPath([r.Corner(0), r.Corner(1), r.Corner(2), r.Corner(3), r.Corner(0)]),
+        Curve curve when curve.TryGetPolyline(out var points) => new PolyPath([.. points]),
+        _ => null
+    };
+
+    /// <summary>A new Brep for a box, sphere, cylinder or surface. The caller owns it.</summary>
+    internal static Brep? AsBrep(object shape) => shape switch
+    {
+        Box box => Brep.CreateFromBox(box),
+        Sphere sphere => Brep.CreateFromSphere(sphere),
+        Cylinder cylinder when cylinder.IsFinite => Brep.CreateFromCylinder(cylinder, true, true),
+        BrepFace face => face.DuplicateFace(false),
+        Surface surface => surface.ToBrep(),
+        _ => null
     };
 
     internal static T WithCurve<T>(object profile, Func<Curve, T> evaluate)

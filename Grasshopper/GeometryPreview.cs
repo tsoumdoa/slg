@@ -151,6 +151,16 @@ internal sealed class GeometryPreview
                 case Curve curve:
                     CurvePath(curve);
                     break;
+                case PolyPath path:
+                    Path(path.Points.Length <= MaxPoints ? path.Points : path.Points[..MaxPoints]);
+                    break;
+                case PolyMesh mesh:
+                    for (int i = 0; i < mesh.Faces.Length && !Full; i += 4)
+                    {
+                        Point3d V(int j) => mesh.Vertices[mesh.Faces[i + j]];
+                        Path(V(0), V(1), V(2), V(3), V(0));
+                    }
+                    break;
                 case Brep brep:
                     int edgeCount = Math.Min(brep.Edges.Count, MaxPoints / 32);
                     for (int i = 0; i < edgeCount && !Full; i++) CurvePath(brep.Edges[i]);

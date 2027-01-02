@@ -9,6 +9,7 @@ public static class ExpansionBudget
     // Zero means outside evaluation. An exhausted allowance must stay active.
     [ThreadStatic] private static long remainingPlusOne;
     internal static long Remaining => remainingPlusOne - 1;
+    internal static bool Active => remainingPlusOne != 0;
     internal const long Limit = 2_000_000;
 
     internal static Scope Enter()
@@ -22,11 +23,14 @@ public static class ExpansionBudget
     {
         public void Dispose()
         {
-            if (owner) remainingPlusOne = 0;
+            if (!owner) return;
+            remainingPlusOne = 0;
+            Derived.Clear();
         }
     }
 
-    /// <summary>Reserve output slots before an operation expands a collection.</summary>
+    /// <summary>Count output slots before an operation expands a collection. What a typed operation returns is
+    /// counted for it.</summary>
     public static void Reserve(long count)
     {
         if (remainingPlusOne == 0) return;
@@ -34,7 +38,8 @@ public static class ExpansionBudget
         remainingPlusOne -= count;
     }
 
-    internal static void Check(long count)
+    /// <summary>Refuse a count that no result can hold, before allocating for it.</summary>
+    public static void Check(long count)
     {
         if (remainingPlusOne != 0 && (ulong)count >= (ulong)remainingPlusOne)
             throw new InvalidOperationException("Collection expansion budget exceeded (2,000,000 items per evaluation). Reduce list sizes or branch counts.");

@@ -60,7 +60,7 @@ public sealed record Call(Expr Target, Expr[] Args) : Expr
         "map" or "flat_map" or "group_by" or "pairwise" or "filter" or "sort_by" or "partition" or "indices" or "branches" or "map_index" or "filter_index"
             or "map_branches" or "filter_branches" or "repath" => i == 1,
         "longest" or "shortest" or "cycle" or "strict" or "match_parent" or "fold" or "scan" => i == 2,
-        _ => false
+        _ => Catalog.IsCallback(operation, i)
     };
     internal bool IsPipe { get; init; }
     internal bool IsCache { get; init; }

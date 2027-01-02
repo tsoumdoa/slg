@@ -16,7 +16,7 @@ public static partial class Editing
 
     // An abstract value is a leaf type or a closure over other abstract values.
     // No host objects or runtime delegates participate in this interpreter.
-    internal sealed class TypeProbe(IReadOnlyDictionary<string, string>? types, bool probing = false,
+    internal sealed partial class TypeProbe(IReadOnlyDictionary<string, string>? types, bool probing = false,
         Action<Expr, int, string>? observe = null, Action<Lambda, string>? declaredReturn = null)
     {
         internal const string Cursor = "__slg_completion_receiver__";
@@ -138,7 +138,7 @@ public static partial class Editing
                 "Point3d" => "Point", "Vector3d" => "Vector", "Rectangle3d" => "Rectangle",
                 "Double" or "Integer" or "Int32" => "Number", "String" => "Text",
                 "Number" or "Boolean" or "Text" or "Surface" or "Transform" or "Geometry" => token,
-                _ => MemberSets.ContainsKey(token) ? token : ""
+                _ => Known.HasMembers(token) ? token : ""
             };
         }
 
@@ -183,7 +183,7 @@ public static partial class Editing
                             "pi" or "meter" => "Number",
                             "true" => new Hint("Boolean", Truth: true),
                             "false" => new Hint("Boolean", Truth: false),
-                            _ => new Hint("", (probe, args) => probe.Invoke(name.Id, args), Shape: SignaturesByName.ContainsKey(name.Id) ? "Function" : "")
+                            _ => new Hint("", (probe, args) => probe.Invoke(name.Id, args), Shape: IsFunction(name.Id) ? "Function" : "")
                         };
                     case Items items:
                         int itemCount = items.Values.Length;
@@ -245,19 +245,19 @@ public static partial class Editing
                         }
                         return new Hint("", Apply, lambda, "Function");
                     case Call call:
-                        // Mirror runtime function resolution for geometry names
-                        // that double as sockets, including built-in callback slots.
+                        // Mirror the runtime: data never hides a function where one is called.
                         Hint Function(Expr expr)
                         {
-                            if (expr is Name { Id: "offset" or "plane" or "mesh" } builtin
-                                && env.TryGetValue(builtin.Id, out var data) && data.Kind != "Function")
+                            if (expr is Name builtin && env.TryGetValue(builtin.Id, out var data)
+                                && data.Kind != "Function" && IsFunction(builtin.Id))
                                 return Visit(expr, env.Remove(builtin.Id), target: true);
                             return Visit(expr, env, target: true);
                         }
                         var target = Function(call.Target);
                         var args = new Hint[call.Args.Length];
                         for (int i = 0; i < args.Length; i++)
-                            args[i] = call.IsCallback(i) && call.Target is Name op && !env.ContainsKey(op.Id)
+                            args[i] = call.IsCallback(i) && call.Target is Name op
+                                && (!env.TryGetValue(op.Id, out var own) || own.Kind != "Function" && IsFunction(op.Id))
                                 ? Function(call.Args[i]) : Visit(call.Args[i], env);
                         return target.Apply?.Invoke(this, args) ?? new Hint("");
                     default: return "";
@@ -316,11 +316,8 @@ public static partial class Editing
             if (name.StartsWith('.'))
             {
                 string member = name[1..];
-                if (a.Length != 0 && (!MemberSets.TryGetValue(a, out var valid) || !valid.Contains(member))) return "";
-                if (!AllMembers.Contains(member)) return "";
                 // Mesh topology and trimmed Brep faces have different ranks and leaf types.
-                if (member == "faces" && a == "") return "";
-                string type = MemberType(member, a);
+                if (Known.MemberType(member, a) is not string type || type.Contains(" or ")) return "";
                 int brackets = 0;
                 for (int i = 0; i < type.Length; i++)
                     if (type[i] == '[') brackets++;
@@ -328,6 +325,13 @@ public static partial class Editing
                 return new Hint(Leaf(type), Shape: first.Shape == "Tree" ? "Tree" :
                     rank > 0 ? "List" : "", Nested: Math.Max(0, rank - 1));
             }
+            if (first is { Shape: "List", Count: 0 } && args.Length == 1 &&
+                name is "first" or "last" or "average" or "min" or "max") return new Hint("", Shape: "List", Length: 0);
+            // The host declares how operators treat its own types.
+            static bool IsBasic(string type) => type is "" or "Number" or "Text" or "Boolean";
+            if (Catalog.Current.ByName.TryGetValue(name, out var op)
+                && (char.IsAsciiLetter(name[0]) || !IsBasic(a) || !IsBasic(b))
+                && Invoke(op, args) is Hint declared) return declared;
             static int? Added(int? left, int? right) =>
                 left is int m && right is int n && m <= int.MaxValue - n ? m + n : null;
             int? count = first.Count;
@@ -352,8 +356,6 @@ public static partial class Editing
                     .Wrapped("List", args[1].Integer).Wrapped("List", first.Integer);
             if (name is "filter" or "sort_by" or "group_by" or "indices" or "partition" && args.Length == 2)
                 predicate = args[1].Apply?.Invoke(this, [first.Item]); // Visit a cursor inside a predicate/key.
-            if (first.Shape == "List" && count == 0 && args.Length == 1 &&
-                name is "first" or "last" or "average" or "min" or "max") return new Hint("", Shape: "List", Length: 0);
             if (name is "first" or "last" or "at")
             {
                 var selected = name == "first" || (name == "at" && args.Length == 2 && args[1].Integer == 0) ? first.Head : first.Item;
@@ -463,10 +465,10 @@ public static partial class Editing
                 "plane" => "Plane", "interval" => "Interval", "arc" => "Arc", "ellipse" => "Ellipse",
                 "sphere" => "Sphere", "box" or "bounds" or "bounds_all" => "Box", "cylinder" => "Cylinder",
                 "translation" or "scaling" or "compose" => "Transform", "rgb" => "Color",
-                "point" or "point_at" or "divide" or "surface_at" or "local_point" => "Point",
+                "point_at" or "divide" or "surface_at" or "local_point" => "Point",
                 "normal_at" or "unit" or "amplitude" or "cross" or "project_vector" => "Vector",
                 "distance" or "angle" or "dot" => "Number",
-                "line" => "Line", "vector" => "Vector", "rec" => "Rectangle", "circle" => "Circle",
+                "line" => "Line", "rec" => "Rectangle", "circle" => "Circle",
                 "extrude" or "subdivide_uv" => "Surface",
                 "polyline" or "offset" or "join_curves" or "fillet" => "Curve",
                 "trim" or "reverse_curve" or "split_curve" => a == "Line" ? "Line" : "Curve",
@@ -477,12 +479,6 @@ public static partial class Editing
                 "len" or "sum" or "average" or "paths" => "Number",
                 "==" or "!=" or ">" or "<" or ">=" or "<=" => "Boolean",
                 "+" when a == "Text" && b == "Text" => "Text",
-                "+" when (a,b) is ("Point", "Vector") or ("Vector", "Point") => "Point",
-                "-" when a == "Point" && b == "Vector" => "Point",
-                "-" when a == "Point" && b == "Point" => "Vector",
-                "+" or "-" when a == "Vector" && b == "Vector" => "Vector",
-                "*" when (a,b) is ("Number", "Vector") or ("Vector", "Number") => "Vector",
-                "/" when a == "Vector" && b == "Number" => "Vector",
                 "+" or "-" or "*" or "/" or "%" when a == "Number" && b == "Number" => "Number",
                 "drop" or "mask" or "dispatch" or "partition"
                     or "-u" or "neg" or "move" or "rotate" or "lerp" or "transform" or "tree" or "take" or "chunk"

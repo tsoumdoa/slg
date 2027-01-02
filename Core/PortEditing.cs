@@ -120,7 +120,7 @@ public static class PortEditing
                     throw new FormatException($"{name.Location}: Cannot safely rename the implicit operation '{oldName}'.");
                 edits.Add((at, at + name.Id.Length, at == shorthand ? oldName + ": " + newName : newName));
             }
-            Visit(root, script.ModuleExports.ToImmutableHashSet(), newName, Reference);
+            Visit(root, new LocalNames(script.ModuleExports, []), newName, Reference);
             var declared = script.DeclaredInputs.FirstOrDefault(p => p.Id == oldName);
             if (declared != null)
                 EditRecord(0, tokens.FindIndex(t => t.Text == "}"));
@@ -320,13 +320,13 @@ public static class PortEditing
         && text.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
 
     // Parameters enter scope after their defaults and local names after their initializer.
-    private static void Visit(Expr node, ImmutableHashSet<string> scope, string? target, Action<Name, bool> reference)
+    private static void Visit(Expr node, LocalNames scope, string? target, Action<Name, bool> reference)
     {
         void Walk(Expr value) => Visit(value, scope, target, reference);
         while (node is Let let)
         {
             Walk(let.Value);
-            scope = scope.Add(let.Id);
+            scope = scope.Add(let.Id, let.Value);
             node = let.Body;
         }
         switch (node)
@@ -344,8 +344,8 @@ public static class PortEditing
                 break;
             case Call call:
                 // Geometry functions can share a name with a data socket in callable slots.
-                bool builtin = call.Target is Name op && !scope.Contains(op.Id);
-                static bool Shared(Expr expr) => expr is Name { Id: "offset" or "mesh" or "plane" };
+                bool builtin = call.Target is Name op && !scope.Hides(op.Id);
+                static bool Shared(Expr expr) => expr is Name name && Editing.IsFunction(name.Id);
                 if (!Shared(call.Target)) Walk(call.Target);
                 for (int i = 0; i < call.Args.Length; i++)
                     if (!(builtin && call.IsCallback(i) && Shared(call.Args[i]))) Walk(call.Args[i]);

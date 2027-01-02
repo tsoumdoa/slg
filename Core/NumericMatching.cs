@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("Slg.Tests")]
+[assembly: InternalsVisibleTo("Slg.GeometryTests")]
 
 namespace Slg;
 

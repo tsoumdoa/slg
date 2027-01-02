@@ -16,19 +16,12 @@ internal static class PlaneOps
         lib["plane"] = (Native)(args => args switch
         {
             [Point3d o] => Frame(o, Vector3d.XAxis, Vector3d.YAxis),
-            [Point3d o, Vector3d n] => FromNormal(o, n),
+            [Point3d o, Vector3d n] => VectorMath.Frame(o, n),
             [Point3d o, Vector3d x, Vector3d y] => Frame(o, x, y),
             _ => throw new ArgumentException("Expected plane(origin), plane(origin, normal) or plane(origin, xAxis, yAxis).")
         });
         lib[".origin"] = (Native)(args => args is [Plane p] ? p.Origin :
             throw new ArgumentException("Expected a plane for .origin."));
-        foreach (var key in new[] { ".x", ".y", ".z" })
-        {
-            var previous = (Native)lib[key];
-            lib[key] = (Native)(args => args is [Plane p]
-                ? key switch { ".x" => p.XAxis, ".y" => p.YAxis, _ => p.ZAxis }
-                : previous(args));
-        }
 
         lib["decompose_plane"] = (Native)(args => args is [Plane p]
             ? new object[] { p.Origin, p.XAxis, p.YAxis, p.ZAxis }
@@ -73,40 +66,12 @@ internal static class PlaneOps
     private static Point3d Valid(Point3d point) => point.IsValid ? point :
         throw new ArgumentException("Expected a finite point.");
 
-    // A single normal leaves roll unspecified. Project the next world axis
-    // cyclically after the dominant coordinate, so +X, +Y, +Z give YZ, ZX, XY.
-    private static Plane FromNormal(Point3d origin, Vector3d normal)
-    {
-        var z = VectorOps.Unit(normal);
-        var seed = Math.Abs(z.X) >= Math.Max(Math.Abs(z.Y), Math.Abs(z.Z)) ? Vector3d.YAxis :
-            Math.Abs(z.Y) >= Math.Abs(z.Z) ? Vector3d.ZAxis : Vector3d.XAxis;
-        var y = Vector3d.CrossProduct(z, seed);
-        return Frame(origin, Vector3d.CrossProduct(y, z), y);
-    }
-
-    internal static Plane Frame(Point3d origin, Vector3d xAxis, Vector3d yAxis)
-    {
-        var x = VectorOps.Unit(xAxis);
-        var cross = Vector3d.CrossProduct(x, VectorOps.Unit(yAxis));
-        if (cross.Length < 1e-10) throw new ArgumentException("Plane axes must not be parallel.");
-        var z = VectorOps.Unit(cross);
-        // Set all three axes explicitly so this also works without a running Rhino process.
-        var p = Plane.WorldXY;
-        p.Origin = Valid(origin);
-        p.XAxis = x;
-        p.YAxis = VectorOps.Unit(Vector3d.CrossProduct(z, x));
-        p.ZAxis = z;
-        return p;
-    }
+    internal static Plane Frame(Point3d origin, Vector3d xAxis, Vector3d yAxis) => VectorMath.Frame(origin, xAxis, yAxis);
 
     private static Plane Rotate(Plane plane, double angle, Vector3d axis)
     {
         if (!double.IsFinite(angle)) throw new ArgumentException("Expected a finite rotation angle in radians.");
-        var n = VectorOps.Unit(axis);
-        var (sin, cos) = Math.SinCos(angle);
-        // Rodrigues rotation around a line through the plane's own origin.
-        Vector3d Turn(Vector3d v) =>
-            v * cos + Vector3d.CrossProduct(n, v) * sin + n * ((n * v) * (1 - cos));
-        return Frame(plane.Origin, Turn(plane.XAxis), Turn(plane.YAxis));
+        var n = VectorMath.Unit(axis);
+        return Frame(plane.Origin, VectorMath.Turn(plane.XAxis, n, angle), VectorMath.Turn(plane.YAxis, n, angle));
     }
 }
