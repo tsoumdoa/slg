@@ -1,0 +1,432 @@
+## Making lists
+range(2, 10, 2) |> concat(series(20, 5, 2))
+=> [2, 4, 6, 8, 20, 25]
+
+range([2, 3])
+=> [[0, 1], [0, 1, 2]]
+
+range(1, 5, 0)
+=> error: step must not be zero.
+
+range(0, 3mm, 1mm)
+=> [0, 0.001, 0.002]
+
+series(0, 1, 2.5)
+=> error: count must be a whole number, received 2.5.
+
+repeat([1, 2], 2)
+=> [1, 2, 1, 2]
+
+repeat("wood", 3)
+=> ["wood", "wood", "wood"]
+
+repeat(1, -1)
+=> error: count must not be negative.
+
+repeat(range(1000), 100000)
+=> error: budget exceeded
+
+## The ends of a list. An empty list has none and stays empty
+range(5) |> last()
+=> 4
+
+[first([]), last([])]
+=> [[], []]
+
+first([[1, 2], [3]])
+=> [1, 2]
+
+tree([[1, 2], [3]]) |> first()
+=> {0} [1] {1} [3]
+
+range(5) |> drop(3)
+=> [3, 4]
+
+drop([1, 2], 5)
+=> []
+
+drop([1, 2], -1)
+=> error: count must not be negative.
+
+## A tree of counts gives every branch its own
+drop(tree([[1, 2, 3], [4, 5, 6]]), tree([[1], [2]]))
+=> {0} [2, 3] {1} [6]
+
+## Slices count from the end when negative and never fail
+slice(range(10), 2, 5)
+=> [2, 3, 4]
+
+slice(range(10), -3)
+=> [7, 8, 9]
+
+slice(range(10), 1, -1) |> len()
+=> 8
+
+slice([1, 2, 3], -10, 10)
+=> [1, 2, 3]
+
+slice([1, 2, 3], 2, 1)
+=> []
+
+slice("A-101", 2)
+=> "101"
+
+## A list of texts is sliced as a list. Map to slice every text
+slice(["A-101", "B-202"], 0, 1)
+=> ["A-101"]
+
+["A-101", "B-202"] |> map(name -> slice(name, 0, 1))
+=> ["A", "B"]
+
+slice([1, 2], 0.5)
+=> error: start must be a whole number, received 0.5.
+
+## Taking while a test holds
+[1, 3, 8, 2] |> take_while(n -> n < 5)
+=> [1, 3]
+
+[1, 3, 8, 2] |> drop_while(n -> n < 5)
+=> [8, 2]
+
+take_while([1, 2], n -> n)
+=> error: The function must return Boolean, received Number.
+
+drop_while([1, 2], 3)
+=> error: Expected drop_while(items: Item[], predicate: Item -> Boolean).
+
+range(10) |> take_every(3, 1)
+=> [1, 4, 7]
+
+take_every([1, 2], 2, 5)
+=> []
+
+take_every([1, 2], 0)
+=> error: step must be at least 1.
+
+## Finding items
+["A", "B", "C"] |> find(name -> name > "A")
+=> "B"
+
+find([1, 2], n -> n > 5)
+=> error: Use filter when there may be none.
+
+find_index([4, 7, 9], n -> n > 5)
+=> 1
+
+find_index([1, 2], n -> n > 5)
+=> error: Use indices when there may be none.
+
+index_of(["A", "B", "C"], "C")
+=> 2
+
+index_of(["A", "B", "C"], ["C", "A"])
+=> [2, 0]
+
+find_index([[0, 1], [0, 2]], path -> last(path) == 2)
+=> 1
+
+index_of([1, 2], 3)
+=> error: Use includes to check first.
+
+includes(["A", "B", "C"], "B")
+=> true
+
+includes(["A", "B", "C"], ["C", "D"])
+=> [true, false]
+
+includes([1, 2])
+=> error: Expected includes(items: Item[], item: Item). Received List.
+
+range(10) |> count(n -> n % 3 == 0)
+=> 4
+
+count([1, 2], n -> n)
+=> error: The function must return Boolean
+
+[all([]), any([]), all([true, false]), any([true, false])]
+=> [true, false, false, true]
+
+all([[true, true], [true, false]])
+=> [true, false]
+
+all([true, 1])
+=> error: Expected all(flags: Boolean[]).
+
+## Flags. The last one counts for the rest
+mask(range(5), [true, false])
+=> [0]
+
+dispatch(range(5), [true, false, true])
+=> [[0, 2, 3, 4], [1]]
+
+mask([1, 2], [])
+=> []
+
+mask([1, 2], 1)
+=> error: Expected mask(items: Item[], flags: Boolean[]).
+
+dispatch([1, 2], ["a"])
+=> error: Expected dispatch(items: Item[], flags: Boolean[]).
+
+## Runs of items that belong together
+[1, 2, 11, 12, 3] |> chunk_by(n -> n > 10)
+=> [[1, 2], [11, 12], [3]]
+
+chunk_by([], n -> n)
+=> []
+
+chunk_by([1])
+=> error: Expected chunk_by(items: Item[], key: Item -> Key).
+
+## Comparing lists
+distinct([[0, 1], [0, 1], [2]])
+=> [[0, 1], [2]]
+
+["oak", "ash", "pine"] |> distinct_by(name -> name.length)
+=> ["oak", "pine"]
+
+distinct_by([1, 2])
+=> error: Expected distinct_by(items: Item[], key: Item -> Key).
+
+without([1, 2, 2, 3, 3], [3, 5])
+=> [1, 2, 2]
+
+common([1, 2, 2, 3, 3], [2, 5])
+=> [2, 2]
+
+without([1, 2])
+=> error: Expected without(items: Item[], others: Item[]).
+
+common([1, 2])
+=> error: Expected common(items: Item[], others: Item[]).
+
+## Ordering
+sort([3, 1, 2])
+=> [1, 2, 3]
+
+sort(["b", "A", "a"]) |> reverse()
+=> ["b", "a", "A"]
+
+sort([[3, 1], [5, 4]])
+=> [[1, 3], [4, 5]]
+
+sort([1, "a"])
+=> error: Expected sort(items: Number[]) or sort(items: Text[]).
+
+## A later key decides between items that agree on the first
+[[1, 5], [0, 9], [1, 2]] |> sort_by(row -> [first(row), -last(row)])
+=> [[0, 9], [1, 5], [1, 2]]
+
+["A10", "B2", "A2"] |> sort_by(name -> [slice(name, 0, 1), number(slice(name, 1))])
+=> ["A2", "A10", "B2"]
+
+sort_by([1, 2], n -> if(n == 1, [1, 2], ["a", 2]))
+=> error: lists with the same types in the same order
+
+## A closed loop of edges pairs every corner with the next
+corners = ["a", "b", "c"]
+zip(corners, shift(corners, 1))
+=> [["a", "b"], ["b", "c"], ["c", "a"]]
+
+shift([1, 2, 3, 4], -1)
+=> [4, 1, 2, 3]
+
+shift([1, 2], "a")
+=> error: Expected shift(items: Item[], offset).
+
+shuffle(range(6), 3) |> sort()
+=> [0, 1, 2, 3, 4, 5]
+
+shuffle([1, 2], 0.5)
+=> error: seed must be a whole number
+
+sample(range(100), 5) |> len()
+=> 5
+
+sample([1, 2], 5)
+=> [1, 2]
+
+sample([1, 2], -1)
+=> error: count must not be negative.
+
+## Editing. The new item lands at the given position, also from the end
+[insert_at([1, 2], 0, 9), insert_at([1, 2], -1, 9)]
+=> [[9, 1, 2], [1, 2, 9]]
+
+insert_at([1, 2], 4, 9)
+=> error: index 4 is outside a list of 2 items.
+
+remove_at([1, 2, 3], -1)
+=> [1, 2]
+
+remove_at([], 0)
+=> error: index 0 is outside a list of 0 items.
+
+replace_at([1, 2, 3], -1, [7, 8])
+=> [1, 2, [7, 8]]
+
+replace_at([1], -2, 0)
+=> error: index -2 is outside a list of 1 item.
+
+## Combining lists
+zip([1, 2], [3])
+=> error: zip requires equal lengths, received 2 and 1.
+
+zip(tree([[1, 2], [3]]), [5])
+=> error: Branch {0}: zip requires equal lengths
+
+concat([1])
+=> error: Expected concat(items: Item[], other: Item[]).
+
+transpose([[1, 2, 3], [4], [5, 6]])
+=> [[1, 4, 5], [2, 6], [3]]
+
+transpose([])
+=> []
+
+transpose()
+=> error: Expected transpose(rows: Item[][]). Received no arguments.
+
+weave([[1, 2, 3], ["a"], [10, 20]])
+=> [1, "a", 10, 2, 20, 3]
+
+weave()
+=> error: Expected weave(lists: Item[][]).
+
+all_pairs(["A", "B"], [1, 2]) |> map(p -> first(p) + text(last(p)))
+=> ["A1", "A2", "B1", "B2"]
+
+all_pairs(range(2000), range(2000))
+=> error: budget exceeded
+
+combinations(["a", "b", "c"], 2)
+=> [["a", "b"], ["a", "c"], ["b", "c"]]
+
+combinations([1, 2], 3)
+=> []
+
+combinations([1, 2], 0)
+=> error: size must be at least 1.
+
+combinations(range(200), 100)
+=> error: budget exceeded
+
+## Accumulating. Without a seed the first item starts
+fold([4, 9, 2], max)
+=> 9
+
+scan([3, 4, 3], (level, rise) -> level + rise)
+=> [3, 7, 10]
+
+[fold([], max), scan([], max)]
+=> [[], []]
+
+with_paths([[0], [1]], [[1, 2], []]) |> fold((a, b) -> a + b)
+=> {0} [3] {1} []
+
+fold([1, 2], 3)
+=> error: Expected fold(items, seed, function) or fold(items, function).
+
+scan([1, 2])
+=> error: Expected scan(items, seed, function) or scan(items, function).
+
+## Grasshopper's Flip Matrix
+flip(tree([[1, 2, 3], [4], [5, 6]]))
+=> {0} [1, 4, 5] {1} [2, 6] {2} [3]
+
+tree([[1, 2], [3, 4]]) |> flip() |> flip()
+=> {0} [1, 2] {1} [3, 4]
+
+flip(with_paths([[3, 1], [3, 5]], [["a", "b"], ["c", "d"]]))
+=> {0} ["a", "c"] {1} ["b", "d"]
+
+## Pairs on a branch stay pairs
+zip(tree([[1, 2], [3, 4]]), tree([["a", "b"], ["c", "d"]])) |> flip()
+=> {0} [[1, "a"], [3, "c"]] {1} [[2, "b"], [4, "d"]]
+
+flip([])
+=> 
+
+flip(1, 2)
+=> error: Expected flip(tree: Tree).
+
+## Branches meet by path, in path order
+a = with_paths([[0, 2], [0, 10]], [[1, 2], [3]])
+b = with_paths([[0, 1], [0, 2]], [[7], [8]])
+merge_branches(a, b)
+=> {0;1} [7] {0;2} [1, 2, 8] {0;10} [3]
+
+[tree([[1], [2]]), tree([[3], [4]]), tree([[5]])] |> fold(merge_branches)
+=> {0} [1, 3, 5] {1} [2, 4]
+
+merge_branches(tree([1]))
+=> error: Expected merge_branches(a: Tree, b: Tree).
+
+## One branch for every group, in the order the groups appear
+[1, 2, 11, 12, 3] |> group_by(n -> n > 10) |> tree()
+=> {0} [1, 2, 3] {1} [11, 12]
+
+## The groups can also take their key as path
+rooms = [[2, "hall"], [0, "shop"], [2, "office"]]
+levels = rooms |> map(first)
+with_paths(distinct(levels), rooms |> group_by(first) |> map(group -> map(group, last)))
+=> {0} ["shop"] {2} ["hall", "office"]
+
+## Iterating until something holds
+iterate_until(100, n -> n < 20, n -> n / 2)
+=> [100, 50, 25, 12.5]
+
+iterate_until(5, n -> true, n -> n)
+=> [5]
+
+iterate_until(1, n -> n < 0, n -> n + 1, 50)
+=> error: The test did not pass within 50 steps. Check it, or raise limit.
+
+## Statistics
+extent([4, 2, 8])
+=> [2, 8]
+
+[median([1, 9, 2]), median([4, 1, 2, 3])]
+=> [2, 2.5]
+
+percentile([10, 20, 30], [0, 0.25, 1])
+=> [10, 15, 30]
+
+percentile([1, 2], 50)
+=> error: t must be between 0 and 1.
+
+deviation([2, 4, 4, 4, 5, 5, 7, 9])
+=> 2
+
+histogram([0, 1, 2, 3, 4], 2)
+=> [2, 3]
+
+[histogram([5, 5], 3), histogram([], 2)]
+=> [[2, 0, 0], [0, 0]]
+
+histogram([1, 2], 0)
+=> error: count must be at least 1.
+
+[product([2, 3, 4]), product([])]
+=> [24, 1]
+
+product([1e200, 1e200])
+=> error: not a finite number
+
+running_sum([3, 4, 3])
+=> [3, 7, 10]
+
+[extent([]), median([]), deviation([]), running_sum([])]
+=> [[], [], [], []]
+
+median(["a"])
+=> error: Expected median(items: Number[]).
+
+extent(["a"])
+=> error: Expected extent(items: Number[]).
+
+deviation(["a"])
+=> error: Expected deviation(items: Number[]).
+
+running_sum(["a"])
+=> error: Expected running_sum(items: Number[]).

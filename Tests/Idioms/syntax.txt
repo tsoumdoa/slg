@@ -28,7 +28,7 @@ by = 2
 => error: Line 1, column 4: Expected the end of the range, e.g. 0..10
 
 0..4 by 0
-=> error: Step must not be zero
+=> error: step must not be zero
 
 ## Items of a list
 xs = [10, 20, 30, 40]

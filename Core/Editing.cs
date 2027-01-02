@@ -92,6 +92,7 @@ public static partial class Editing
         new("parent_branch(lookup: Tree, path: Number[]) → List"),
         new("group_by(items, key) → List or Tree"), new("zip(items, other) → List or Tree"), new("concat(items, other) → List or Tree"),
         new("fold(items, seed, function) → State or Tree"), new("scan(items, seed, function) → List or Tree"),
+        new("fold(items, function) → Item"), new("scan(items, function) → List or Tree"),
         new("pairwise(items, function) → List or Tree"), new("flat_map(items, function) → List or Tree"),
         new("map_index(items, function) → List or Tree"), new("filter_index(items, predicate) → List or Tree"),
         new("map_branches(tree, function) → Tree"), new("filter_branches(tree, predicate) → Tree"),

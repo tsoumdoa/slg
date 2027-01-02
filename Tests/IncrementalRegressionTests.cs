@@ -6,11 +6,11 @@ namespace Slg;
 public sealed class IncrementalRegressionTests
 {
     [Fact]
-    public void IntermediateSequenceBudgetIsReplayedEvenWhenResultIsScalar()
+    public void IntermediateBudgetIsReplayedEvenWhenResultIsScalar()
     {
-        var script = Script.Compile("range(12) |> map(i -> cache { sum(range(90000)) })");
+        var script = Script.Compile("range(24) |> map(i -> cache { sum(range(90000)) })");
         var cache = new SolveCache();
-        Assert.Contains("Sequence budget exceeded", Assert.Throws<InvalidOperationException>(() => script.RunCached(cache: cache)).Message);
+        Assert.Contains("Collection expansion budget exceeded", Assert.Throws<InvalidOperationException>(() => script.RunCached(cache: cache)).Message);
         Assert.True(cache.Hits > 0);
     }
 
