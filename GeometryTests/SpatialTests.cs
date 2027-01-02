@@ -567,6 +567,19 @@ public class SpatialTests
         }
     }
 
+    [Theory]
+    [InlineData("closest_point(ps, qs)")]
+    [InlineData("nearest_indices(ps, tree(chunk(qs, 2)), 2)")]
+    public void ManyTargetsShareOneTree(string code)
+    {
+        // Looking through the whole list again for every target takes several seconds.
+        object[] Boxed(int count, int seed) => Points("random", count, seed).Select(p => (object)p).ToArray();
+        var inputs = new Dictionary<string, object> { ["ps"] = Boxed(100_000, 1), ["qs"] = Boxed(20_000, 2) };
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Script.Compile(code).Run(inputs, GeometryIdiomTests.Library);
+        Assert.InRange(watch.Elapsed.TotalSeconds, 0, 3);
+    }
+
     [Fact]
     public void ProximityDrawsEveryPairOnce()
     {
