@@ -330,6 +330,48 @@ fold([1, 2], 3)
 scan([1, 2])
 => error: Expected scan(items, seed, function) or scan(items, function).
 
+## Grasshopper's Flip Matrix
+flip(tree([[1, 2, 3], [4], [5, 6]]))
+=> {0} [1, 4, 5] {1} [2, 6] {2} [3]
+
+tree([[1, 2], [3, 4]]) |> flip() |> flip()
+=> {0} [1, 2] {1} [3, 4]
+
+flip(with_paths([[3, 1], [3, 5]], [["a", "b"], ["c", "d"]]))
+=> {0} ["a", "c"] {1} ["b", "d"]
+
+## Pairs on a branch stay pairs
+zip(tree([[1, 2], [3, 4]]), tree([["a", "b"], ["c", "d"]])) |> flip()
+=> {0} [[1, "a"], [3, "c"]] {1} [[2, "b"], [4, "d"]]
+
+flip([])
+=> 
+
+flip(1, 2)
+=> error: Expected flip(tree: Tree).
+
+## Branches meet by path, in path order
+a = with_paths([[0, 2], [0, 10]], [[1, 2], [3]])
+b = with_paths([[0, 1], [0, 2]], [[7], [8]])
+merge_branches(a, b)
+=> {0;1} [7] {0;2} [1, 2, 8] {0;10} [3]
+
+[tree([[1], [2]]), tree([[3], [4]]), tree([[5]])] |> fold(merge_branches)
+=> {0} [1, 3, 5] {1} [2, 4]
+
+merge_branches(tree([1]))
+=> error: Expected merge_branches(a: Tree, b: Tree).
+
+## One branch for every group, in the order the groups appear
+[1, 2, 11, 12, 3] |> group_by(n -> n > 10) |> tree()
+=> {0} [1, 2, 3] {1} [11, 12]
+
+## The groups can also take their key as path
+rooms = [[2, "hall"], [0, "shop"], [2, "office"]]
+levels = rooms |> map(first)
+with_paths(distinct(levels), rooms |> group_by(first) |> map(group -> map(group, last)))
+=> {0} ["shop"] {2} ["hall", "office"]
+
 ## Iterating until something holds
 iterate_until(100, n -> n < 20, n -> n / 2)
 => [100, 50, 25, 12.5]

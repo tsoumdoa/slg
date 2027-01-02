@@ -34,6 +34,8 @@ public static partial class Editing
                 }
                 // Geometry keeps the type of whatever it receives.
                 if (parameter.Leaves is ["Geometry"]) bound.Add("Geometry", args[i].Type);
+                // So does a whole tree. A list turns its rows into branches.
+                if (parameter.Type == "Tree") bound.Add("Tree", new Hint(args[i].Type, Shape: "Tree", Nested: args[i].Shape == "Tree" ? args[i].Nested : 0));
                 if (!parameter.IsVariable) continue;
                 for (int level = parameter.Rank; level > 0; level--) item = item.Item;
                 if (args[i] is { Rank: > 0, Length: 0 }) bound.Learn(parameter.Leaves[0], item);
@@ -48,7 +50,8 @@ public static partial class Editing
                 string leaf = OpSignature.LeafOf(to);
                 if (!IsType(leaf)) bound.Learn(leaf, output);
             }
-            var result = signature.Result == "Tree" ? new Hint(args[0].Type, Shape: "Tree") : bound.Resolve(signature.Result);
+            var result = signature.Result != "Tree" ? bound.Resolve(signature.Result)
+                : (Array.Exists(signature.Parameters, p => p.Type == "Tree") ? bound.Resolve("Tree") : args[0].Type) with { Shape = "Tree" };
             for (int level = lifted; level >= 0; level--)
             {
                 if (level < lifted) result = result.Wrapped("List", empty && level == lifted - 1 ? 0 : null);

@@ -156,6 +156,32 @@ public class ListKitTests
         Assert.Equal(type, Editing.InferHints(source, null, out _).First(h => h.Name == "r").Type);
 
     [Fact]
+    public void MergedBranchesMatchALookupByPath()
+    {
+        var rng = new Rng(3);
+        for (int round = 0; round < 40; round++)
+        {
+            Tree Random() => new(Enumerable.Range(0, 12).Where(_ => rng.Next(2) == 0).Select(i => KeyValuePair.Create($"{i % 2};{i}",
+                Enumerable.Range(0, rng.Next(4)).Select(_ => (object)rng.Next()).ToArray())));
+            Tree a = Random(), b = Random();
+            var merged = Assert.IsType<Tree>(Run("merge_branches(a, b)", ("a", a), ("b", b)));
+            var expected = new Tree(a.Branches.Keys.Union(b.Branches.Keys).Select(path => KeyValuePair.Create(path,
+                (object[])[.. a.Branches.GetValueOrDefault(path) ?? [], .. b.Branches.GetValueOrDefault(path) ?? []])));
+            Assert.Equal(expected.Branches, merged.Branches);
+            Assert.Equal(expected.IsFlat, merged.IsFlat);
+        }
+    }
+
+    [Theory]
+    [InlineData("r = flip(tree([[1, 2], [3]]))\nr", "Tree<Number>")]
+    [InlineData("r = flip([[1, 2], [3]])\nr", "Tree<Number>")]
+    [InlineData("r = flip(zip(tree([1, 2]), [3, 4]))\nr", "Tree<List<Number>>")]
+    [InlineData("r = merge_branches(tree([1]), tree([2]))\nr", "Tree<Number>")]
+    [InlineData("r = merge_branches(tree([1]), tree([\"a\"]))\nr", "Tree")]
+    public void TreeResultsKeepTheirItems(string source, string type) =>
+        Assert.Equal(type, Editing.InferHints(source, null, out _).First(h => h.Name == "r").Type);
+
+    [Fact]
     public void ListsOfDifferentTypesHaveNoCommonItemType() =>
         Assert.Empty(Editing.InferOutputs("all_pairs([1], [\"a\"])"));
 

@@ -160,7 +160,8 @@ internal sealed class TreeReader : Reader<Tree>
     internal override bool Read(object value, ref Attempt attempt, out Tree result)
     {
         bool fits = Suits(value, attempt.Converts);
-        result = fits ? Shapes.ToTree(value) : Tree.Empty;
+        // The items of a tree can be lists. Only a plain list turns its rows into branches.
+        result = fits ? TreeAccess.AsTree(value) : Tree.Empty;
         return fits;
     }
 }

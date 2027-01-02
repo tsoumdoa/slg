@@ -328,6 +328,13 @@ public sealed class Tree
         return new(paths, values, isFlat);
     }
 
+    /// <summary>A tree that an operation made, which counts toward the limit. The paths are valid and in order.</summary>
+    internal static Tree Of(string[] paths, object[][] branches, bool isFlat)
+    {
+        ExpansionBudget.Reserve(branches.Sum(branch => branch.Length + 1L));
+        return FromSortedValid(paths, branches, isFlat);
+    }
+
     // Transformations that leave keys untouched already have unique, validated
     // paths in numeric order. Share the immutable path layout directly.
     internal Tree MapBranches(Func<string, object[], object[]> transform)

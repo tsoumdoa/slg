@@ -124,6 +124,16 @@ internal static class ListKit
         new("combinations", "Every way to choose a number of items, in their order.", "combinations([1, 2, 3], 2)", Combinations)
             { Shows = ["(items: Item[], size) → Item[][]"] },
 
+        // Trees
+        new("flip", "Exchange the branches and the items of a tree, so that every branch holds the items of one position. Short branches end early.",
+            "flip(tree([[1, 2, 3], [4, 5, 6]]))", (Tree tree) =>
+            {
+                var columns = Transpose(tree.Values);
+                return Tree.Of(columns.Select((_, i) => Shapes.IndexString(i)).ToArray(), columns, tree.IsFlat);
+            }),
+        new("merge_branches", "Combine two trees. Branches with the same path are joined, and the others are kept.",
+            "merge_branches(tree([[1, 2], [3]]), tree([[10], [20]]))", MergeBranches),
+
         // Iterating
         new("iterate", "Apply a function to its own result again and again, keeping every state.",
             "iterate(1, 5, n -> n * 2)", Iterate),
@@ -397,6 +407,23 @@ internal static class ListKit
             chosen[at]++;
             for (int i = at + 1; i < size; i++) chosen[i] = chosen[i - 1] + 1;
         }
+    }
+
+    // Both trees keep their branches in path order, so one pass over each is enough.
+    private static Tree MergeBranches(Tree a, Tree b)
+    {
+        string[] left = a.Paths.Keys, right = b.Paths.Keys;
+        var paths = new List<string>(left.Length + right.Length);
+        var branches = new List<object[]>(left.Length + right.Length);
+        for (int i = 0, j = 0; i < left.Length || j < right.Length;)
+        {
+            int order = i == left.Length ? 1 : j == right.Length ? -1 : TreePaths.ComparePaths(left[i], right[j]);
+            paths.Add(order <= 0 ? left[i] : right[j]);
+            branches.Add(order < 0 ? a.Values[i] : order > 0 ? b.Values[j] : Concat(a.Values[i], b.Values[j]));
+            if (order <= 0) i++;
+            if (order >= 0) j++;
+        }
+        return Tree.Of(paths.ToArray(), branches.ToArray(), a.IsFlat && b.IsFlat);
     }
 
     private static Value[] Iterate(Value start, int count, Func<Value, Value> step)
