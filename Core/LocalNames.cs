@@ -14,6 +14,7 @@ internal readonly struct LocalNames
     internal LocalNames(IEnumerable<string> shared, IEnumerable<string> inputs)
         : this(ImmutableHashSet.CreateRange(shared).Union(inputs), ImmutableHashSet.CreateRange(inputs)) { }
 
+    internal IEnumerable<string> All => names;
     internal bool Contains(string name) => names.Contains(name);
 
     /// <summary>A call of this name runs the local function instead of a built-in one. Data never hides a function.</summary>

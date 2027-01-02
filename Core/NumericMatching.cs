@@ -18,6 +18,7 @@ internal enum NumericOp : byte
     Gt,
     Le,
     Ge,
+    Pow,
     Neg
 }
 
@@ -44,6 +45,7 @@ internal static class NumericMatching
         ("<=", NumericOp.Le),
         (">=", NumericOp.Ge),
         ("%", NumericOp.Mod),
+        ("^", NumericOp.Pow),
     ];
 
     internal static bool TryParseOp(string name, out NumericOp op)
@@ -55,6 +57,7 @@ internal static class NumericMatching
             case "*": op = NumericOp.Mul; return true;
             case "/": op = NumericOp.Div; return true;
             case "%": op = NumericOp.Mod; return true;
+            case "^": op = NumericOp.Pow; return true;
             case "==": op = NumericOp.Eq; return true;
             case "!=": op = NumericOp.Neq; return true;
             case "<": op = NumericOp.Lt; return true;
@@ -445,6 +448,18 @@ internal static class NumericMatching
                     else output[dst] = EvalSlow(op, lv, rightBoxed, scalarOp, matchMode, nextDepth, ref rem, ref remaining, ref flat);
                 }
                 break;
+            case NumericOp.Pow:
+                for (int i = srcStart; i < end; i++, dst++)
+                {
+                    var lv = left[i];
+                    if (lv is double lx)
+                    {
+                        if (--rem < 0) { remaining = rem; ThrowEvaluationBudget(); }
+                        output[dst] = Power(lx, ry);
+                    }
+                    else output[dst] = EvalSlow(op, lv, rightBoxed, scalarOp, matchMode, nextDepth, ref rem, ref remaining, ref flat);
+                }
+                break;
             case NumericOp.Eq:
                 for (int i = srcStart; i < end; i++, dst++)
                 {
@@ -607,6 +622,18 @@ internal static class NumericMatching
                     else output[dst] = EvalSlow(op, leftBoxed, rv, scalarOp, matchMode, nextDepth, ref rem, ref remaining, ref flat);
                 }
                 break;
+            case NumericOp.Pow:
+                for (int i = srcStart; i < end; i++, dst++)
+                {
+                    var rv = right[i];
+                    if (rv is double ry)
+                    {
+                        if (--rem < 0) { remaining = rem; ThrowEvaluationBudget(); }
+                        output[dst] = Power(lx, ry);
+                    }
+                    else output[dst] = EvalSlow(op, leftBoxed, rv, scalarOp, matchMode, nextDepth, ref rem, ref remaining, ref flat);
+                }
+                break;
             case NumericOp.Eq:
                 for (int i = srcStart; i < end; i++, dst++)
                 {
@@ -765,6 +792,19 @@ internal static class NumericMatching
                         if (--rem < 0) { remaining = rem; ThrowEvaluationBudget(); }
                         if (ry == 0) { remaining = rem; ThrowDivisionByZero(); }
                         output[i] = lx % ry;
+                    }
+                    else output[i] = EvalSlow(op, lv, rv, scalarOp, matchMode, nextDepth, ref rem, ref remaining, ref flat);
+                }
+                break;
+            case NumericOp.Pow:
+                for (int i = 0; i < count; i++)
+                {
+                    var lv = left[i];
+                    var rv = right[i];
+                    if (lv is double lx && rv is double ry)
+                    {
+                        if (--rem < 0) { remaining = rem; ThrowEvaluationBudget(); }
+                        output[i] = Power(lx, ry);
                     }
                     else output[i] = EvalSlow(op, lv, rv, scalarOp, matchMode, nextDepth, ref rem, ref remaining, ref flat);
                 }
@@ -1014,6 +1054,7 @@ internal static class NumericMatching
                 NumericOp.Mul => x * y,
                 NumericOp.Div => y == 0 ? throw new InvalidOperationException("Division by zero.") : x / y,
                 NumericOp.Mod => y == 0 ? throw new InvalidOperationException("Division by zero.") : x % y,
+                NumericOp.Pow => Power(x, y),
                 NumericOp.Eq => BoxBool(x == y),
                 NumericOp.Neq => BoxBool(x != y),
                 NumericOp.Lt => BoxBool(x < y),
@@ -1034,6 +1075,7 @@ internal static class NumericMatching
         NumericOp.Mul => x * y,
         NumericOp.Div => y == 0 ? ThrowDivZeroAndSync(rem, ref remaining) : x / y,
         NumericOp.Mod => y == 0 ? ThrowDivZeroAndSync(rem, ref remaining) : x % y,
+        NumericOp.Pow => Power(x, y),
         NumericOp.Eq => BoxBool(x == y),
         NumericOp.Neq => BoxBool(x != y),
         NumericOp.Lt => BoxBool(x < y),
@@ -1042,6 +1084,15 @@ internal static class NumericMatching
         NumericOp.Ge => BoxBool(x >= y),
         _ => throw new InvalidOperationException()
     };
+
+    internal static double Power(double x, double y)
+    {
+        if (y == 2) return x * x;
+        double result = Math.Pow(x, y);
+        if (double.IsFinite(result)) return result;
+        throw new InvalidOperationException(x == 0 ? "Division by zero." : double.IsNaN(result)
+            ? "A negative number needs a whole exponent, for example (-2)^3." : "The power is too large.");
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryAsDouble(object v, out double d)
@@ -1059,7 +1110,7 @@ internal static class NumericMatching
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ThrowEvaluationBudget() =>
-        throw new InvalidOperationException("Evaluation budget exceeded.");
+        throw new LimitException("Evaluation budget exceeded.");
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ThrowDivisionByZero() =>

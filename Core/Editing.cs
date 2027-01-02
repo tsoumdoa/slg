@@ -145,7 +145,7 @@ public static partial class Editing
     };
 
     private static readonly string[] BuiltinConstants =
-        ["origin", "x", "y", "z", "world_xy", "world_yz", "world_zx", "pi", "true", "false", "not", "out", "cache"];
+        ["origin", "x", "y", "z", "world_xy", "world_yz", "world_zx", "pi", "tau", "true", "false", "not", "out", "cache"];
 
     public static IReadOnlyList<string> TypeNames => SlgTypes.Names;
 
@@ -156,6 +156,9 @@ public static partial class Editing
         type.Length > 0 && Known.MemberType(member, type) != null;
 
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
+
+    // The dots of a range such as xs[1.. read no member.
+    private static bool EndsWithMember(ReadOnlySpan<char> left) => left.EndsWith(".") && !left.EndsWith("..");
 
     private static int WordStart(ReadOnlySpan<char> text)
     {
@@ -199,18 +202,23 @@ public static partial class Editing
     {
         if (!prefix.Contains('"') && !prefix.Contains("//", StringComparison.Ordinal)) return prefix;
         var code = new StringBuilder(prefix.Length);
-        for (int i = 0; i < prefix.Length; i++)
+        var texts = new Stack<int>();
+        var lexer = new Lexer(prefix);
+        while (lexer.Next())
         {
-            if (prefix[i] == '/' && i + 1 < prefix.Length && prefix[i + 1] == '/')
+            var token = prefix.AsSpan(lexer.Start, lexer.Length);
+            bool last = lexer.Start + lexer.Length == prefix.Length;
+            switch (lexer.Kind)
             {
-                i = prefix.IndexOf('\n', i);
-                if (i < 0) return null;
+                case TokenKind.Comment: if (last) return null; break;
+                case TokenKind.Text: code.Append("\"\""); break;
+                // The values of $"{a} and {b" read as a list until the text is complete.
+                case TokenKind.TextStart: texts.Push(code.Length); code.Append('['); break;
+                case TokenKind.TextMiddle: code.Append(','); break;
+                case TokenKind.TextEnd: code.Length = texts.Pop(); code.Append("\"\""); break;
+                case TokenKind.Unknown when token[0] is '"' or '$' or '}' or ':': if (last) return null; code.Append("\"\""); break;
+                default: code.Append(token); break;
             }
-            if (prefix[i] != '"') { code.Append(prefix[i]); continue; }
-            while (++i < prefix.Length && prefix[i] != '"')
-                if (prefix[i] == '\\') i++;
-            if (i >= prefix.Length) return null;
-            code.Append("\"\"");
         }
         return code.ToString();
     }
@@ -381,7 +389,7 @@ public static partial class Editing
     {
         if (CodePrefix(prefix) is not string code) return "";
         string left = code[..WordStart(code.AsSpan())].TrimEnd();
-        return left.EndsWith('.') || left.EndsWith("|>", StringComparison.Ordinal) ? Receiver(left, types) : "";
+        return EndsWithMember(left) || left.EndsWith("|>", StringComparison.Ordinal) ? Receiver(left, types) : "";
     }
 
     public static string[] Complete(string prefix, IEnumerable<string>? extra = null,
@@ -428,7 +436,7 @@ public static partial class Editing
 
     private static bool EndsWithPipeMember(ReadOnlySpan<char> left)
     {
-        if (left.Length == 0 || left[^1] != '.') return false;
+        if (!EndsWithMember(left)) return false;
         var span = left[..^1].TrimEnd();
         int end = span.Length;
         while (end > 0 && IsWordChar(span[end - 1])) end--;
@@ -494,7 +502,7 @@ public static partial class Editing
         // axis members can start a directional pipe stage (p |> p.x |> 60).
         if (EndsWithPipeMember(leftSpan))
             return FilterPrefix(["x → Vector", "y → Vector", "z → Vector"], word);
-        if (leftSpan.Length > 0 && leftSpan[^1] == '.')
+        if (EndsWithMember(leftSpan))
         {
             string type = receiver = Receiver(left, types, out _, module);
             if (type.Length != 0 && !Known.HasMembers(type)) return [];
@@ -619,6 +627,12 @@ public static partial class Editing
             {
                 if ("and".StartsWith(word, StringComparison.OrdinalIgnoreCase)) Add("and");
                 if ("or".StartsWith(word, StringComparison.OrdinalIgnoreCase)) Add("or");
+                if (code.Contains("if", StringComparison.Ordinal))
+                {
+                    if ("then".StartsWith(word, StringComparison.OrdinalIgnoreCase)) Add("then");
+                    if ("else".StartsWith(word, StringComparison.OrdinalIgnoreCase)) Add("else");
+                }
+                if (code.Contains("..", StringComparison.Ordinal) && "by".StartsWith(word, StringComparison.OrdinalIgnoreCase)) Add("by");
             }
         }
 

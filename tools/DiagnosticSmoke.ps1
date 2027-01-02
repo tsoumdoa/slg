@@ -18,14 +18,14 @@ try {
     Assert-DiagnosticMarker -1 0
     $code.Undo()
     if (!$code.Text.EndsWith('centerr')) { throw 'Marker changes interfered with undo' }
-    $code.Text = "x = 1`npoint(x, 25ft)"
-    Assert-DiagnosticMarker $code.Text.IndexOf('25ft') 4
+    $code.Text = "x = 1`npoint(x, 25px)"
+    Assert-DiagnosticMarker $code.Text.IndexOf('25px') 4
     if ($header.Text -notmatch 'mm, cm') { throw 'Missing units fix' }
     $code.Select(0,0)
     $img = [Drawing.Bitmap]::new($code.Width,$code.Height)
     try {
         $code.DrawToBitmap($img, [Drawing.Rectangle]::new([Drawing.Point]::Empty, $img.Size))
-        $pos = $code.GetPositionFromCharIndex($code.Text.IndexOf('25ft'))
+        $pos = $code.GetPositionFromCharIndex($code.Text.IndexOf('25px'))
         $count = 0
         for ($x = $pos.X; $x -lt $pos.X + 30; $x++) {
             for ($y = $pos.Y + $code.Font.Height - 5; $y -lt $pos.Y + $code.Font.Height; $y++) {

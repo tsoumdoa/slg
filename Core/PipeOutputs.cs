@@ -17,7 +17,7 @@ public sealed partial class Parser
         Expr last;
         while (true)
         {
-            last = Expression(resultPipe: !customOut);
+            last = Expression(1, customOut ? Tail.None : Tail.Output);
             if (pipes == null) return last;
             if (!ReferenceEquals(last, pipes[^1].Reference) || Current.Text == "") break;
             if (!Take(";") && Current.Line == tokens[index - 1].Line) break;
@@ -74,6 +74,7 @@ public sealed partial class Parser
 
     private string SuggestedLabel(Expr value)
     {
+        while (value is Let let) value = let.Body;
         string stem = value switch
         {
             Call { Target: Name { Id: "move" } } => "moved",

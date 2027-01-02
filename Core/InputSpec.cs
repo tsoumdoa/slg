@@ -3,6 +3,8 @@ namespace Slg;
 public sealed record InputSpec(Name Site, string? Type, string? From)
 {
     public string Id => Site.Id;
+    /// <summary>The value to use when nothing is connected.</summary>
+    internal Expr? Default { get; init; }
     internal int Start { get; init; }
     internal int End { get; init; }
 }

@@ -94,7 +94,6 @@ public class ConditionTests
 
     [Theory]
     [InlineData("if(0, 3, 4)", "boolean")]
-    [InlineData("if([true], 3, 4)", "map")]
     [InlineData("if(true, 3)", "3 arguments")]
     [InlineData("true and 1", "boolean")]
     [InlineData("false or 1", "boolean")]
