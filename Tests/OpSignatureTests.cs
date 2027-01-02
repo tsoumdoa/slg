@@ -50,4 +50,15 @@ public class OpSignatureTests
         var shared = HostFile.Write([new("f", "One.", "f(1)", (double n) => n), new("f", "Two.", "f(\"a\")", (string s) => s)]);
         Assert.Equal("One.\nTwo.", Assert.Single(HostFile.Read(shared)).Help);
     }
+
+    [Fact]
+    public void ASharedNameDescribesEachMeaningOnALineOfItsOwn()
+    {
+        Op[] shared = [new("size", "The length of a text.", "size(\"ab\")", (string text) => text.Length), new("size", "The sum of a list.", "size([1])", (double[] items) => items.Sum())];
+        var op = Assert.Single(Catalog.Combine(shared));
+        Assert.Equal("The length of a text.\nThe sum of a list.", op.Help);
+        var read = Assert.Single(HostFile.Read(HostFile.Write(shared)));
+        Assert.Equal(op.Help, read.Help);
+        Assert.Equal(op.Signatures.Select(s => s.Text), read.Signatures.Select(s => s.Text));
+    }
 }
