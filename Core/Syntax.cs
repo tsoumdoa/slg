@@ -44,6 +44,8 @@ public sealed record Lambda(string[] Parameters, Expr Body) : Expr
 {
     public string?[] Types { get; init; } = new string?[Parameters.Length];
     public Expr?[] Defaults { get; init; } = new Expr?[Parameters.Length];
+    /// <summary>Its compiled code, which a slider drag reuses.</summary>
+    internal LambdaProfile? Profile { get; set; }
 
     // Typed supplied parameters take precedence over generic ones. Among
     // equally specific signatures, prefer the one requiring fewer defaults.

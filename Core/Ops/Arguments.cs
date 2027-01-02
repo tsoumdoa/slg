@@ -62,6 +62,10 @@ internal abstract class Reader
     /// out an overload costs little.</summary>
     internal abstract bool Suits(object value, bool converts);
 
+    /// <summary>The boxed value as this type, or null when it does not fit. For compiled code, which keeps it
+    /// for a whole loop. A list is read once per evaluation. Nothing disposes of what this converts.</summary>
+    internal abstract object? Once(object value, bool converts);
+
     internal static object For(Type type)
     {
         if (type == typeof(double)) return new NumberReader();
@@ -84,7 +88,22 @@ internal abstract class Reader
 
 internal abstract class Reader<T> : Reader
 {
+    // A converted list must not pass for an exact one later.
+    private sealed class Converted;
+
     internal abstract bool Read(object value, ref Attempt attempt, out T result);
+
+    internal sealed override object? Once(object value, bool converts)
+    {
+        return value is object[] && !Arg<T>.Shared
+            ? Derived.Of(value, converts ? typeof(Converted) : typeof(Reader<T>), Make) : Make(value);
+
+        object? Make(object source)
+        {
+            var attempt = new Attempt(default, converts);
+            return Read(source, ref attempt, out var result) ? result : null;
+        }
+    }
 }
 
 internal sealed class NumberReader : Reader<double>

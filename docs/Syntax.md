@@ -108,7 +108,7 @@ count_down = n -> if n == 0 then [0] else [n, ..count_down(n - 1)]
 count_down(3)         // [3, 2, 1, 0]
 ```
 
-Each function needs a condition that ends it.
+Each function needs a condition that ends it. Press Esc to stop a script that takes too long. Without that it stops with an error after 100 million steps, which takes a few seconds.
 
 ## When a calculation fails
 
@@ -116,7 +116,7 @@ Each function needs a condition that ends it.
 ["12", "x"] |> map(t -> try(number(t), -1))       // [12, -1]
 ```
 
-`try` does not catch a script that exceeds the limits of SLG.
+`try` does not catch a script that exceeds the limits of SLG or that you stop with Esc.
 
 ## Inputs with a default
 

@@ -1,12 +1,12 @@
 namespace Slg;
 
-/// <summary>The script went over a limit that keeps Rhino responsive. try(...) never hides it.</summary>
+/// <summary>The script went over a limit that keeps Rhino responsive. try(...) never hides it, nor a stop with Esc.</summary>
 internal sealed class LimitException(string message) : InvalidOperationException(message)
 {
     internal static bool Caused(Exception? error)
     {
         for (; error != null; error = error.InnerException)
-            if (error is LimitException || error is AggregateException many && many.InnerExceptions.Any(Caused)) return true;
+            if (error is LimitException or OperationCanceledException || error is AggregateException many && many.InnerExceptions.Any(Caused)) return true;
         return false;
     }
 }
@@ -47,6 +47,27 @@ public static class ExpansionBudget
         if (remainingPlusOne == 0) return;
         Check(count);
         remainingPlusOne -= count;
+    }
+
+    internal static bool TryReserve(long count)
+    {
+        if (remainingPlusOne == 0) return true;
+        if (count >= remainingPlusOne) return false;
+        remainingPlusOne -= count;
+        return true;
+    }
+
+    /// <summary>Run part of an evaluation on another thread and return what it reserved.</summary>
+    internal static long Measure(long allowance, Action body)
+    {
+        long outer = remainingPlusOne;
+        remainingPlusOne = allowance + 1;
+        try
+        {
+            body();
+            return allowance + 1 - remainingPlusOne;
+        }
+        finally { remainingPlusOne = outer; }
     }
 
     /// <summary>Refuse a count that no result can hold, before allocating for it.</summary>

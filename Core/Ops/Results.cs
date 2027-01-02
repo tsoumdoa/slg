@@ -23,10 +23,14 @@ internal static class Result<T>
         if (typeof(T) == typeof(Value)) return ((Value)(object)value!).Inner;
         if (value is null) throw new ArgumentException("No result for these values.");
         if (List is { } list) return list(value);
-        if (Valid is { } valid && !valid(value)) throw new ArgumentException("The result is not valid. Check the values.");
+        if (!IsValid(value)) throw new ArgumentException("The result is not valid. Check the values.");
         if (Size is { } size) ExpansionBudget.Reserve(size(value));
         return To is { } to ? to(value) : value;
     }
+
+    /// <summary>Boxing would give the same value. Compiled code then keeps it as it is.</summary>
+    internal static bool IsValid(T value) => typeof(T) == typeof(double) ? double.IsFinite((double)(object)value!)
+        : value is not null && (Valid is not { } valid || valid(value));
 }
 
 internal static class Result

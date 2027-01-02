@@ -37,6 +37,22 @@ public static class Conversions
         Result<T>.Size = size;
     }
 
+    private static readonly ConcurrentDictionary<(Type, Type), Delegate> Direct = new();
+
+    /// <summary>Let a value type work in place of another, such as a Point where a Vector is needed. Compiled
+    /// callbacks convert without boxing. Register both types first.</summary>
+    public static void Convert<TFrom, T>(Func<TFrom, T> convert) where TFrom : struct where T : struct
+    {
+        Direct[(typeof(TFrom), typeof(T))] = convert;
+        var others = Arg<T>.From;
+        Arg<T>.From = v => v is TFrom value ? convert(value) : others?.Invoke(v);
+        string name = NameOf(typeof(T));
+        Accept(name, [.. Converted.GetValueOrDefault(name, []), NameOf(typeof(TFrom))]);
+    }
+
+    /// <summary>The function given to Convert for these types.</summary>
+    internal static Delegate? Between(Type from, Type to) => Direct.GetValueOrDefault((from, to));
+
     internal static void Accept(string name, string[] others) => Converted[name] = others;
 
     /// <summary>The types each SLG type accepts in its place, in a fixed order.</summary>

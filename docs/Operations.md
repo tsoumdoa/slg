@@ -32,7 +32,7 @@ Several kits can declare the same name. Their overloads combine, so `distance` c
 | `Value` | Anything as it is: an item, a list or a tree. For the state of a loop or an item to insert. |
 | `Units` | Nothing. SLG supplies the model scale and a tolerance, and hides the parameter. |
 
-Optional parameters use ordinary C# defaults. Names appear in snake_case, so `toLow` reads `to_low`. A Point also works as a Plane or a Vector, and a Line, Circle, Arc, Ellipse or Rectangle as a Curve. Register a new type or conversion in `HostTypes.cs`.
+Optional parameters use ordinary C# defaults. Names appear in snake_case, so `toLow` reads `to_low`. A Point also works as a Plane or a Vector, and a Line, Circle, Arc, Ellipse or Rectangle as a Curve. Register a new type or conversion in `HostTypes.cs`. Write a conversion between two value types as `Conversions.Convert<Point3d, Vector3d>(p => new(p))`. Compiled callbacks call it directly.
 
 When the derived signature says too little, describe the result with type variables. `Item` stands for one item of any type and `Value` for anything, and both carry through to the result. Write one text per function, in the same order:
 
@@ -69,8 +69,22 @@ Never modify or return an argument. Lists and geometry still belong to the wire 
 - Prefer a managed algorithm on `Point3d[]` to a call into Rhino for every item. Kernel calls are for what only the kernel can do, such as Booleans on solids.
 - Return `PolyPath` for polylines and `PolyMesh` for meshes. They are immutable plain arrays, can be kept by the solve cache and become Rhino geometry only on a wire. An overload for `PolyPath` next to one for `Curve` gives polylines a fast path.
 - Use a spatial index when the work grows with the square of the input.
-- Spread independent items over the cores with `Work.For(count, cost, (from, to) => …, callbacks)`. It decides whether threads pay off, keeps results independent of their number and stays on one thread when a callback needs the interpreter.
+- Ask for a callback as a typed delegate such as `Func<Point3d, double>`. Most lambdas then arrive as compiled code, where a short formula takes about 20 ns a call. See below.
+- Spread independent items over the cores with `Work.For(count, cost, (from, to) => …, callbacks)`. `cost` is about the nanoseconds one item takes. It uses threads from about 0.2 ms of work, keeps results independent of their number and stays on one thread when a callback needs the interpreter.
 - Avoid LINQ and allocations inside the innermost loop.
+
+### Compiled callbacks
+
+A lambda such as `p -> sin(p.x * 3) + p.z` is compiled for the types of its arguments and of the values around it. `map`, `filter`, `fold` and the like compile once a loop has enough work to earn back the 0.3 ms that compiling takes. An operation that asks for a typed delegate gets compiled code at once. The code stays with the script, so a moving slider reuses it.
+
+Compiled code gives the same values and errors as the interpreter. Where it cannot be sure, for example at a division by zero or an item of another type, it hands that one item to the interpreter.
+
+- Declare an operation with typed parameters, and a lambda that calls it compiles. A lambda that calls a `Native` or `Raw` function for every item is interpreted.
+- A list from outside the lambda is converted once: `p -> nearest(points, p)` builds its search tree a single time.
+- Callbacks with more than two parameters, callbacks that return functions or trees, and functions that call themselves are interpreted.
+- Callbacks that take or return Rhino objects such as `Curve` stay on one thread.
+
+`CompiledLambdaTests` runs random scripts both ways and compares the results. Set `SLG_FUZZ=20000` for a longer run and `SLG_FUZZ_SEED` for other scripts.
 
 These are shared, so an operation does not need its own version:
 

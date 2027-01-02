@@ -20,6 +20,7 @@ public sealed partial class Script
     public string SavedSource { get; }
     private readonly bool named;
     private CachePlan? cachePlan;
+    private string[] inputNames = [];
 
     internal Script(string source, string? library, Expr? parsed = null, Expr? parsedModule = null)
     {
@@ -173,10 +174,14 @@ public sealed partial class Script
     }
 
     public IReadOnlyDictionary<string, object> RunCached(IReadOnlyDictionary<string, object>? inputs = null,
-        IReadOnlyDictionary<string, object>? library = null, SolveCache? cache = null)
+        IReadOnlyDictionary<string, object>? library = null, SolveCache? cache = null) => RunCached(inputs, library, cache, null);
+
+    /// <param name="stop">Asked every few milliseconds on the calling thread. Returning true ends the
+    /// evaluation with an OperationCanceledException.</param>
+    public IReadOnlyDictionary<string, object> RunCached(IReadOnlyDictionary<string, object>? inputs,
+        IReadOnlyDictionary<string, object>? library, SolveCache? cache, Func<bool>? stop)
     {
-        if (cache == null) return RunOutputs(inputs, library);
-        var value = RunInternal(inputs, library, cache);
+        var value = RunInternal(inputs, library, cache, stop);
         return named ? (IReadOnlyDictionary<string, object>)value
             : new Dictionary<string, object> { ["R"] = value };
     }
@@ -186,11 +191,11 @@ public sealed partial class Script
         RunInternal(inputs, library, null);
 
     private object RunInternal(IReadOnlyDictionary<string, object>? inputs,
-        IReadOnlyDictionary<string, object>? library, SolveCache? cache)
+        IReadOnlyDictionary<string, object>? library, SolveCache? cache, Func<bool>? stop = null)
     {
         using var budget = ExpansionBudget.Enter();
         CachePlan? plan = cache != null ? GetCachePlan() : null;
-        using var runtime = new Runtime(library, cache, plan);
+        using var runtime = new Runtime(library, cache, plan, stop);
         using var cacheScope = cache != null
             ? cache.BeginRun(this, plan!, library, inputs, runtime.Meter, out bool active)
             : Activate(out active);
@@ -231,10 +236,20 @@ public sealed partial class Script
                 baseBindings[port.Id] = value;
             }
         }
+        runtime.SetInputs(this, baseBindings);
         var rootScope = baseBindings is { Count: > 0 } ? Runtime.Scope.FromDictionary(baseBindings) : Runtime.Scope.Empty;
         return runtime.EvalProgram(program, rootScope);
 
         static SolveCache.RunScope Activate(out bool active) { active = false; return default; }
+    }
+
+    // Compiled callbacks depend on which names the inputs hide. They rarely change between solves.
+    internal string[] NamesOf(Dictionary<string, object>? bindings)
+    {
+        var names = inputNames;
+        bool same = names.Length == (bindings?.Count ?? 0);
+        for (int i = 0; same && i < names.Length; i++) same = bindings!.ContainsKey(names[i]);
+        return same ? names : inputNames = bindings?.Keys.ToArray() ?? [];
     }
 }
 
@@ -293,16 +308,41 @@ internal sealed partial class Runtime : IDisposable
             return same;
         }
     }
+    // A compiled step takes this much less time than interpreting a node.
+    private const int StepsPerTick = 20;
     private readonly double meter;
     private int depth;
     private int maxDepth;
-    private int remaining = 2_000_000;
+    // Interpreting this much takes a few seconds. The host can stop an evaluation earlier.
+    internal const int Limit = 100_000_000;
+    private int remaining = Limit;
+    // Work of compiled callbacks that the count above leaves out.
+    private long compiledSteps;
+
+    private const int TicksBetweenPolls = 64;
+    private static readonly long PollInterval = System.Diagnostics.Stopwatch.Frequency / 300;
+    private readonly Func<bool>? stop;
+    private int pollAt;
+    private long polled;
+
+    [ThreadStatic] private static Runtime? active;
+    private readonly Runtime? outer;
+    /// <summary>The evaluation that this thread is running.</summary>
+    internal static Runtime? Active => active;
+
     // The stack check usually stops a runaway recursion first. This bounds it on a thread with a huge stack.
     private const int MaxDepth = 20_000;
     private static LimitException TooDeep() =>
         new("Expression nesting limit exceeded. A function that calls itself needs a condition that ends it.");
 
     internal double Meter => meter;
+    internal object Host => host;
+    /// <summary>The names of the inputs. The same array means the same names.</summary>
+    internal string[] Inputs => inputNames ??= script?.NamesOf(inputs) ?? [];
+    private string[]? inputNames;
+    private Script? script;
+    private Dictionary<string, object>? inputs;
+    internal void SetInputs(Script script, Dictionary<string, object>? inputs) => (this.script, this.inputs) = (script, inputs);
     internal void DisableCache() => cache = null;
 
     // Embedders can call returned functions after RunCached has finished.
@@ -311,6 +351,7 @@ internal sealed partial class Runtime : IDisposable
     {
         cache = null;
         loopSites = null;
+        active = outer;
     }
 
     internal IEnumerable<string> Names =>
@@ -321,7 +362,7 @@ internal sealed partial class Runtime : IDisposable
             .Concat(Catalog.CoreFunctions.Keys)
             .Concat(Extensions.Keys);
 
-    public Runtime(IReadOnlyDictionary<string, object>? library, SolveCache? cache = null, CachePlan? plan = null)
+    public Runtime(IReadOnlyDictionary<string, object>? library, SolveCache? cache = null, CachePlan? plan = null, Func<bool>? stop = null)
     {
         this.cache = cache;
         this.plan = plan;
@@ -344,6 +385,10 @@ internal sealed partial class Runtime : IDisposable
             hostOperators = HasAnyOperator(copy) ? null : DefaultOperators;
         }
         meter = host.TryGetValue("meter", out var m) ? Num(m) : 1d;
+        outer = active;
+        active = this;
+        this.stop = stop ?? outer?.stop;
+        if (this.stop != null) (pollAt, polled) = (remaining, System.Diagnostics.Stopwatch.GetTimestamp());
     }
 
     private static bool HasAnyOperator(IReadOnlyDictionary<string, object> library)
@@ -543,7 +588,10 @@ internal sealed partial class Runtime : IDisposable
         }
     }
 
-    private bool TryGlobal(string id, [NotNullWhen(true)] out object? value) =>
+    /// <summary>The function that extends an operator to the types of the host.</summary>
+    internal Native? HostOperator(string op) => host.GetValueOrDefault(op == "neg" ? "-" : op) as Native;
+
+    internal bool TryGlobal(string id, [NotNullWhen(true)] out object? value) =>
         StaticBuiltins.TryGetValue(id, out value)
         || TryOperator(id, out value)
         || TryInstanceBuiltin(id, out value)
@@ -633,18 +681,7 @@ internal sealed partial class Runtime : IDisposable
         {
             ExpansionBudget.Reserve(items.Length);
             if (items.Length == 0) return Array.Empty<object>();
-            var output = new object[items.Length];
-            if (fn is Raw { Target: Closure closure })
-            {
-                for (int i = 0; i < items.Length; i++)
-                    output[i] = closure.CallOne(items[i]);
-            }
-            else
-            {
-                for (int i = 0; i < items.Length; i++)
-                    output[i] = Invoke(fn, [items[i]]);
-            }
-            return output;
+            return Each.Call<object>(fn, items, Caller);
         }
         return source is Tree t ? EachBranch(t, Apply) : Apply(source as object[] ?? [source]);
     }
@@ -655,32 +692,8 @@ internal sealed partial class Runtime : IDisposable
         {
             ExpansionBudget.Reserve(items.Length);
             if (items.Length == 0) return Array.Empty<object>();
-            var kept = new List<object>(items.Length);
-            if (fn is Raw { Target: Closure closure })
-            {
-                for (int i = 0; i < items.Length; i++)
-                {
-                    var v = items[i];
-                    if (closure.CallOne(v) is bool ok)
-                    {
-                        if (ok) kept.Add(v);
-                    }
-                    else throw new InvalidOperationException("filter expects a boolean predicate.");
-                }
-            }
-            else
-            {
-                for (int i = 0; i < items.Length; i++)
-                {
-                    var v = items[i];
-                    if (Invoke(fn, [v]) is bool ok)
-                    {
-                        if (ok) kept.Add(v);
-                    }
-                    else throw new InvalidOperationException("filter expects a boolean predicate.");
-                }
-            }
-            return kept.Count == 0 ? Array.Empty<object>() : kept.ToArray();
+            return Each.Keep(items, Each.Call(fn, items, Caller, static v => v is bool ok ? ok
+                : throw new InvalidOperationException("filter expects a boolean predicate.")));
         }
         return source is Tree t ? EachBranch(t, Apply) : Apply(source as object[] ?? [source]);
     }
@@ -698,21 +711,22 @@ internal sealed partial class Runtime : IDisposable
     private object[] SortBy(object[] items, object key)
     {
         bool? text = null;
-        var closure = key is Raw { Target: Closure c } ? c : null;
-        object Key(object value)
+        var keys = Each.Call(key, items, Caller, k =>
         {
-            var k = closure != null ? closure.CallOne(value) : Invoke(key, [value]);
             bool isText = k is string;
             if ((!isText && !Numeric(k)) || (text ??= isText) != isText)
                 throw new InvalidOperationException("sort_by keys must be all Number or all Text.");
             return isText ? k : Num(k);
-        }
-        // OrderBy caches each key and retains input order for ties.
-        return items.OrderBy(Key, KeyComparer).ToArray();
+        });
+        // OrderBy retains input order for ties.
+        var order = Enumerable.Range(0, items.Length);
+        if (text == true) return order.OrderBy(i => (string)keys[i], StringComparer.Ordinal).Select(i => items[i]).ToArray();
+        var numbers = Array.ConvertAll(keys, k => (double)k);
+        return order.OrderBy(i => numbers[i]).Select(i => items[i]).ToArray();
     }
 
-    private static readonly IComparer<object> KeyComparer = Comparer<object>.Create((x, y) =>
-        x is string a ? string.CompareOrdinal(a, (string)y) : ((double)x).CompareTo((double)y));
+    private Func<object, object[], object>? caller;
+    private Func<object, object[], object> Caller => caller ??= Invoke;
 
     private object Invoke(object fn, object[] args)
     {
@@ -735,7 +749,7 @@ internal sealed partial class Runtime : IDisposable
         NumericMatching.TryLift(OperatorLookup, native, args, ref remaining, out var result)
             ? result : Shapes.Lift(a => { Tick(); return native(a); }, args);
 
-    private string ArgumentType(object value) => value switch
+    internal string ArgumentType(object value) => value switch
     {
         object[] => "List",
         Tree => "Tree",
@@ -755,10 +769,12 @@ internal sealed partial class Runtime : IDisposable
 
     internal Lazy<object> Guard(InputSpec port, object value) => new(() =>
     {
+        bool number = port.Type == "Number";
         // Build the diagnostic address only while unwinding a failed check.
         string? Check(object item, int level)
         {
             Tick();
+            if (number && item is double) return null;
             if (level > 192) throw Located($"{port.Site.Location}: Input nested too deeply.");
             if (port.Type is not ("List" or "Tree"))
             {
@@ -800,8 +816,41 @@ internal sealed partial class Runtime : IDisposable
         internal Lambda Definition => lambda;
         internal Scope Env => env;
         private readonly NumericCallback? numeric = NumericCallback.Create(lambda, env);
+        private Compiled? compiled;
+        private int calls;
 
-        internal object CallOne(object arg)
+        /// <summary>Compiled code for this many calls, when it exists or is worth making.</summary>
+        internal Compiled? Find(long count, Type a, Type? b, Type? wanted, bool always)
+        {
+            if (compiled is { } known && known.Fits(a, b, wanted)) return known;
+            // A library that can change is copied for every evaluation, so its code would never be used again.
+            if (lambda.Parameters.Length == 0 || runtime.host is not FrozenDictionary<string, object>) return null;
+            // Short arithmetic already runs without the syntax tree, so compiling it pays off much later.
+            if (numeric != null && !always && !LambdaProfile.Eager)
+            {
+                if (IsShort(count)) return null;
+                count /= 8;
+            }
+            return compiled = LambdaProfile.Of(lambda).Find(this, count, a, b, wanted, always);
+        }
+
+        /// <summary>Plain arithmetic for so few items that binding the captured values would take longer.</summary>
+        internal bool IsShort(long count) => numeric != null && count < 100 && !LambdaProfile.Eager;
+
+        // Binding the captured values costs more than a single call saves.
+        private object? TryCompiled(object a, object? b)
+        {
+            // Look for code after a few calls, and then only now and then while there is none.
+            if (compiled == null && ++calls < 4) return null;
+            if (compiled == null) calls = -28;
+            if (Callback.Find(this, compiled == null ? 32 : 1, a.GetType(), b?.GetType()) is not { } code) return null;
+            runtime.Tick();
+            return code.TryCall(a, b, out var result) ? result : null;
+        }
+
+        internal object CallOne(object arg) => (numeric == null ? TryCompiled(arg, null) : null) ?? InterpretOne(arg);
+
+        internal object InterpretOne(object arg)
         {
             if (numeric != null && arg is double x && runtime.remaining >= numeric.Cost &&
                 runtime.depth < MaxDepth - 8 && RuntimeHelpers.TryEnsureSufficientExecutionStack())
@@ -841,9 +890,12 @@ internal sealed partial class Runtime : IDisposable
             return runtime.Eval(lambda.Body, inner, localBlock: true);
         }
 
-        internal object Call(object[] args)
+        internal object Call(object[] args) =>
+            args.Length is 1 or 2 && args[0] is not object[] && TryCompiled(args[0], args.ElementAtOrDefault(1)) is { } result ? result : Interpret(args);
+
+        internal object Interpret(object[] args)
         {
-            if (args.Length == 1) return CallOne(args[0]);
+            if (args.Length == 1) return InterpretOne(args[0]);
             if (args.Length > lambda.Parameters.Length ||
                 args.Length < lambda.Parameters.Length && lambda.Defaults[args.Length] == null)
             {
@@ -869,6 +921,17 @@ internal sealed partial class Runtime : IDisposable
     internal sealed class OverloadSet(Runtime runtime, Closure[] cases)
     {
         internal Closure[] Cases => cases;
+
+        /// <summary>The case for arguments of these types, when the types alone decide.</summary>
+        internal Closure? Select(Type a, Type? b)
+        {
+            if (!Kind.IsExact(a) || b != null && !Kind.IsExact(b)) return null;
+            var types = Array.ConvertAll(b == null ? [a] : new[] { a, b }, t => t == typeof(string) ? "Text"
+                : runtime.ArgumentType(RuntimeHelpers.GetUninitializedObject(t)));
+            var scores = Array.ConvertAll(cases, c => c.Definition.Match(types));
+            int best = scores.Max();
+            return best >= 0 && scores.Count(s => s == best) == 1 ? cases[Array.IndexOf(scores, best)] : null;
+        }
 
         internal object Call(object[] args)
         {
@@ -905,9 +968,34 @@ internal sealed partial class Runtime : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void Tick()
+    internal void Tick()
     {
-        if (--remaining < 0) throw new LimitException("Evaluation budget exceeded.");
+        if (--remaining < pollAt) Pause();
+    }
+
+    private void Pause()
+    {
+        if (remaining < 0) throw new LimitException("Evaluation budget exceeded.");
+        Poll();
+        pollAt = Math.Max(0, remaining - TicksBetweenPolls);
+    }
+
+    /// <summary>End the evaluation when the host asks for it.</summary>
+    internal void Poll()
+    {
+        if (stop == null) return;
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (now - polled < PollInterval) return;
+        polled = now;
+        if (stop()) throw new OperationCanceledException("Stopped before the result was complete.");
+    }
+
+    /// <summary>Count calls of compiled functions. Each is one tick, however long its body.</summary>
+    /// <param name="steps">Simple steps in one call, for deciding what the solve cache keeps.</param>
+    internal void Charge(long count, int steps = 0)
+    {
+        compiledSteps += count * steps;
+        ChargeTicks((int)Math.Min(count, Limit));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -994,6 +1082,7 @@ internal sealed partial class Runtime : IDisposable
         int savedMaxDepth = maxDepth;
         maxDepth = depth;
         int beforeTicks = remaining;
+        long beforeSteps = compiledSteps;
         long beforeExpansion = ExpansionBudget.Remaining;
         int beforeSequence = SequenceRemaining;
         try
@@ -1001,7 +1090,7 @@ internal sealed partial class Runtime : IDisposable
             var result = Eval(expr, env, localBlock);
             int usedDepth = Math.Max(0, maxDepth - depth);
             int usedTicks = Math.Max(1, beforeTicks - remaining);
-            cache.Store(slot.Index, slot.Dependencies, env, this, result, localBlock, usedTicks, usedDepth, beforeExpansion - ExpansionBudget.Remaining, beforeSequence - SequenceRemaining);
+            cache.Store(slot.Index, slot.Dependencies, env, this, result, localBlock, usedTicks, (compiledSteps - beforeSteps) / StepsPerTick, usedDepth, beforeExpansion - ExpansionBudget.Remaining, beforeSequence - SequenceRemaining);
             if (site != null) site.LastValue = result;
             return result;
         }
@@ -1279,7 +1368,7 @@ internal sealed partial class Runtime : IDisposable
                     : Eval(valueExpr, env);
                 results.Add(label, value);
             }
-            catch (Exception e) { throw new InvalidOperationException($"Output '{label}': {e.Message}", e); }
+            catch (Exception e) when (e is not OperationCanceledException) { throw new InvalidOperationException($"Output '{label}': {e.Message}", e); }
         }
         return results;
     }
@@ -1332,7 +1421,7 @@ internal sealed partial class Runtime : IDisposable
     private object EvalNode(Expr expr, Scope env) => expr switch
     {
         Text t => t.Value,
-        Number n => n.Unit.Length == 0 ? n.Value : n.Value * Number.Scale(n.Unit, meter)!.Value,
+        Number n => ValueOf(n),
         Name n => env.TryGetValue(n.Id, out var local) ?
             local is MissingInput missing
                 ? throw Located($"{n.Location}: Missing input: {missing.Id}. Connect data or reapply after changing lib.")
@@ -1344,8 +1433,15 @@ internal sealed partial class Runtime : IDisposable
         Items items => items.Spreads ? EvalSpread(items.Values, env) : EvalItems(items.Values, env),
         Call call => EvaluateCall(call, env),
         Lambda lambda => (Raw)new Closure(this, lambda, env).Call,
+        OpExpr operation => operation.Op.Callable,
         _ => throw new InvalidOperationException("Unknown expression.")
     };
+
+    internal double ValueOf(Number n) => n.Unit.Length == 0 ? n.Value : n.Value * Number.Scale(n.Unit, meter)!.Value;
+
+    /// <summary>The value of a name around a lambda, or null when there is none to compile with.</summary>
+    internal static object? Captured(Scope env, string name) => !env.TryGetValue(name, out var value) || value is MissingInput or InvalidInput
+        ? null : value is GuardedInput guarded ? guarded.Guard.Value : value;
 
     private object[] EvalItems(Expr[] values, Scope env)
     {

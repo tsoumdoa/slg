@@ -63,7 +63,7 @@ internal sealed partial class Runtime
         }
     }
 
-    private static string Write(object value, string format)
+    internal static string Write(object value, string format)
     {
         switch (value)
         {
@@ -91,13 +91,26 @@ internal sealed partial class Runtime
 
     private object[] EvalSpread(Expr[] values, Scope env)
     {
-        var result = new List<object>();
-        foreach (var value in values)
+        var items = new object[values.Length];
+        var spreads = new bool[values.Length];
+        for (int i = 0; i < items.Length; i++)
         {
-            if (value is not Call { Target: Name { Id: "..." } site, Args: [var spread] }) { result.Add(Eval(value, env)); continue; }
-            var items = Eval(spread, env);
-            if (items is Tree) throw Located($"{site.Location}: A tree cannot be spread in a list. Use flatten(tree) first.");
-            if (items is not object[] list) { result.Add(items); continue; }
+            var spread = values[i] is Call { Target: Name { Id: "..." } } call ? call : null;
+            spreads[i] = spread != null;
+            items[i] = Eval(spread?.Args[0] ?? values[i], env);
+            if (spread != null && items[i] is Tree)
+                throw Located($"{((Name)spread.Target).Location}: A tree cannot be spread in a list. Use flatten(tree) first.");
+        }
+        return Spread(items, spreads);
+    }
+
+    /// <summary>One list in which some of the values add their items.</summary>
+    internal static object[] Spread(object[] values, bool[] spreads)
+    {
+        var result = new List<object>();
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (!spreads[i] || values[i] is not object[] list) { result.Add(values[i]); continue; }
             ExpansionBudget.Reserve(list.Length);
             result.AddRange(list);
         }
@@ -132,7 +145,7 @@ internal sealed partial class Runtime
             + (count > 1 ? $" Use 0 to {count - 1}, or -1 for the last one." : ""));
     }
 
-    private static object Slice(object source, object from, object to, object? by)
+    internal static object Slice(object source, object from, object to, object? by)
     {
         if (source is Tree tree) return EachBranch(tree, branch => Slice(branch, from, to, by));
         var list = source as object[] ?? [source];
