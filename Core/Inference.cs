@@ -370,7 +370,9 @@ public static partial class Editing
                 name is "first" or "last" or "average" or "min" or "max") return new Hint("", Shape: "List", Length: 0);
             // The host declares how operators treat its own types.
             static bool IsBasic(string type) => type is "" or "Number" or "Text" or "Boolean";
-            if (Catalog.Current.ByName.TryGetValue(name, out var op)
+            // The cases below also follow lengths and the first item, which a signature cannot express.
+            bool measured = name is "first" or "drop" or "range" or "series" or "concat";
+            if (!measured && Catalog.Current.ByName.TryGetValue(name, out var op)
                 && (char.IsAsciiLetter(name[0]) || !IsBasic(a) || !IsBasic(b))
                 && Invoke(op, args) is Hint declared) return declared;
             static int? Added(int? left, int? right) =>
@@ -402,7 +404,7 @@ public static partial class Editing
             if (name is "at" or "[]" && args.Length == 2 && args[1].Rank > 0) return first.Item.Wrapped("List", args[1].Length);
             if (name == "[]") name = "at";
             if (name == "[=]") return first;
-            if (name is "first" or "last" or "at")
+            if (name is "first" or "at")
             {
                 var selected = name == "first" || (name == "at" && args.Length == 2 && args[1].Integer == 0) ? first.Head : first.Item;
                 return first.Shape == "Tree" && name != "at" ? selected.AsBranch() : selected;
@@ -415,19 +417,27 @@ public static partial class Editing
             if (name == "with_paths" && args.Length == 2)
                 return new Hint(b, Shape: "Tree", Nested: Math.Max(0, args[1].Rank - 2));
             if (name == "align_parent" && args.Length == 2) return AsTree(args[1]);
-            if (name is "concat" or "zip" && args.Length == 2)
+            if (name == "concat" && args.Length == 2)
             {
                 var other = args[1];
                 string shapeName = other.Shape == "Tree" ? "Tree" : collection;
                 var item = first.Item.Type == other.Item.Type && first.Item.Rank == other.Item.Rank && first.Item.Shape == other.Item.Shape
                     ? new Hint(first.Item.Type, Shape: first.Item.Shape, Nested: first.Item.Nested) : new Hint("");
-                if (name == "zip") return item.Wrapped("List", 2).Wrapped(shapeName, count);
                 if (count == 0) return other.Item.Wrapped(shapeName, other.Count);
                 if (other.Count == 0) return first.Item.Wrapped(shapeName, count);
                 return item.Wrapped(shapeName, Added(count, other.Count), count > 0 ? first.Head : (Hint?)null);
             }
             if (name == "group_by") return first.Item.Wrapped("List").Wrapped(collection, count == 0 ? 0 : null);
             if (name == "simplify") return AsTree(first);
+            if (name is "fold" or "scan" && args.Length == 2)
+            {
+                var next = args[1].Apply?.Invoke(this, [first.Item, first.Item]) ?? new Hint("");
+                bool same = next.Type == first.Item.Type && next.Shape == first.Item.Shape && next.Rank == first.Item.Rank;
+                if (name == "scan") return (same ? new Hint(next.Type, Shape: next.Shape, Nested: next.Nested) : "").Wrapped(collection, count, first.Head);
+                if (count == 0) return new Hint("").Wrapped(collection, 0);
+                var state = same || count == 2 ? next : count == 1 ? first.Head : "";
+                return first.Shape == "Tree" ? state.AsBranch() : state;
+            }
             if (name is "fold" or "scan" && args.Length == 3)
             {
                 var next = args[2].Apply?.Invoke(this, [args[1], first.Item]) ?? new Hint("");

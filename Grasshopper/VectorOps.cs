@@ -24,16 +24,6 @@ internal static class VectorOps
             var direction = Unit(axis);
             return (v * direction) * direction;
         });
-        lib["lerp"] = (Native)(args => args switch
-        {
-            [double a, double b, double t] when double.IsFinite(a) && double.IsFinite(b) && double.IsFinite(t)
-                => (1 - t) * a + t * b,
-            [Point3d a, Point3d b, double t] when a.IsValid && b.IsValid && double.IsFinite(t)
-                => (1 - t) * a + t * b,
-            [Vector3d a, Vector3d b, double t] when a.IsValid && b.IsValid && double.IsFinite(t)
-                => (1 - t) * a + t * b,
-            _ => throw Expected("lerp(a, b, t) with two numbers, two points or two vectors and a finite factor")
-        });
     }
 
     private static Native Pair(string name, Func<Vector3d, Vector3d, object> operation) => args =>

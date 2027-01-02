@@ -63,6 +63,29 @@ Groups follow the first appearance of each key. This example gives counts `[2, 1
 - `flat_map([1, 2], x -> [x, -x])` gives `[1, -1, 2, -2]`. A callback must return a list. Only one level is removed.
 - `fold`, `scan`, `pairwise`, `group_by` and `flat_map` restart at every branch. Empty branches survive. An empty fold returns its seed and an empty scan returns a one-item list containing the seed.
 - `zip` and `concat` require identical addresses on two trees. A plain list is reused for each branch of a tree. Choose `match_parent` explicitly to look up the closest ancestor.
+- `merge_branches(a, b)` joins branches with the same address and keeps the others. `flip(tree)` turns the items at each position into a branch.
+
+## Name and order a grid of columns
+
+```slg
+columns = all_pairs(range(3), range(2))
+  |> map(c -> point(first(c) * 6m, last(c) * 4m))
+labels = all_pairs(range(3), range(1, 3))
+  |> map(c -> letter(first(c)) + text(last(c)))
+out {
+  ordered: columns |> sort_by(p -> [p.y, p.x]),
+  labels: labels,
+  edges: zip(columns, shift(columns, 1))
+}
+```
+
+The labels read A1, A2, B1 and so on. A key that is a list decides by its first value, then by the next one where items agree. `shift` starts a list later and wraps around, so zipping a list with its shifted copy pairs every item with the next and the last with the first.
+
+- `slice(items, 1, -1)` leaves out both ends. Negative positions count from the end. It also works on text.
+- `find`, `find_index` and `index_of` fail when nothing matches. `filter`, `indices` and `includes` do not.
+- `fold(items, max)` and `scan(items, function)` without a seed start with the first item. An empty list stays empty.
+- `shuffle` and `sample` give the same result for the same seed on every machine.
+- `numbers("12 x 30.5")` reads both sizes, and `format(7, "000")` writes `007`.
 
 ## Share a function
 

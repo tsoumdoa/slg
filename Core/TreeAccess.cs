@@ -46,26 +46,32 @@ public static class TreeAccess
 
         // Accumulators belong to one branch. An explicit seed makes an empty
         // branch well-defined and lets scan describe a complete path from its origin.
+        // Without one the first item is the seed, and an empty branch stays empty.
         object Accumulate(object[] args, bool scan)
         {
+            if (args.Length is not (2 or 3) || args[^1] is not (Native or Raw))
+                throw new ArgumentException($"Expected {(scan ? "scan" : "fold")}(items, seed, function) or {(scan ? "scan" : "fold")}(items, function).");
             object Apply(object[] items)
             {
-                object state = args[1];
+                object state;
+                if (args.Length == 3) state = args[1];
+                else if (items.Length == 0) return Array.Empty<object>();
+                else (state, items) = (items[0], items[1..]);
                 if (scan) ExpansionBudget.Reserve(items.Length + 1L);
                 object[]? states = scan ? new object[items.Length + 1] : null;
                 if (states != null) states[0] = state;
-                state = Each.Fold(args[2], items, state, states, invoke);
+                state = Each.Fold(args[^1], items, state, states, invoke);
                 return states ?? state;
             }
             if (args[0] is not Tree tree) return Apply(Items(args[0]));
-            return tree.MapBranches((_, items) => scan ? (object[])Apply(items) : [Apply(items)]);
+            return tree.MapBranches((_, items) => scan || args.Length == 2 && items.Length == 0 ? (object[])Apply(items) : [Apply(items)]);
         }
 
         object PerBranch(object value, Func<object[], object[]> apply) => value is Tree tree
             ? tree.MapBranches((_, items) => apply(items)) : apply(Items(value));
 
-        Add("fold", 3, args => Accumulate(args, false));
-        Add("scan", 3, args => Accumulate(args, true));
+        globals.TryAdd("fold", (Raw)(args => Accumulate(args, false)));
+        globals.TryAdd("scan", (Raw)(args => Accumulate(args, true)));
         Add("pairwise", 2, args => PerBranch(args[0], items =>
         {
             int count = Math.Max(0, items.Length - 1);
@@ -105,8 +111,6 @@ public static class TreeAccess
             return Enumerable.Range(0, items.Length).GroupBy(i => keys[i], i => items[i], ItemEquality.Instance)
                 .Select(group => { ExpansionBudget.Reserve(1); return (object)group.ToArray(); }).ToArray();
         }));
-        Add("concat", 2, args => Combine(args, false));
-        Add("zip", 2, args => Combine(args, true));
         Add("map_index", 2, args => Indexed(args, false));
         Add("filter_index", 2, args => Indexed(args, true));
         Add("map_branches", 2, args => AsTree(args[0]).MapBranches(
@@ -203,119 +207,6 @@ public static class TreeAccess
             for (int i = 0; i < keys.Length; i++)
                 yield return KeyValuePair.Create(OutputPath(invoke(fn, [Address(keys[i])])), vals[i]);
         }
-    }
-
-    // Binary list operations broadcast a plain list to every branch, but
-    // two trees must agree on all addresses, including empty branches.
-    private static object Combine(object[] args, bool zip)
-    {
-        static object[] Join(object[] left, object[] right, string? path, bool zip)
-        {
-            if (!zip)
-            {
-                ExpansionBudget.Reserve((long)left.Length + right.Length);
-                if (left.Length == 0 && right.Length == 0) return Array.Empty<object>();
-                var combined = new object[left.Length + right.Length];
-                Array.Copy(left, 0, combined, 0, left.Length);
-                Array.Copy(right, 0, combined, left.Length, right.Length);
-                return combined;
-            }
-            if (left.Length != right.Length)
-            {
-                string where = path is null ? "" : $" at {{{path}}}";
-                throw new ArgumentException($"zip requires equal lengths{where}, received {left.Length} and {right.Length}. Use shortest or longest to match uneven lists.");
-            }
-            ExpansionBudget.Reserve(3L * left.Length);
-            if (left.Length == 0) return Array.Empty<object>();
-            var result = new object[left.Length];
-            for (int i = 0; i < result.Length; i++) result[i] = new object[] { left[i], right[i] };
-            return result;
-        }
-
-        var a = args[0] as Tree;
-        var b = args[1] as Tree;
-        if (a == null && b == null) return Join(Items(args[0]), Items(args[1]), null, zip);
-
-        if (a != null && b != null)
-        {
-            RequireSamePathsForCombine(a, b);
-            int count = a.Count;
-            ExpansionBudget.Reserve(count);
-            if (count == 0) return Tree.Empty;
-
-            var keys = a.Paths.Keys;
-            var aValues = a.Values;
-            var bValues = b.Values;
-            var dstValues = new object[count][];
-            long remaining = ExpansionBudget.Limit - 1;
-            for (int i = 0; i < count; i++)
-            {
-                var joined = Join(aValues[i], bValues[i], keys[i], zip);
-                Tree.Inspect(joined, ref remaining);
-                dstValues[i] = joined;
-            }
-            return Tree.FromPrevalidated(a.Paths, dstValues, remaining >= 0);
-        }
-
-        Tree tree = a ?? b!;
-        int branchCount = tree.Count;
-        ExpansionBudget.Reserve(branchCount);
-        if (branchCount == 0) return Tree.Empty;
-
-        var other = Items(a == null ? args[0] : args[1]);
-        var treeKeys = tree.Paths.Keys;
-        var treeValues = tree.Values;
-        var output = new object[branchCount][];
-        long flatRemaining = ExpansionBudget.Limit - 1;
-        if (a != null)
-        {
-            for (int i = 0; i < branchCount; i++)
-            {
-                var joined = Join(treeValues[i], other, treeKeys[i], zip);
-                Tree.Inspect(joined, ref flatRemaining);
-                output[i] = joined;
-            }
-        }
-        else
-        {
-            for (int i = 0; i < branchCount; i++)
-            {
-                var joined = Join(other, treeValues[i], treeKeys[i], zip);
-                Tree.Inspect(joined, ref flatRemaining);
-                output[i] = joined;
-            }
-        }
-        return Tree.FromPrevalidated(tree.Paths, output, flatRemaining >= 0);
-    }
-
-    private static void RequireSamePathsForCombine(Tree a, Tree b)
-    {
-        if (ReferenceEquals(a.Paths, b.Paths)) return;
-        var ak = a.Paths.Keys;
-        var bk = b.Paths.Keys;
-        if (ak.Length == bk.Length)
-        {
-            int k = 0;
-            while (k < ak.Length && string.Equals(ak[k], bk[k], StringComparison.Ordinal)) k++;
-            if (k == ak.Length) return;
-        }
-
-        // Preserve exact error order: first key in a missing from b, else first key in b missing from a.
-        int i = 0, j = 0;
-        string? missingLeft = null;
-        while (i < ak.Length && j < bk.Length)
-        {
-            int cmp = TreePaths.ComparePaths(ak[i], bk[j]);
-            if (cmp == 0) { i++; j++; }
-            else if (cmp < 0) throw new ArgumentException($"Missing right branch {{{ak[i]}}}.");
-            else
-            {
-                missingLeft ??= bk[j];
-                j++;
-            }
-        }
-        if (i < ak.Length) throw new ArgumentException($"Missing right branch {{{ak[i]}}}.");
-        throw new ArgumentException($"Missing left branch {{{missingLeft ?? bk[j]}}}.");
     }
 
     private static object[] Items(object value) => value as object[] ?? [value];

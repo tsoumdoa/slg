@@ -708,22 +708,8 @@ internal sealed partial class Runtime : IDisposable
         return source is Tree t ? EachBranch(t, Apply) : Apply(source as object[] ?? [source]);
     }
 
-    private object[] SortBy(object[] items, object key)
-    {
-        bool? text = null;
-        var keys = Each.Call(key, items, Caller, k =>
-        {
-            bool isText = k is string;
-            if ((!isText && !Numeric(k)) || (text ??= isText) != isText)
-                throw new InvalidOperationException("sort_by keys must be all Number or all Text.");
-            return isText ? k : Num(k);
-        });
-        // OrderBy retains input order for ties.
-        var order = Enumerable.Range(0, items.Length);
-        if (text == true) return order.OrderBy(i => (string)keys[i], StringComparer.Ordinal).Select(i => items[i]).ToArray();
-        var numbers = Array.ConvertAll(keys, k => (double)k);
-        return order.OrderBy(i => numbers[i]).Select(i => items[i]).ToArray();
-    }
+    private object[] SortBy(object[] items, object key) =>
+        SortKeys.Order(items, Each.Call<object>(key, items, Caller));
 
     private Func<object, object[], object>? caller;
     private Func<object, object[], object> Caller => caller ??= Invoke;

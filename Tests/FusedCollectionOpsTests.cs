@@ -287,20 +287,20 @@ public class FusedCollectionOpsTests
     }
 
     [Fact]
-    public void SequenceBudgetIsSharedAcrossRangeTabulateAndGrid()
+    public void SequenceBudgetIsSharedAcrossTabulateAndGrid()
     {
         // 10 * 100,000 = 1,000,000 succeeds; one more item exceeds the shared sequence budget.
         var error = Assert.Throws<InvalidOperationException>(() => Run("""
-            a = range(100000)
-            b = range(100000)
-            c = range(100000)
-            d = range(100000)
-            e = range(100000)
-            f = range(100000)
-            g = range(100000)
-            h = range(100000)
-            i = range(100000)
-            j = range(100000)
+            a = tabulate(100000, abs)
+            b = tabulate(100000, abs)
+            c = tabulate(100000, abs)
+            d = tabulate(100000, abs)
+            e = tabulate(100000, abs)
+            f = tabulate(100000, abs)
+            g = tabulate(100000, abs)
+            h = tabulate(100000, abs)
+            i = tabulate(100000, abs)
+            j = tabulate(100000, abs)
             tabulate(1, x -> x)
             """));
         Assert.Contains("Sequence budget exceeded", error.Message);

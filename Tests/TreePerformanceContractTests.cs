@@ -170,7 +170,7 @@ public class TreePerformanceContractTests
 
         var combineErr = Assert.Throws<InvalidOperationException>(() =>
             Script.Compile("zip(a, b)").Run(new Dictionary<string, object> { ["a"] = a, ["b"] = b }));
-        Assert.Contains("Missing right branch {0;5}", combineErr.Message);
+        Assert.Contains("no branch {0;5}", combineErr.Message);
 
         // When all of a is in b, report first key in b missing from a.
         var subset = MakeTree(("0;2", [1d]));
@@ -179,7 +179,7 @@ public class TreePerformanceContractTests
 
         var combineErr2 = Assert.Throws<InvalidOperationException>(() =>
             Script.Compile("concat(a, b)").Run(new Dictionary<string, object> { ["a"] = subset, ["b"] = b }));
-        Assert.Contains("Missing left branch {0;1}", combineErr2.Message);
+        Assert.Contains("no branch {0;1}", combineErr2.Message);
     }
 
     [Fact]

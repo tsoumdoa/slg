@@ -90,8 +90,8 @@ public class FunctionalFlowTests
 
     [Theory]
     [InlineData("zip([1,2],[3])", "equal lengths")]
-    [InlineData("concat(with_paths([[1]], [[]]), with_paths([[2]], [[]]))", "Missing right branch {1}")]
-    [InlineData("zip(with_paths([[2,4]], [[3]]), [])", "at {2;4}")]
+    [InlineData("concat(with_paths([[1]], [[]]), with_paths([[2]], [[]]))", "path mismatch")]
+    [InlineData("zip(with_paths([[2,4]], [[3]]), [])", "Branch {2;4}: zip requires equal lengths")]
     public void UnevenPairsFailLoudly(string source, string problem) =>
         Assert.Contains(problem, Assert.Throws<InvalidOperationException>(() => Check(source)).Message);
 }

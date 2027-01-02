@@ -1,0 +1,142 @@
+## Labels
+"Level " + text(3)
+=> "Level 3"
+
+text([1, true, "a"])
+=> ["1", "true", "a"]
+
+text(x -> x)
+=> error: Received Function
+
+format([3.14159, 2, -0.5], "0.00")
+=> ["3.14", "2.00", "-0.50"]
+
+format(7, "000") + "-" + format(1234567.891, "#,##0.0")
+=> "007-1,234,567.9"
+
+[format(7, "D3"), format(255, "X"), format(0.256, "P0")]
+=> ["007", "FF", "26 %"]
+
+format(1.5, "D3")
+=> error: pattern "D3" does not fit 1.5. Use 0 for every digit
+
+format(1, "F999999999")
+=> error: at most 99 digits
+
+[0, 25, 26, 51, 52, 701, 702] |> letter()
+=> ["A", "Z", "AA", "AZ", "BA", "ZZ", "AAA"]
+
+letter(-1)
+=> error: index must not be negative. 0 is A.
+
+pad_left(["7", "1234"], 3, "0")
+=> ["007", "1234"]
+
+pad_left("7", 3)
+=> "  7"
+
+pad_left("7", 3, "ab")
+=> error: fill must be a single character.
+
+pad_left("7", 2000000000)
+=> error: budget exceeded
+
+[upper("a"), lower("B"), strip("  c \n")]
+=> ["A", "b", "c"]
+
+upper(3)
+=> error: Expected upper(text: Text). Received Number.
+
+lower(3)
+=> error: Expected lower(text: Text). Received Number.
+
+strip(3)
+=> error: Expected strip(text: Text). Received Number.
+
+["a", "bcd"].length
+=> [1, 3]
+
+## Reading text
+number("-2.5") + 1
+=> -1.5
+
+number("12 mm")
+=> error: "12 mm" is not a number. Use numbers
+
+numbers("12 x 30.5")
+=> [12, 30.5]
+
+## A dash between names and digits is not a sign
+numbers("A-101, 12-15, x=-3, (-4), .5, 1e3, 1.2.3")
+=> [101, 12, 15, -3, -4, 0.5, 1000, 1.2, 3]
+
+numbers("none")
+=> []
+
+numbers(3)
+=> error: Expected numbers(text: Text). Received Number.
+
+contains(3, "a")
+=> error: Expected contains(text: Text, part: Text).
+
+["A-101", "B-101"] |> filter(name -> starts_with(name, "A"))
+=> ["A-101"]
+
+ends_with("A-101", ["1", "2"])
+=> [true, false]
+
+starts_with("A", 1)
+=> error: Expected starts_with(text: Text, part: Text).
+
+ends_with("A", 1)
+=> error: Expected ends_with(text: Text, part: Text).
+
+replace("a", "", "b")
+=> error: from must not be empty.
+
+## Splitting and joining
+split("x,y,,z", ",")
+=> ["x", "y", "", "z"]
+
+split(["1,2", "3"], ",")
+=> [["1", "2"], ["3"]]
+
+split("abc", "")
+=> error: separator must not be empty. Use chars
+
+join([1, true, "a"], ", ")
+=> "1, true, a"
+
+join([], ",")
+=> ""
+
+[["a", "b"], ["c"]] |> map(row -> join(row, "+"))
+=> ["a+b", "c"]
+
+join([["a", "b"], ["c"]], "+")
+=> error: Use map to join each row.
+
+chars("A-1")
+=> ["A", "-", "1"]
+
+chars(3)
+=> error: Expected chars(text: Text). Received Number.
+
+## Plants and curves grow from rules, as in an L-system
+rewrite("A", [["A", "AB"], ["B", "A"]], 4)
+=> "ABAABABA"
+
+rewrite("F", [["F", "F+F-F"]], [0, 1, 2])
+=> ["F", "F+F-F", "F+F-F+F+F-F-F+F-F"]
+
+rewrite("A-B", [["-", ""]])
+=> "AB"
+
+rewrite("A", [["AB", "A"]])
+=> error: rules must be pairs of one character and its replacement
+
+rewrite("A", [["A", "B"], ["A", "C"]])
+=> error: rules has two replacements for "A".
+
+rewrite("A", [["A", "AA"]], 1000)
+=> error: budget exceeded
