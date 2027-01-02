@@ -69,7 +69,9 @@ public class CompiledLambdaTests(ITestOutputHelper log)
         {
             var generator = new Generator(seed);
             string source = generator.Script();
-            var program = Parser.Parse(source);
+            Expr program;
+            try { program = Parser.Parse(source); }
+            catch (FormatException e) { throw new InvalidOperationException($"Seed {seed}: {e.Message}\n{source}"); }
             var script = new Script(source, null, program);
             string expected = "";
             // The second solve changes every input and reuses the code of the first.
@@ -78,6 +80,8 @@ public class CompiledLambdaTests(ITestOutputHelper log)
                 var inputs = generator.Inputs();
                 expected = Run(() => Script.Compile(source).Run(inputs, Interpreted));
                 string actual = Run(() => script.Run(inputs, Compiled));
+                // Compiled code works out once what is the same for every item, so it can stay below a limit.
+                if (expected.Contains("budget exceeded", StringComparison.Ordinal)) continue;
                 Assert.True(expected == actual, $"Seed {seed}, solve {solve}\n{source}\n\nInterpreted: {Short(expected)}\nCompiled:    {Short(actual)}");
             }
             bool used = HasCode(program);
@@ -171,6 +175,8 @@ public class CompiledLambdaTests(ITestOutputHelper log)
     {
         LambdaProfile.Eager = true;
         try { return Print(script()); }
+        // Where an endless recursion meets the end of the stack depends on everything around it.
+        catch (InvalidOperationException e) when (e.Message.Contains("nesting limit exceeded", StringComparison.Ordinal)) { return "error nesting limit"; }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or ArithmeticException) { return $"error {e.GetType().Name}: {e.Message}"; }
         finally { LambdaProfile.Eager = false; }
     }
@@ -213,6 +219,7 @@ public class CompiledLambdaTests(ITestOutputHelper log)
                 ["k"] = Number(), ["whole"] = (double)random.Next(-1, 5), ["flag"] = random.Next(2) == 0, ["word"] = "ab"[..random.Next(3)],
                 ["base"] = new Point3d(Number(), Number(), Number()), ["dir"] = new Vector3d(Number(), Number(), 1),
                 ["xs"] = List(count, () => Number()), ["ps"] = List(count, () => new Point3d(Number(), Number(), Number())),
+                ["rows"] = List(random.Next(1, 4), () => List(random.Next(1, 4), () => Number())),
                 ["ts"] = List(count, () => "abc"[..random.Next(4)]), ["few"] = List(random.Next(4), () => new Point3d(Number(), Number(), 0))
             };
             if (random.Next(10) == 0 && count < 100)
@@ -227,6 +234,8 @@ public class CompiledLambdaTests(ITestOutputHelper log)
                 lift = (p, by = k * 2) -> { up = p.z + by; point(p.x, p.y, up) }
                 size = overload((n: Number) -> n * n, (p: Point) -> distance_sq(p), (t: Text) -> 7)
                 apply = (f, v) -> f(v)
+                fact = n -> if n < 1 then 1 else n * fact(n - 1)
+                spread = (v, w) -> v - w
                 """;
             return "distance_sq = q -> q.x * q.x + q.y * q.y\n" + helpers + "\n" + Loop();
         }
@@ -278,7 +287,9 @@ public class CompiledLambdaTests(ITestOutputHelper log)
                     $"height_grid({random.Next(20)}, {Two(index, new("j", "number"), "number")})",
                     $"whole_steps({random.Next(20)}, {Lambda([index], "number")})",
                     $"frames(ps, {Lambda([new("p", "point")], Pick("plane", "point"))})", $"flags({random.Next(20)}, {Lambda([index], "flag")})");
-                default: return Pick("map(xs, sin)", "map(ps, away)", "sort_by(xs, half)", "map(ps, lift)", "map(ps, size)", "map(xs, size)", "pairwise(xs, big)", "filter(xs, half)");
+                default: return Pick($"range(3) |> map(i -> xs[i] + k) |> zip(rows[0]) |> map({Lambda([x with { Type = "number" }, next with { Type = "number" }], "number")})",
+                    $"ps |> map(.x ^ {Value("number", [], 2)})", $"ps |> filter(0 < .z <= {Value("number", [], 2)})",
+                    "map(xs, sin)", "map(ps, away)", "sort_by(xs, half)", "map(ps, lift)", "map(ps, size)", "map(xs, size)", "pairwise(xs, big)", "filter(xs, half)");
             }
         }
 
@@ -298,6 +309,13 @@ public class CompiledLambdaTests(ITestOutputHelper log)
             var lines = new List<string>();
             for (int i = random.Next(1, 4); i > 0; i--)
             {
+                if (random.Next(6) == 0)
+                {
+                    var pair = new[] { new Local("a" + names++, "number"), new Local("a" + names++, "point") };
+                    lines.Add($"[{pair[0].Name}, {pair[1].Name}] = [{Value("number", scope, 2)}, {Value("point", scope, 1)}{(random.Next(30) == 0 ? ", 1" : "")}]");
+                    scope.AddRange(pair);
+                    continue;
+                }
                 string kind = Pick("number", "point", "flag", "vector");
                 // Sometimes hide an outer name.
                 string name = random.Next(6) == 0 && !scope.Exists(l => l.Name == "k") ? "k" : "a" + names++;
@@ -332,6 +350,10 @@ public class CompiledLambdaTests(ITestOutputHelper log)
                     _ => Pick("word", "\"b\"", "\"abc\"", "\"\"")
                 };
             }
+            if (random.Next(20) == 0) return $"(if {Pick(F(), F(), $"[{F()}, {F()}]")} then {Value(type, scope, depth - 1)} else {Value(type, scope, depth - 1)})";
+            if (random.Next(20) == 0) return $"try({Value(type, scope, depth - 1)}, {Value(random.Next(8) == 0 ? "text" : type, scope, depth - 1)})";
+            // One value used twice, and a list taken apart.
+            if (type == "number" && random.Next(15) == 0) return $"({N()} |> {Pick("_ * _", $"pow(_, {N()})", $"[_, {N()}][{Pick("0", "-1", "2")}]", $"max({N()}, _ + 1)")})";
             if (random.Next(12) == 0) return $"if({F()}, {Value(type, scope, depth - 1)}, {Value(random.Next(8) == 0 ? "text" : type, scope, depth - 1)})";
             // A loop inside the callback makes a closure for every item.
             if (type == "number" && random.Next(25) == 0)
@@ -341,7 +363,7 @@ public class CompiledLambdaTests(ITestOutputHelper log)
             switch (type)
             {
                 case "number":
-                    return random.Next(30) switch
+                    return random.Next(44) switch
                     {
                         0 or 1 or 2 => $"({N()} + {N()})", 3 or 4 => $"({N()} - {N()})", 5 or 6 or 7 => $"({N()} * {N()})",
                         8 => $"({N()} / {N()})", 9 => $"({N()} % {N()})", 10 => $"(-{N()})",
@@ -353,13 +375,19 @@ public class CompiledLambdaTests(ITestOutputHelper log)
                         23 => $"cloud_size(few, {N()})", 24 => $"total([{N()}, {N()}])",
                         26 => $"kind({Pick(Any(), "few", $"[{N()}, {T()}]")})", 27 => $"how_many({Pick(Any(), "ps", $"[{N()}, {P()}]")})",
                         28 => $"either({Pick(N(), P(), V())}, {Pick(N(), $"[{N()}]", $"[{P()}, {N()}]", T(), "few", "[]")})",
+                        30 or 31 => $"({N()})^{Pick("2", "3", "0.5", "-1", $"({N()})")}", 32 or 33 => $"xs[{Pick("0", "-1", "whole", "99", N())}]",
+                        34 or 35 => $"rows[{Pick("0", "-1", N())}][{Pick("0", "whole", N())}]", 36 => $"len(xs[{Pick("1", "", "whole")}..{Pick("-1", "", "3", N())}])",
+                        37 => $"total(rows[{Pick("0", "-1", N())}])", 38 => $"total([{N()}, ..rows[{Pick("0", N())}]])", 39 => $"total([{N()}, ..[{N()}, {N()}]])",
+                        40 when random.Next(3) == 0 => $"fact({Pick("3", N())})", 41 => $"how_many([..few, {N()}, ..xs[0..2]])", 42 => $"len({T()}[0..{N()}])",
+                        43 => $"spread({N()}, {N()})",
                         29 when random.Next(4) == 0 => $"hold({N()})", _ => $"apply({Pick("half", "sin", "size")}, {N()})"
                     };
                 case "point":
-                    return random.Next(11) switch
+                    return random.Next(13) switch
                     {
                         0 or 1 => $"point({N()}, {N()}, {N()})", 2 => $"({P()} + {V()})", 3 => $"({P()} * {N()})", 4 => $"({P()} {Pick("+", "-", "*", "/")} {P()})",
                         5 => $"nearest({Pick("ps", "few", $"[{P()}, {P()}]")}, {P()})", 6 => $"lift({P()})", 7 => $"lift({P()}, {N()})",
+                        11 => $"({N()}, {N()}{Pick("", $", {N()}")})", 12 => $"{Pick("ps", "few")}[{Pick("0", "-1", "whole", N())}]",
                         8 => $"frame({Value(Pick("plane", "point"), scope, depth - 1)}, {N()})", 9 => $"at(ps, {Pick("whole", "0", "7")})", _ => $"same({P()})"
                     };
                 case "vector":
@@ -369,16 +397,18 @@ public class CompiledLambdaTests(ITestOutputHelper log)
                         4 => $"({V()} + {V()})", _ => $"vector({P()})"
                     };
                 case "flag":
-                    return random.Next(9) switch
+                    return random.Next(12) switch
                     {
                         0 or 1 or 2 => $"({N()} {Pick("<", ">", "<=", ">=", "==", "!=")} {N()})", 3 => $"({F()} and {F()})", 4 => $"({F()} or {F()})",
-                        5 => $"not({F()})", 6 => $"({T()} {Pick("==", "<", "!=", ">=")} {T()})", 7 => $"big({Value(Pick("number", "point"), scope, depth - 1)}, {N()})",
+                        5 => $"not({F()})", 9 or 10 => $"({N()} {Pick("<", "<=", ">")} {N()} {Pick("<", "<=", ">=")} {N()})", 11 => $"(not {N()} == {N()})", 6 => $"({T()} {Pick("==", "<", "!=", ">=")} {T()})", 7 => $"big({Value(Pick("number", "point"), scope, depth - 1)}, {N()})",
                         _ => $"contains({T()}, {T()})"
                     };
                 case "plane": return $"if({F()}, {Pick("world_xy", "world_zx")}, world_yz)";
                 default:
-                    return random.Next(4) switch
+                    return random.Next(8) switch
                     {
+                        4 or 5 => $"$\"a{{{Value(Pick("number", "text", "point", "flag"), scope, depth - 1)}}}b{{{N()}{Pick("", ":0.00", ":000", ":D3")}}}\"",
+                        6 => $"{T()}[{Pick("0", "-1", "whole")}]", 7 => $"{T()}[{Pick("", "1")}..{Pick("2", "", "whole")}]",
                         0 => $"({T()} + {T()})", 1 => $"repeat({T()}, {Pick("2", "whole", N())})", 2 => $"replace({T()}, \"a\", {T()})", _ => $"if({F()}, {T()}, {T()})"
                     };
             }
