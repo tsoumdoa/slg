@@ -51,11 +51,11 @@ public static class Catalog
     /// <summary>One operation per name.</summary>
     public static IReadOnlyList<Op> Ops => Current.Ops;
 
-    /// <summary>The operations that the host adds or extends.</summary>
-    public static IEnumerable<Op> HostOps()
+    /// <summary>The operations that the host adds or extends, also with an older function of the same name.</summary>
+    public static IEnumerable<Op> HostOps(IReadOnlyDictionary<string, object> older)
     {
         var added = Host.ToHashSet();
-        return Current.Ops.Where(op => Array.Exists(op.Parts, added.Contains));
+        return Current.Ops.Where(op => older.ContainsKey(op.Name) || Array.Exists(op.Parts, added.Contains)).ToArray();
     }
 
     internal static Op[] Combine(Op[] declared) =>

@@ -225,7 +225,7 @@ jitter
   (points: Point[], amount, [seed = 0]) → Point[]
 
 lerp
-  Go straight from one value to another. t is 0 at the first and 1 at the second.
+  Go straight from one value to another. t is 0 at the first and 1 at the second. ⏎ Go straight from one number to another.
   lerp(origin, point(4m, 2m), 0.5)
   (a: Point, b: Point, t) → Point
   (a: Vector, b: Vector, t) → Vector
@@ -279,7 +279,7 @@ mod
   (vector: Vector, divisor: Number|Vector) → Vector
 
 move
-  Move by a vector, along an axis, or by x, y and z. A plane with only a distance moves along its normal.
+  Move by a vector. ⏎ Move a distance along an axis. ⏎ Move by x, y and z. ⏎ Move a plane a distance along its normal.
   move(origin, :Z * 2m)
   (geometry: Geometry, offset: Vector) → Geometry
   (geometry: Geometry, axis: Vector, distance) → Geometry
@@ -294,7 +294,7 @@ near
   (a: Vector, b: Vector, [tolerance]) → Boolean
 
 orient
-  Move and turn from one plane to another. With one plane, start from world XY.
+  Move and turn from world XY to a plane. ⏎ Move and turn from one plane to another.
   orient(circle(1m), world_yz)
   (geometry: Geometry, to: Plane) → Geometry
   (vector: Vector, to: Plane) → Vector
@@ -375,7 +375,7 @@ round
   (vector: Vector, [digits = 0]) → Vector
 
 scale
-  Scale from a point, or differently along the axes of a plane. Without one, scale from the world origin.
+  Scale from a point. Without one, scale from the world origin. ⏎ Scale differently along the axes of a plane. Without one, use the world axes.
   scale(point(2m, 1m), 2)
   (geometry: Geometry, factor, [center: Point]) → Geometry
   (geometry: Geometry, x, y, z, [base: Plane]) → same or general type

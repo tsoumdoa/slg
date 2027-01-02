@@ -9,12 +9,14 @@ public static partial class Editing
         // Null means that no overload takes these types, so an older function may.
         private Hint? Invoke(Op op, Hint[] args)
         {
-            // An empty list calls nothing, so the types next to it do not matter.
+            // An empty list calls nothing. The types next to it still tell overloads apart, but need not fit any.
             bool empty = Array.Exists(args, a => a is { Rank: > 0, Length: 0 });
-            var kinds = Array.ConvertAll(args, a => new ArgumentKind(empty ? "" : a.Shape == "Function" ? a.Shape : a.Type, a.Rank, a.Shape == "Tree", Outside(a)));
-            if (OpSignature.Choose(op.Signatures, kinds, out bool tied) is not { } signature) return null;
+            var kinds = Array.ConvertAll(args, a => new ArgumentKind(a is { Rank: > 0, Length: 0 } ? "" : a.Shape == "Function" ? a.Shape : a.Type, a.Rank, a.Shape == "Tree", Outside(a)));
+            var signature = OpSignature.Choose(op.Signatures, kinds, out bool tied);
+            if (signature == null && empty) signature = OpSignature.Choose(op.Signatures, Array.ConvertAll(kinds, k => k with { Type = "" }), out tied);
+            if (signature == null) return null;
             // An unknown argument only settles a result that the candidates share. An empty list runs the first one.
-            if (tied && !empty && Array.Exists(kinds, k => k.Type.Length == 0)) return new Hint("");
+            if (tied && Array.Exists(args, a => a.Type.Length == 0 && a.Shape != "Function" && a is not { Rank: > 0, Length: 0 })) return new Hint("");
 
             var bound = new Bindings();
             int lifted = 0;
@@ -34,6 +36,8 @@ public static partial class Editing
                 }
                 // Geometry keeps the type of whatever it receives.
                 if (parameter.Leaves is ["Geometry"]) bound.Add("Geometry", args[i].Type);
+                // So does a whole tree. A list turns its rows into branches.
+                if (parameter.Type == "Tree") bound.Add("Tree", new Hint(args[i].Type, Shape: "Tree", Nested: args[i].Shape == "Tree" ? args[i].Nested : 0));
                 if (!parameter.IsVariable) continue;
                 for (int level = parameter.Rank; level > 0; level--) item = item.Item;
                 if (args[i] is { Rank: > 0, Length: 0 }) bound.Learn(parameter.Leaves[0], item);
@@ -48,7 +52,8 @@ public static partial class Editing
                 string leaf = OpSignature.LeafOf(to);
                 if (!IsType(leaf)) bound.Learn(leaf, output);
             }
-            var result = signature.Result == "Tree" ? new Hint(args[0].Type, Shape: "Tree") : bound.Resolve(signature.Result);
+            var result = signature.Result != "Tree" ? bound.Resolve(signature.Result)
+                : (Array.Exists(signature.Parameters, p => p.Type == "Tree") ? bound.Resolve("Tree") : args[0].Type) with { Shape = "Tree" };
             for (int level = lifted; level >= 0; level--)
             {
                 if (level < lifted) result = result.Wrapped("List", empty && level == lifted - 1 ? 0 : null);

@@ -36,16 +36,16 @@ internal static class TransformKit
     internal static readonly Op[] All =
     [
         // Every form of an operation is declared with its own example.
-        new("move", "Move by a vector, along an axis, or by x, y and z. A plane with only a distance moves along its normal.",
+        new("move", "Move by a vector.",
             "move(origin, :Z * 2m)", On((Vector3d offset) => Translation(offset), (point, offset) => point + offset))
             { Shows = Each("(geometry: Geometry, offset: Vector) → Geometry") },
-        new("move", "Move along an axis.", "move(origin, :Z, 2m)", On((Vector3d axis, double distance) => Translation(VectorMath.Unit(axis) * distance),
+        new("move", "Move a distance along an axis.", "move(origin, :Z, 2m)", On((Vector3d axis, double distance) => Translation(VectorMath.Unit(axis) * distance),
             (point, axis, distance) => point + VectorMath.Unit(axis) * distance))
             { Shows = Each("(geometry: Geometry, axis: Vector, distance) → Geometry") },
         new("move", "Move by x, y and z.", "move(origin, 0, 0, 2m)", On((double dx, double dy, double dz) => Translation(new(dx, dy, dz)),
             (point, dx, dy, dz) => new(point.X + dx, point.Y + dy, point.Z + dz)))
             { Shows = Each("(geometry: Geometry, dx, dy, dz) → Geometry") },
-        new("move", "Move a plane along its normal.", "move(world_yz, 40mm)", (Shape geometry, double distance) => AlongNormal(geometry.Value, distance))
+        new("move", "Move a plane a distance along its normal.", "move(world_yz, 40mm)", (Shape geometry, double distance) => AlongNormal(geometry.Value, distance))
             { Shows = ["(plane: Plane, distance) → Plane"] },
 
         new("rotate", "Turn around the vertical axis through a point, the normal of a plane, a line, or a direction through " +
@@ -59,13 +59,13 @@ internal static class TransformKit
             {
                 Shows = [.. Turned, .. Turned, "(plane: Plane, angle, [axis: Vector]) → Plane", "(plane: Plane, angle, [axis: Vector]) → Plane"]
             },
-        new("scale", "Scale from a point, or differently along the axes of a plane. Without one, scale from the world origin.",
+        new("scale", "Scale from a point. Without one, scale from the world origin.",
             "scale(point(2m, 1m), 2)",
             [.. On((double factor) => Scaling(Point3d.Origin, factor)), .. On((double factor, Point3d center) => Scaling(center, factor))])
             {
                 Shows = [.. Each("(geometry: Geometry, factor, [center: Point]) → Geometry"), .. Each("(geometry: Geometry, factor, [center: Point]) → Geometry")]
             },
-        new("scale", "Scale differently along the axes of a plane.", "scale(point(2m, 1m), 2, 1, 1)",
+        new("scale", "Scale differently along the axes of a plane. Without one, use the world axes.", "scale(point(2m, 1m), 2, 1, 1)",
             [
                 .. On((double x, double y, double z) => Scaling(Plane.WorldXY, x, y, z)),
                 .. On((double x, double y, double z, Plane plane) => Scaling(plane, x, y, z))
@@ -75,7 +75,7 @@ internal static class TransformKit
         new("mirror", "Mirror to the other side of a plane.", "mirror(point(2m, 1m), world_yz)", On((Plane plane) => Mirroring(plane)))
             { Shows = Each("(geometry: Geometry, plane: Plane) → Geometry", vector: "(vector: Vector, plane: Plane) → Vector") },
 
-        new("orient", "Move and turn from one plane to another. With one plane, start from world XY.",
+        new("orient", "Move and turn from world XY to a plane.",
             "orient(circle(1m), world_yz)", On((Plane to) => Orientation(Plane.WorldXY, to)))
             { Shows = Each("(geometry: Geometry, to: Plane) → Geometry", vector: "(vector: Vector, to: Plane) → Vector") },
         new("orient", "Move and turn from one plane to another.", "orient(circle(1m), world_xy, world_yz)",

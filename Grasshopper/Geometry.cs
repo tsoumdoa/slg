@@ -118,7 +118,7 @@ public static class Geometry
         // Declared operations come first. An older function of the same name still serves the types that no
         // declaration takes.
         var units = new Units(modelUnitsPerMeter);
-        foreach (var op in Catalog.HostOps()) lib[op.Name] = op.Bind(units, lib.GetValueOrDefault(op.Name) as Delegate);
+        foreach (var op in Catalog.HostOps(lib)) lib[op.Name] = op.Bind(units, lib.GetValueOrDefault(op.Name) as Delegate);
         return lib.ToFrozenDictionary(StringComparer.Ordinal);
     }
 

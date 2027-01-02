@@ -44,8 +44,9 @@ new("window", "Slide a window over a list, one item at a time.", "window([1, 2, 
 ## Which overload runs
 
 1. One that takes the arguments as they are.
-2. One that converts them. A single value also works as a list of one, and a list as a tree.
+2. One that converts them. A single value also works as a list of one.
 3. The one with the fewest levels of lists and trees to match around it.
+4. One that takes a list as a tree, with its rows as branches.
 
 The first declared wins a tie, so put the overload for single items before a faster one for lists when both should give the same result. The editor follows the same rules for its type hints. A tree is matched branch by branch, and a branch with one value supplies it to a parameter for one item: `window(rows, sizes)` can use another size for every branch.
 
@@ -53,7 +54,7 @@ The first declared wins a tie, so put the overload for single items before a fas
 
 Return the plain value or an array. Results that are not finite are rejected for you. Throw `ArgumentException` with a short sentence that names the parameter and says what it needs, such as `radius must be positive.` The location in the script is added later.
 
-Never modify or return an argument. Lists and geometry still belong to the wire they came from. An operation that may find nothing returns an empty list. Returned arrays count toward the evaluation budget on their own. Call `ExpansionBudget.Check(count)` before allocating from a count that the script controls, so that a slip is an error and not a frozen canvas.
+Never modify or return an argument. Lists and geometry still belong to the wire they came from. An operation that may find nothing returns an empty list. Results count toward the evaluation budget on their own: the items of an array, the corners of a `PolyPath`, the vertices and faces of a `PolyMesh`. Call `ExpansionBudget.Check(count)` before allocating from a count that the script controls, so that a slip is an error and not a frozen canvas.
 
 ## Conventions
 

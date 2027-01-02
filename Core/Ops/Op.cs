@@ -94,7 +94,8 @@ public sealed class Op
         if (parts.Length == 1) return first;
         if (!parts.All(p => p.IsTyped || p.IsDescribed))
             throw new InvalidOperationException($"{first.Name} has a Raw declaration, so it cannot gain overloads.");
-        return new(first.Name, first.Help, first.Example, parts.Where(p => p.IsTyped).SelectMany(p => p.functions).ToArray())
+        // One line of help for each thing the name does.
+        return new(first.Name, string.Join('\n', parts.Select(p => p.Help).Distinct()), first.Example, parts.Where(p => p.IsTyped).SelectMany(p => p.functions).ToArray())
             { Parts = parts, NeedsRhino = first.NeedsRhino };
     }
 }
