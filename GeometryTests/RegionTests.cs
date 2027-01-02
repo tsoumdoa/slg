@@ -111,6 +111,49 @@ public class RegionTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ARegionGrowsAndShrinksAsAWhole()
+    {
+        for (int seed = 0; seed < 150 * Repeats; seed++)
+        {
+            var random = new Random(seed);
+            string kind = new[] { "nested", "rectangles", "circles" }[seed % 3];
+            var (first, second) = Pair(kind, random);
+            var region = kind == "circles" ? [.. first, .. second] : first;
+            double distance = (random.NextDouble() - 0.5) * (kind == "rectangles" ? 1.5 : 0.3), near = 1e-5 * 12 + 1e-3 * Math.Abs(distance);
+            var clean = new Arrangement(region, [], [], 1e-5).Outlines((a, _) => (a & 1) != 0);
+            var moved = Run("offset_region", Lift(region), distance, "round");
+            CheckOutlines(moved, near, $"{seed}");
+            Assert.InRange((double)Call("area", (object)Lift(region)) - clean.Sum(Signed), -1e-5, 1e-5);
+            for (int i = 0; i < 200; i++)
+            {
+                var p = new Point2d(random.NextDouble() * 14 - 2, random.NextDouble() * 14 - 2);
+                if (kind != "rectangles") p = new(p.X / 4 - 1, p.Y / 4 - 1);
+                // Edges that two outlines share lie inside the area and do not count.
+                double away = Distance(clean, p);
+                bool inside = Crossings(region, p) % 2 == 1;
+                if (away < near || Distance(region, p) < near || Math.Abs(away - Math.Abs(distance)) < near) continue;
+                Assert.True((distance > 0 ? inside || away < distance : inside && away > -distance) == (Crossings(moved, p) % 2 == 1), $"{seed} {distance}");
+            }
+        }
+    }
+
+    [Fact]
+    public void ACircleHasTheSameRegionFromBothSides()
+    {
+        var up = VectorMath.Frame(new Point3d(5, 6, 7), new Vector3d(1, 2, 3));
+        var down = VectorMath.Of(up.Origin, up.YAxis, up.XAxis, -up.ZAxis);
+        foreach (var plane in new[] { up, down })
+        {
+            var region = PlanarRegion.From(new Ellipse(plane, 3, 2))!;
+            Assert.InRange(region.Area / (Math.PI * 6), 0.9998, 1);
+            Assert.True(Outline.IsConvex(region.Corners));
+            Assert.Equal(0, region.At(region.Center.X, region.Center.Y).DistanceTo(up.Origin), 9);
+            Assert.Equal(0, region.At(region.Corners[0].X, region.Corners[0].Y).DistanceTo(plane.Origin + plane.XAxis * 3), 9);
+            Assert.Equal(257, PlanarRegion.Divide(new Circle(plane, 1))!.Length);
+        }
+    }
+
+    [Fact]
     public void LinesAcrossAConvexAreaCutItIntoTheRightNumberOfPieces()
     {
         for (int seed = 0; seed < 200 * Repeats; seed++)

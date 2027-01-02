@@ -71,8 +71,6 @@ public static class Geometry
             [".corners"] = Member("corners", v => v is Rectangle3d r
                 ? new object[] { r.Corner(0), r.Corner(1), r.Corner(2), r.Corner(3) } : null),
             [".diameter"] = Member("diameter", v => v is Circle c ? 2 * c.Radius : null),
-            [".center"] = Member("center", v => v switch { Circle c => c.Center, Rectangle3d r => r.Center, _ => null }),
-            [".area"] = Member("area", v => v switch { Circle c => Math.PI * c.Radius * c.Radius, Rectangle3d r => r.Area, _ => null }),
             [".width"] = Member("width", v => v is Rectangle3d r ? r.Width : null),
             [".height"] = Member("height", v => v is Rectangle3d r ? r.Height : null),
             [".radius"] = Member("radius", v => v is Circle c ? c.Radius : null),

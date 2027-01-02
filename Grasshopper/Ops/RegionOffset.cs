@@ -17,8 +17,7 @@ internal static class RegionOffset
 
     internal static object[] Offset(Profile profile, double distance, string corner, Plane? plane, double tolerance)
     {
-        if (distance == 0) throw new ArgumentException("distance must be nonzero.");
-        if (corner is not ("miter" or "round" or "bevel")) throw new ArgumentException("corner must be \"miter\", \"round\" or \"bevel\".");
+        Check(distance, corner);
         if (!(tolerance > 0)) throw new ArgumentException("tolerance must be positive.");
         if (profile.Value is Circle circle)
         {
@@ -29,9 +28,15 @@ internal static class RegionOffset
         {
             var region = PlanarRegion.Of(path.Points);
             CheckParallel(plane, region.Plane);
-            return Array.ConvertAll<PolyPath, object>(Offset(region, distance, corner, tolerance), p => p);
+            return [.. Offset(OutlineSet.Of(region.Plane, region.Corners), distance, corner, tolerance)];
         }
         return Geometry.WithCurve(profile.Value, curve => Kernel(profile.Value, curve, distance, corner, plane, tolerance));
+    }
+
+    private static void Check(double distance, string corner)
+    {
+        if (distance == 0) throw new ArgumentException("distance must be nonzero.");
+        if (corner is not ("miter" or "round" or "bevel")) throw new ArgumentException("corner must be \"miter\", \"round\" or \"bevel\".");
     }
 
     private static void CheckParallel(Plane? plane, Plane own)
@@ -40,12 +45,10 @@ internal static class RegionOffset
             throw new ArgumentException("plane must be parallel to the curve.");
     }
 
-    internal static PolyPath[] Offset(PlanarRegion outline, double distance, string corner, double tolerance)
+    internal static PolyPath[] Offset(OutlineSet region, double distance, string corner, double tolerance)
     {
-        var region = OutlineSet.Of(outline.Plane, outline.Corners);
-        var loops = Outline.IsConvex(outline.Corners) ? region.Outlines
-            : new Arrangement(region.Outlines, [], [], tolerance).Outlines(static (a, _) => (a & 1) != 0);
-        var moved = Array.ConvertAll(loops, loop => Shift(loop, distance, corner));
+        Check(distance, corner);
+        var moved = Array.ConvertAll(region.Clean(tolerance), loop => Shift(loop, distance, corner));
         return region.Paths(new Arrangement(moved, [], [], tolerance).Outlines(static (a, _) => a > 0));
     }
 

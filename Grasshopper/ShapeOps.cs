@@ -84,12 +84,12 @@ internal static class ShapeOps
         });
         Member("center", v => v switch
         {
-            Arc a => a.Center, Ellipse e => e.Center, Sphere s => s.Center,
+            Sphere s => s.Center,
             Cylinder c => c.Center + c.Axis * ((c.Height1 + c.Height2) / 2), Box b => b.Center, _ => null
         });
         Member("area", v => v switch
         {
-            Ellipse e => Math.PI * e.Radius1 * e.Radius2, Box b => b.Area,
+            Box b => b.Area,
             Sphere s => 4 * Math.PI * s.Radius * s.Radius,
             Cylinder c => 2 * Math.PI * c.Radius * (c.Radius + c.TotalHeight), _ => null
         });

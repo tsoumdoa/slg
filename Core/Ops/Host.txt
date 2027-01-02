@@ -46,6 +46,23 @@ types
   (a: Vector) → Vector
   (a: Point) → Point
 
+.area
+  The area inside a closed planar curve.
+  polygon(2m, 6).area
+  (circle: Circle) → Number
+  (ellipse: Ellipse) → Number
+  (rectangle: Rectangle) → Number
+  (outline: Curve) → Number
+
+.center
+  The center of the area inside a closed planar curve.
+  polygon(2m, 6).center
+  (circle: Circle) → Point
+  (arc: Arc) → Point
+  (ellipse: Ellipse) → Point
+  (rectangle: Rectangle) → Point
+  (outline: Curve) → Point
+
 .x
   The first coordinate, or the x axis of a plane.
   point(3, 4, 5).x
@@ -79,6 +96,53 @@ types
   (a: Point, b: Vector) → Point
   (a: Vector, b: Point) → Point
 
+area
+  Measure the area inside closed outlines. An outline inside another one is a hole. Circles count as fine polygons.
+  area([rec(4m, 2m), rec(point(1m, 500mm), 2m, 1m)])
+  (outlines: Curve[]) → Number
+
+contains
+  Whether a point lies inside closed outlines or on their edge, seen straight onto their plane. An outline inside another one is a hole.
+  contains(rec(4m, 2m), point(1m, 1m))
+  (outlines: Curve[], point: Point) → Boolean
+
+convex_hull
+  Draw the tightest outline without dents around points, in the plane that fits them.
+  convex_hull([origin, point(4m, 0), point(1m, 1m), point(0, 3m)])
+  (points: Point[]) → Curve
+
+difference
+  Cut closed outlines out of others. An outline inside another one is a hole. Curved shapes become polylines.
+  difference(rec(4m, 2m), rec(point(3m, 1m), 4m, 2m))
+  (a: Curve[], b: Curve[]) → Curve[]
+
+fit_rectangle
+  Find the smallest rectangle around points, turned to fit them, in the plane that fits them.
+  fit_rectangle([point(1m, 0), point(3m, 2m), point(2m, 3m), point(0, 1m)])
+  (points: Point[]) → Rectangle
+
+hatch
+  Fill closed outlines with parallel lines, in an order that is quick to plot. An outline inside another one is a hole.
+  hatch(rec(4m, 2m), 100mm, 45deg)
+  (outlines: Curve[], spacing, [angle = 0]) → Line[]
+
+intersection
+  Keep the area that two sets of closed outlines share. An outline inside another one is a hole. Curved shapes become polylines.
+  intersection(rec(4m, 2m), rec(point(3m, 1m), 4m, 2m))
+  (a: Curve[], b: Curve[]) → Curve[]
+
+offset
+  Move a closed outline outward, or inward with a negative distance. An open curve moves to its side. Corners are "miter", "round" or "bevel".
+  offset(rec(4m, 2m), 100mm)
+  (outline: Curve, distance, [corner: Text = "miter"]) → Curve[]
+  (curve: Curve, distance, plane: Plane, [tolerance]) → Curve[]
+  (curve: Curve, distance, tolerance) → Curve[]
+
+offset_region
+  Grow an area on all sides, or shrink it with a negative distance. Holes shrink when it grows, and outlines that meet become one. Corners are "miter", "round" or "bevel".
+  offset_region([rec(4m, 2m), rec(point(1m, 500mm), 2m, 1m)], 100mm)
+  (outlines: Curve[], distance, [corner: Text = "miter"]) → Curve[]
+
 point
   A position in space. Without z it lies on the world XY plane.
   point(1m, 2m, 3m)
@@ -90,6 +154,17 @@ polygon
   polygon(2m, 6)
   (radius, sides) → Curve
   (plane: Plane, radius, sides) → Curve
+
+split_region
+  Divide the area inside closed outlines along lines and curves. Ends that stop inside do not divide anything. Each piece is followed by its holes.
+  split_region(rec(4m, 2m), line(point(1m, 0), point(2m, 2m)))
+  (outlines: Curve[], cutters: Curve[]) → Curve[]
+
+union
+  Join closed outlines into the outline around them. In a single list every outline is filled. With two arguments, an outline inside another one is a hole. Curved shapes become polylines.
+  union([rec(4m, 2m), rec(point(3m, 1m), 4m, 2m)])
+  (outlines: Curve[]) → Curve[]
+  (a: Curve[], b: Curve[]) → Curve[]
 
 vector
   A direction with a length, from its coordinates or from one point to another.

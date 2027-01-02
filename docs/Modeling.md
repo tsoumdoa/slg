@@ -58,6 +58,8 @@ These operations work on closed outlines in one plane: polylines, rectangles, ci
 | --- | --- |
 | `union(outlines)` | The outline around all of them. Everything inside any outline is filled. |
 | `union(a, b)`, `difference(a, b)`, `intersection(a, b)` | The combined area. Each side is one outline or a list. Nothing left gives an empty list. |
+| `offset_region(outlines, distance[, corner])` | The area grown on all sides, or shrunk with a negative distance. Holes shrink when it grows, and outlines that meet become one. |
+| `area(outlines)` | The area without its holes, as a number. |
 | `split_region(outlines, cutters)` | One outline per piece. A cutter that stops inside the area does not divide it. |
 | `contains(outlines, point)` | True inside and on the edge. The height above the plane does not matter. |
 | `hatch(outlines, spacing[, angle])` | Lines in drawing order. They line up between regions in the same plane. |
@@ -65,7 +67,7 @@ These operations work on closed outlines in one plane: polylines, rectangles, ci
 
 Corners closer than 0.01 mm count as one, or closer than a millionth of the size for small shapes. So shapes that were drawn to share an edge join without slivers, and gaps or strips thinner than that disappear.
 
-`.area` and `.center` measure one outline. The area of a region with a hole is the outer area minus the area of the hole.
+`offset` moves every outline in a list on its own, and `.area` and `.center` measure one outline each. For a region with holes use `offset_region` and `area`.
 
 ## Loft, sweep and fill
 

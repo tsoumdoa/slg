@@ -72,6 +72,10 @@ internal sealed class OutlineSet
 
     internal PolyPath[] Paths(Point2d[][] outlines) => Array.ConvertAll(outlines, Path);
 
+    /// <summary>The same area in outlines that neither cross themselves nor each other, holes clockwise.</summary>
+    internal Point2d[][] Clean(double tolerance) => Outlines is [] || Outlines is [var single] && Outline.IsConvex(single) ? Outlines
+        : new Arrangement(Outlines, [], [], tolerance).Outlines(static (a, _) => (a & 1) != 0);
+
     /// <summary>Whether a point belongs to the area once it is dropped onto the plane. The outline itself does.</summary>
     internal bool Contains(Point3d point, double tolerance)
     {

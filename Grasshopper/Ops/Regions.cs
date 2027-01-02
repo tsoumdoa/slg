@@ -33,6 +33,13 @@ internal static class RegionKit
                     "(curve: Curve, distance, tolerance) → Curve[]"
                 ]
             },
+        new("offset_region", "Grow an area on all sides, or shrink it with a negative distance. Holes shrink when it grows, and outlines that meet become one. Corners are \"miter\", \"round\" or \"bevel\".",
+            "offset_region([rec(4m, 2m), rec(point(1m, 500mm), 2m, 1m)], 100mm)",
+            (OutlineSet outlines, double distance, string corner = "miter", Units units = default) =>
+                RegionOffset.Offset(outlines, distance, corner, units.Tolerance)),
+        new("area", "Measure the area inside closed outlines. An outline inside another one is a hole. Circles count as fine polygons.",
+            "area([rec(4m, 2m), rec(point(1m, 500mm), 2m, 1m)])",
+            (OutlineSet outlines, Units units) => outlines.Clean(units.Tolerance).Sum(o => Outline.Moments(o).Area)),
         new("contains", "Whether a point lies inside closed outlines or on their edge, seen straight onto their plane. An outline inside another one is a hole.",
             "contains(rec(4m, 2m), point(1m, 1m))",
             (OutlineSet outlines, Point3d point, Units units) => outlines.Contains(point, units.Tolerance)),
@@ -82,13 +89,10 @@ internal static class RegionKit
         var clean = new Point2d[outlines.Length][][];
         Work.For(outlines.Length, 200, (from, to) =>
         {
-            for (int i = from; i < to; i++) clean[i] = Clean(region.Outlines[i], units);
+            for (int i = from; i < to; i++) clean[i] = OutlineSet.Of(region.Plane, region.Outlines[i]).Clean(units.Tolerance);
         });
         return region.Paths(new Arrangement([.. clean.SelectMany(c => c)], [], [], units.Tolerance).Outlines(static (a, _) => a > 0));
     }
-
-    private static Point2d[][] Clean(Point2d[] outline, Units units) => Outline.IsConvex(outline) ? [outline]
-        : new Arrangement([outline], [], [], units.Tolerance).Outlines(static (a, _) => (a & 1) != 0);
 
     private static PolyPath[] Split(OutlineSet outlines, Profile[] cutters, Units units)
     {
@@ -103,7 +107,7 @@ internal static class RegionKit
         if (!Outline.IsConvex(region.Corners))
         {
             double area = 0, x = 0, y = 0;
-            foreach (var loop in Clean(region.Corners, units))
+            foreach (var loop in OutlineSet.Of(region.Plane, region.Corners).Clean(units.Tolerance))
             {
                 var part = Outline.Moments(loop);
                 area += part.Area;

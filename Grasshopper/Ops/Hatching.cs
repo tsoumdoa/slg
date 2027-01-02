@@ -18,7 +18,7 @@ internal static class Hatching
             Array.ConvertAll(o, p => new Point2d(p.X * cos + p.Y * sin, p.Y * cos - p.X * sin)));
         double low = outlines.Min(o => o.Min(p => p.Y)), high = outlines.Max(o => o.Max(p => p.Y));
         double rows = Row(high) - Row(low);
-        ExpansionBudget.Reserve((long)Math.Min(rows, long.MaxValue / 2));
+        ExpansionBudget.Check((long)Math.Min(rows, long.MaxValue / 2));
         if (rows < 1) return [];
         double firstRow = Row(low);
         var start = new int[(int)rows + 1];
@@ -30,7 +30,7 @@ internal static class Hatching
                 total += to - from;
                 for (int r = from; r < to; r++) start[r + 1]++;
             }
-        ExpansionBudget.Reserve(total / 2);
+        ExpansionBudget.Check(total / 2);
         for (int r = 0; r + 1 < start.Length; r++) start[r + 1] += start[r];
         var hits = new double[total];
         var filled = new int[start.Length];
