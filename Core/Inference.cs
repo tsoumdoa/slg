@@ -330,7 +330,7 @@ public static partial class Editing
             // The host declares how operators treat its own types.
             static bool IsBasic(string type) => type is "" or "Number" or "Text" or "Boolean";
             // The cases below also follow lengths and the first item, which a signature cannot express.
-            bool measured = name is "first" or "last" or "drop" or "range" or "series" or "concat" or "zip";
+            bool measured = name is "first" or "drop" or "range" or "series" or "concat";
             if (!measured && Catalog.Current.ByName.TryGetValue(name, out var op)
                 && (char.IsAsciiLetter(name[0]) || !IsBasic(a) || !IsBasic(b))
                 && Invoke(op, args) is Hint declared) return declared;
@@ -358,7 +358,7 @@ public static partial class Editing
                     .Wrapped("List", args[1].Integer).Wrapped("List", first.Integer);
             if (name is "filter" or "sort_by" or "group_by" or "indices" or "partition" && args.Length == 2)
                 predicate = args[1].Apply?.Invoke(this, [first.Item]); // Visit a cursor inside a predicate/key.
-            if (name is "first" or "last" or "at")
+            if (name is "first" or "at")
             {
                 var selected = name == "first" || (name == "at" && args.Length == 2 && args[1].Integer == 0) ? first.Head : first.Item;
                 return first.Shape == "Tree" && name != "at" ? selected.AsBranch() : selected;
@@ -371,13 +371,12 @@ public static partial class Editing
             if (name == "with_paths" && args.Length == 2)
                 return new Hint(b, Shape: "Tree", Nested: Math.Max(0, args[1].Rank - 2));
             if (name == "align_parent" && args.Length == 2) return AsTree(args[1]);
-            if (name is "concat" or "zip" && args.Length == 2)
+            if (name == "concat" && args.Length == 2)
             {
                 var other = args[1];
                 string shapeName = other.Shape == "Tree" ? "Tree" : collection;
                 var item = first.Item.Type == other.Item.Type && first.Item.Rank == other.Item.Rank && first.Item.Shape == other.Item.Shape
                     ? new Hint(first.Item.Type, Shape: first.Item.Shape, Nested: first.Item.Nested) : new Hint("");
-                if (name == "zip") return item.Wrapped("List", 2).Wrapped(shapeName, count);
                 if (count == 0) return other.Item.Wrapped(shapeName, other.Count);
                 if (other.Count == 0) return first.Item.Wrapped(shapeName, count);
                 return item.Wrapped(shapeName, Added(count, other.Count), count > 0 ? first.Head : (Hint?)null);
