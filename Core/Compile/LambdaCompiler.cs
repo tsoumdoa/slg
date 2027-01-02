@@ -648,8 +648,9 @@ internal sealed class LambdaCompiler
         if (value.Type.IsAssignableFrom(type)) return null;
         if (!convert) return false;
         if (Conversions.Between(value.Type, type) != null) return true;
-        if (Conversions.Score(Conversions.NameOf(value.Type), Conversions.NameOf(type)) < 0) return holdsList ? null : false;
-        return holdsList || Kind.IsDisposable(type) || type.IsValueType ? null : true;
+        if (holdsList) return null;
+        if (!Conversions.Takes(type, Conversions.NameOf(value.Type))) return false;
+        return Kind.IsDisposable(type) ? null : true;
     }
 
     /// <summary>The argument for a parameter that accepts it.</summary>
@@ -676,11 +677,10 @@ internal sealed class LambdaCompiler
         }
         if (type.IsAssignableFrom(value.Type)) return Expression.Convert(value.Code, type);
         if (Conversions.Between(value.Type, type) is { } direct) return Invoke(direct, [value.Code]);
-        var converted = Local(type);
-        code.Add(Expression.Assign(converted, Expression.TypeAs(
-            Expression.Call(Expression.Constant(Reader.Of(type)), ReadOnce, Boxed(value), Expression.Constant(true)), type)));
+        var converted = Local(typeof(object));
+        code.Add(Expression.Assign(converted, Expression.Call(Expression.Constant(Reader.Of(type)), ReadOnce, Boxed(value), Expression.Constant(true))));
         Require(Expression.ReferenceNotEqual(converted, Expression.Constant(null)));
-        return converted;
+        return type.IsValueType ? Expression.Unbox(converted, type) : Expression.Convert(converted, type);
     }
 
     private ParameterExpression Whole(Value number)

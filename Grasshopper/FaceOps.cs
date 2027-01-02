@@ -43,12 +43,12 @@ internal static class FaceOps
         double x = box.X.Length, y = box.Y.Length, z = box.Z.Length;
         // At opposite corners, reverse the order of the axes to point outward.
         return [
-            new Rectangle3d(PlaneOps.Frame(low, p.ZAxis, p.YAxis), z, y),
-            new Rectangle3d(PlaneOps.Frame(high, -p.YAxis, -p.ZAxis), y, z),
-            new Rectangle3d(PlaneOps.Frame(low, p.XAxis, p.ZAxis), x, z),
-            new Rectangle3d(PlaneOps.Frame(high, -p.ZAxis, -p.XAxis), z, x),
-            new Rectangle3d(PlaneOps.Frame(low, p.YAxis, p.XAxis), y, x),
-            new Rectangle3d(PlaneOps.Frame(high, -p.XAxis, -p.YAxis), x, y)
+            new Rectangle3d(VectorMath.Frame(low, p.ZAxis, p.YAxis), z, y),
+            new Rectangle3d(VectorMath.Frame(high, -p.YAxis, -p.ZAxis), y, z),
+            new Rectangle3d(VectorMath.Frame(low, p.XAxis, p.ZAxis), x, z),
+            new Rectangle3d(VectorMath.Frame(high, -p.ZAxis, -p.XAxis), z, x),
+            new Rectangle3d(VectorMath.Frame(low, p.YAxis, p.XAxis), y, x),
+            new Rectangle3d(VectorMath.Frame(high, -p.XAxis, -p.YAxis), x, y)
         ];
     }
 
@@ -65,7 +65,7 @@ internal static class FaceOps
     {
         var n = Vector3d.CrossProduct(c - a, d - b);
         if (!n.IsValid || n.IsZero) throw new ArgumentException("Undefined normal on a degenerate mesh face.");
-        return VectorOps.Unit(n);
+        return VectorMath.Unit(n);
     }
 
     // Copy just three or four corners per face, never a full mesh per output.
@@ -157,7 +157,7 @@ internal static class FaceOps
     {
         var normal = surface.NormalAt(u, v);
         if (!normal.IsValid || normal.IsZero) throw new ArgumentException("Undefined surface normal.");
-        normal = VectorOps.Unit(normal);
+        normal = VectorMath.Unit(normal);
         return surface is BrepFace { OrientationIsReversed: true } ? -normal : normal;
     }
 

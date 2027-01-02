@@ -403,7 +403,7 @@ public class CompiledLambdaTests(ITestOutputHelper log)
             switch (type)
             {
                 case "number":
-                    return random.Next(44) switch
+                    return random.Next(48) switch
                     {
                         0 or 1 or 2 => $"({N()} + {N()})", 3 or 4 => $"({N()} - {N()})", 5 or 6 or 7 => $"({N()} * {N()})",
                         8 => $"({N()} / {N()})", 9 => $"({N()} % {N()})", 10 => $"(-{N()})",
@@ -419,20 +419,26 @@ public class CompiledLambdaTests(ITestOutputHelper log)
                         34 or 35 => $"rows[{Pick("0", "-1", N())}][{Pick("0", "whole", N())}]", 36 => $"len(xs[{Pick("1", "", "whole")}..{Pick("-1", "", "3", N())}])",
                         37 => $"total(rows[{Pick("0", "-1", N())}])", 38 => $"total([{N()}, ..rows[{Pick("0", N())}]])", 39 => $"total([{N()}, ..[{N()}, {N()}]])",
                         40 when random.Next(3) == 0 => $"fact({Pick("3", N())})", 41 => $"how_many([..few, {N()}, ..xs[0..2]])", 42 => $"len({T()}[0..{N()}])",
-                        43 => $"spread({N()}, {N()})",
+                        43 => $"spread({N()}, {N()})", 44 => $"dot({V()}, {V()})", 45 => $"angle({V()}, {V()})",
+                        46 => $"({V()}).length", 47 => $"distance({P()}, {P()})",
                         29 when random.Next(4) == 0 => $"hold({N()})", _ => $"apply({Pick("half", "sin", "size")}, {N()})"
                     };
                 case "point":
-                    return random.Next(13) switch
+                    return random.Next(18) switch
                     {
+                        13 => $"move({P()}, {V()})", 14 => $"rotate({P()}, {N()}{Pick("", $", {V()}", $", {P()}", ", world_yz")})",
+                        15 => $"scale({P()}, {Pick("2", N())}{Pick("", $", {P()}")})", 16 => $"mirror({P()}, {Value("plane", scope, depth - 1)})",
+                        17 => $"{Pick("abs", "floor", "sign")}({P()})",
                         0 or 1 => $"point({N()}, {N()}, {N()})", 2 => $"({P()} + {V()})", 3 => $"({P()} * {N()})", 4 => $"({P()} {Pick("+", "-", "*", "/")} {P()})",
                         5 => $"nearest({Pick("ps", "few", $"[{P()}, {P()}]")}, {P()})", 6 => $"lift({P()})", 7 => $"lift({P()}, {N()})",
                         11 => $"({N()}, {N()}{Pick("", $", {N()}")})", 12 => $"{Pick("ps", "few")}[{Pick("0", "-1", "whole", N())}]",
                         8 => $"frame({Value(Pick("plane", "point"), scope, depth - 1)}, {N()})", 9 => $"at(ps, {Pick("whole", "0", "7")})", _ => $"same({P()})"
                     };
                 case "vector":
-                    return random.Next(6) switch
+                    return random.Next(10) switch
                     {
+                        6 => $"rotate({V()}, {N()}{Pick("", $", {V()}", ", world_yz")})", 7 => $"cross({V()}, {V()})", 8 => $"reflect({V()}, {V()})",
+                        9 => $"{Pick("min", "max")}({V()}, {Pick(N(), V())})",
                         0 => $"vector({N()}, {N()})", 1 => $"({P()} - {P()})", 2 => $"({V()} * {N()})", 3 => $"(-{V()})",
                         4 => $"({V()} + {V()})", _ => $"vector({P()})"
                     };

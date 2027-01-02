@@ -210,6 +210,11 @@ The editor narrows built-in signatures using the piped value. The runtime choose
 | `g |> move(1m, 0, 2m)` | Supply three world offsets. |
 | `plane(origin, normal)` | Choose a frame from its normal. Supply X and Y axes instead to control roll. |
 | `p |> rotate(30deg)` | Rotate the frame around its normal through the origin of the frame. An optional axis overrides the normal. |
+| `g |> rotate(30deg, axis)` | Turn any geometry around a vertical axis through a point, a plane normal, a line or a direction. Without an axis it turns around world Z. |
+| `g |> scale(2, center)` | Scale evenly from a point. Use `scale(x, y, z, plane)` to stretch along the axes of a plane. |
+| `g |> mirror(world_yz)` | Mirror to the other side of a plane. |
+| `g |> orient(from, to)` | Carry geometry from one plane to another. With one plane it starts from world XY. |
+| `g |> project(world_xy)` | Flatten onto a plane, straight down or along a direction. |
 | `p |> decompose_plane()` | Return [origin, x axis, y axis, z axis]. Use `out { o: p.origin, u: p.x, v: p.y, n: p.z }` for four sockets. |
 | `p |> local_point(1m, 2m, 3m)` | Evaluate local coordinates. The third coordinate defaults to zero. |
 | `p |> rec(1m, 2m)` | Place the rectangle on a plane. A point uses world axes. Omit the receiver for world XY at the origin. |

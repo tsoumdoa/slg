@@ -14,6 +14,35 @@ public class SharedGeometryTests
         return new(points);
     }
 
+    // Compiled callbacks and the editor choose an overload by these names alone.
+    [Fact]
+    public void AParameterNamesEveryTypeThatItTakes()
+    {
+        string[] shapes =
+        [
+            "1", "true", "\"text\"", "rgb(1, 2, 3)", "interval(0, 1)", "translation(:X)", "point(1, 2, 3)", "vector(1, 2, 3)", "world_xy",
+            "line(origin, point(1, 0))", "circle(1)", "arc(1, 90deg)", "ellipse(1, 2)", "rec(1, 2)", "box(1, 2, 3)", "sphere(1)",
+            "cylinder(1, 2)", "polygon(1, 5)"
+        ];
+        object[] samples = [.. shapes.Select(s => Script.Compile(s).Run(library: GeometryIdiomTests.Library)),
+            new PolyMesh([new(0, 0, 0), new(1, 0, 0), new(0, 1, 0)], [0, 1, 2, 2])];
+        var types = Catalog.Current.Declared.Where(op => op.IsTyped).SelectMany(op => op.Typed).SelectMany(f => f.Parameters)
+            .Select(p => Nullable.GetUnderlyingType(p.ParameterType) ?? p.ParameterType).Distinct()
+            .Where(t => t != typeof(object) && t != typeof(Value) && t != typeof(Tree) && !typeof(Delegate).IsAssignableFrom(t)
+                && !Conversions.NameOf(t).EndsWith("[]", StringComparison.Ordinal)).ToArray();
+        Assert.NotEmpty(types);
+        foreach (var type in types)
+            foreach (object sample in samples)
+            {
+                object? made;
+                // Some need the kernel, and some refuse the sample itself.
+                try { made = Reader.Of(type).Once(sample, true); }
+                catch (Exception) { continue; }
+                string given = Conversions.NameOf(sample.GetType());
+                Assert.True(made == null || Conversions.Takes(type, given), $"{type.Name} ({Conversions.NameOf(type)}) takes a {given}.");
+            }
+    }
+
     [Fact]
     public void AnOutlineHasTheSameRegionInBothDirections()
     {

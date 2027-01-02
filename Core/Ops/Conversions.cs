@@ -18,7 +18,8 @@ public static class Conversions
     /// <param name="name">Its SLG type.</param>
     /// <param name="also">Other SLG types that users expect to work in its place, such as a Line where a
     /// Curve is needed. An exact type always wins over a converted one.</param>
-    /// <param name="from">Converts those types and returns null for everything else.</param>
+    /// <param name="from">Converts those types and returns null for everything else. Compiled callbacks and the
+    /// editor only know the names, so list every type that it takes.</param>
     /// <param name="shared">Convert each value once per evaluation and keep the result, instead of disposing of
     /// it after the call. A type named "Point[]" receives the whole list, so it can hold a search tree.</param>
     /// <param name="to">The language value of a result, when it differs from the typed one.</param>
@@ -61,6 +62,10 @@ public static class Conversions
     /// <summary>2 for the same type, 1 when it converts, otherwise -1.</summary>
     internal static int Score(string actual, string expected) => actual == expected ? 2
         : Converted.TryGetValue(expected, out var others) && Array.IndexOf(others, actual) >= 0 ? 1 : -1;
+
+    /// <summary>Whether a parameter of this type takes values of that SLG type. Its name can list several, such
+    /// as "Point|Plane".</summary>
+    internal static bool Takes(Type parameter, string actual) => Array.Exists(NameOf(parameter).Split('|'), leaf => Score(actual, leaf) > 0);
 
     /// <summary>The SLG name of a type: "Point", "Number[]" or "Point -> Number".</summary>
     internal static string NameOf(Type type)
