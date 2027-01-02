@@ -12,7 +12,7 @@ internal sealed class NumberList
         for (int i = 1; i < items.Length; i++) ascending &= items[i] >= items[i - 1];
     }
 
-    internal static object? From(object value) => Arg<double[]>.Read(value, true, out var items) ? new NumberList(items) : null;
+    internal static object? From(object value) => Arg<double[]>.Keep(value, out var items) ? new NumberList(items) : null;
 
     /// <summary>Which of the values of a ramp lies at or before t, and how far t is on the way to the next one.
     /// Before the first and after the last position the ramp stays level.</summary>

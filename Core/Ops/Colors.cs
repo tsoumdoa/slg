@@ -65,7 +65,7 @@ internal static class ColorKit
         internal Oklab[] Items { get; } = items;
 
         internal static object? From(object value) =>
-            Arg<Color[]>.Read(value, true, out var items) ? new ColorList(Array.ConvertAll(items, Oklab.From)) : null;
+            Arg<Color[]>.Keep(value, out var items) ? new ColorList(Array.ConvertAll(items, Oklab.From)) : null;
     }
 
     private static int Channel(double value, string name) => Math.Round(value, MidpointRounding.AwayFromZero) is >= 0 and <= 255 and var whole

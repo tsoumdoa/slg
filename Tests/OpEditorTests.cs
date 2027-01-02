@@ -40,7 +40,7 @@ public class OpEditorTests
     [InlineData("iterate(count, step: Value -> Value) → Value[]", "iterate(5, n -> n * 2)")]
     [InlineData("asin(n) → Number", "asin(0.5)")]
     [InlineData("remap(n, low, high, [to_low = 0], [to_high = 1]) → Number", "remap(range(5), 0, 4)")]
-    [InlineData("lerp(b: Point, t) → Point", "lerp(origin, 0.25)")]
+    [InlineData("lerp(b: Point, t) → Point", "lerp(point(4, 0), 0.25)")]
     [InlineData("lerp(b: Vector, t) → Vector", "lerp(:Z, 0.25)")]
     [InlineData("len(items) → Number", null)]
     public void InsertedCallsReuseTheExample(string signature, string? expected) =>
