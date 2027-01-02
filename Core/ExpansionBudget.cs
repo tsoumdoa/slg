@@ -3,6 +3,8 @@ namespace Slg;
 /// <summary>The script went over a limit that keeps Rhino responsive. try(...) never hides it, nor a stop with Esc.</summary>
 internal sealed class LimitException(string message) : InvalidOperationException(message)
 {
+    internal static LimitException TooLong() => new("This takes more than 100 million steps. Use shorter lists or simpler functions.");
+
     internal static bool Caused(Exception? error)
     {
         for (; error != null; error = error.InnerException)
@@ -21,7 +23,7 @@ public static class ExpansionBudget
     [ThreadStatic] private static long remainingPlusOne;
     internal static long Remaining => remainingPlusOne - 1;
     internal static bool Active => remainingPlusOne != 0;
-    internal const long Limit = 2_000_000;
+    public const long Limit = 20_000_000;
 
     internal static Scope Enter()
     {
@@ -49,6 +51,10 @@ public static class ExpansionBudget
         remainingPlusOne -= count;
     }
 
+    /// <summary>Count what was reserved since then no longer, because nothing holds it.</summary>
+    /// <param name="remaining">What was left at that time.</param>
+    internal static void Release(long remaining) => remainingPlusOne = remaining + 1;
+
     internal static bool TryReserve(long count)
     {
         if (remainingPlusOne == 0) return true;
@@ -74,6 +80,6 @@ public static class ExpansionBudget
     public static void Check(long count)
     {
         if (remainingPlusOne != 0 && (ulong)count >= (ulong)remainingPlusOne)
-            throw new LimitException("Collection expansion budget exceeded (2,000,000 items per evaluation). Reduce list sizes or branch counts.");
+            throw new LimitException("This makes more than 20 million list items. Use shorter lists or fewer branches.");
     }
 }

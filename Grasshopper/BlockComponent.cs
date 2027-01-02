@@ -264,7 +264,7 @@ public sealed partial class BlockComponent : GH_Component, IGH_PreviewObject
         var output = new GH_Structure<IGH_Goo>();
         // Flat outputs need no intermediate sorted tree or string path.
         if (value is not (Tree or object[])) output.Append(ConvertItem(value), new GH_Path(0));
-        else if (value is object[] flat && flat.Length < 2_000_000 && !flat.Any(v => v is Tree or object[]))
+        else if (value is object[] flat && !flat.Any(v => v is Tree or object[]))
             Branch(flat, new GH_Path(0));
         else
             foreach (var (key, items) in Shapes.ToTree(value).Branches)

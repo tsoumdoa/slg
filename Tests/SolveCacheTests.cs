@@ -536,13 +536,13 @@ public sealed class SolveCacheTests
     [Fact]
     public void ExpansionAndTickBudgetsRemainEnforcedAcrossCacheHits()
     {
-        // Repeated hits on a cached 50,000-item list must still hit the 2,000,000 ExpansionBudget
+        // Repeated hits on a cached list of 50,000 items must still reach the limit of the evaluation
         // without re-running range() past its first call.
-        var expansionScript = Script.Compile("range(45) |> map(i -> cache { reverse(items) })");
+        var expansionScript = Script.Compile("range(450) |> map(i -> cache { reverse(items) })");
         var cache = new SolveCache();
-        Assert.Contains("Collection expansion budget exceeded",
-            Assert.Throws<InvalidOperationException>(() => expansionScript.RunCached(new Dictionary<string, object> { ["items"] = Enumerable.Repeat<object>(1d, 50000).ToArray() }, null, cache)).Message);
-        Assert.True(cache.Hits >= 38);
+        Assert.Contains("more than 20 million list items",
+            Assert.Throws<InvalidOperationException>(() => expansionScript.RunCached(new Dictionary<string, object> { ["items"] = Enumerable.Repeat<object>(1d, 50_000).ToArray() }, null, cache)).Message);
+        Assert.True(cache.Hits >= 390);
 
         // Returning a cached collection after reserving most of the budget must still fail.
         var reserveLib = new Dictionary<string, object>(StringComparer.Ordinal)
@@ -558,9 +558,9 @@ public sealed class SolveCacheTests
         var eCache = new SolveCache();
         Assert.Equal(new object[] { 3d, 2d, 1d }, Assert.IsType<object[]>(
             guardedExpansion.RunCached(new Dictionary<string, object> { ["r"] = 0d }, reserveLib, eCache)["R"]));
-        Assert.Contains("Collection expansion budget exceeded",
+        Assert.Contains("more than 20 million list items",
             Assert.Throws<LimitException>(() =>
-                guardedExpansion.RunCached(new Dictionary<string, object> { ["r"] = 1999998d }, reserveLib, eCache)).Message);
+                guardedExpansion.RunCached(new Dictionary<string, object> { ["r"] = ExpansionBudget.Limit - 2d }, reserveLib, eCache)).Message);
 
         // Tick budget must still be charged on cache hits inside loops.
         var tickScript = Script.Compile("""
@@ -570,7 +570,7 @@ public sealed class SolveCacheTests
         // A library that can change keeps callbacks in the interpreter, which looks the block up for every item.
         var mutable = new Dictionary<string, object>();
         var tCache = new SolveCache();
-        Assert.Contains("Evaluation budget exceeded",
+        Assert.Contains("more than 100 million steps",
             Assert.Throws<InvalidOperationException>(() => tickScript.RunCached(null, mutable, tCache)).Message);
     }
 

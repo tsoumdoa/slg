@@ -61,7 +61,7 @@ if (command is not ("run" or "format" or "check") || new[] { file, lib, inputs }
     return 2;
 }
 
-long outputBudget = 2_000_000;
+long outputBudget = ExpansionBudget.Limit;
 try
 {
     string source = Read(file);

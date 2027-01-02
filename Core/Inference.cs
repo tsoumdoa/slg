@@ -146,7 +146,7 @@ public static partial class Editing
 
         private Hint Bind(Let binding, ImmutableDictionary<string, Hint> env)
         {
-            if (!binding.Recursive || env.ContainsKey(binding.Id) || Script.IsBuiltin(binding.Id)) return Visit(binding.Value, env);
+            if (!binding.Recursive) return Visit(binding.Value, env);
             // Assume nothing about the inner call at first, so the branch that ends the recursion tells
             // the type. Then check that the function returns that type when the inner call does.
             Hint function = default;

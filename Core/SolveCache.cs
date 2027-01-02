@@ -183,7 +183,7 @@ public sealed class SolveCache
         object? localValue, out object value,
         out int tickCost,
         out long expansionCost,
-        out int depthCost, out int sequenceCost)
+        out int depthCost)
     {
         var entry = entries[slotIndex];
         if (entry != null && (localValue != null || MatchesAll(dependencies, entry.Keys, env, runtime)))
@@ -195,14 +195,13 @@ public sealed class SolveCache
             tickCost = entry.TickCost;
             expansionCost = entry.ExpansionCost;
             depthCost = entry.DepthCost;
-            sequenceCost = entry.SequenceCost;
             return true;
         }
         Misses++;
         value = null!;
         tickCost = 0;
         expansionCost = 0;
-        depthCost = sequenceCost = 0;
+        depthCost = 0;
         return false;
     }
 
@@ -213,7 +212,7 @@ public sealed class SolveCache
         Runtime runtime,
         object result, bool explicitBlock,
         int tickCost, long work,
-        int depthCost, long expansionCost, int sequenceCost)
+        int depthCost, long expansionCost)
     {
         RetainedNodes -= entries[slotIndex]?.Nodes ?? 0;
         entries[slotIndex] = null;
@@ -236,7 +235,7 @@ public sealed class SolveCache
         var keys = CaptureDependencies(dependencies, env, runtime, ref remaining);
         if (keys == null) return;
         int nodes = initial - remaining + (int)children + 1;
-        entries[slotIndex] = new CacheEntry(keys, CacheValues.DetachOutput(result), tickCost, expansionCost, depthCost, sequenceCost, nodes);
+        entries[slotIndex] = new CacheEntry(keys, CacheValues.DetachOutput(result), tickCost, expansionCost, depthCost, nodes);
         RetainedNodes += nodes;
     }
 
@@ -287,7 +286,7 @@ public sealed class SolveCache
     }
 
     private sealed record LibraryEntrySnapshot(object? KeySnapshot, WeakReference<object>? DelegateRef);
-    private sealed record CacheEntry(object[] Keys, object Value, int TickCost, long ExpansionCost, int DepthCost, int SequenceCost, int Nodes);
+    private sealed record CacheEntry(object[] Keys, object Value, int TickCost, long ExpansionCost, int DepthCost, int Nodes);
 }
 
 internal sealed record CacheSlot(int Index, string[] Dependencies);

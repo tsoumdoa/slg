@@ -3,9 +3,6 @@ namespace Slg;
 /// <summary>Operations on lists: making, slicing, combining and iterating.</summary>
 internal static class ListKit
 {
-    // A longer sequence is almost always a wrong unit or step.
-    private const int Longest = 100_000;
-
     internal static readonly Op[] All =
     [
         // Making
@@ -14,7 +11,7 @@ internal static class ListKit
             (double start, double stop, double step = 1) => Range(start, stop, step))
             { Shows = ["(stop) → Number[]", "(start, stop, [step = 1]) → Number[]"] },
         new("series", "Count a fixed number of steps from a start value.", "series(2, 3, 4)", (double start, double step, int count) =>
-            count is >= 0 and <= Longest ? Series(start, step, count) : throw new ArgumentException($"count must be between 0 and {Longest}."))
+            count >= 0 ? Series(start, step, count) : throw new ArgumentException("count must not be negative."))
             { Shows = ["(start, step, count) → Number[]"] },
         new("repeat", "Repeat an item or a whole list.", "repeat([1, 2], 3)",
             Repeat, (object item, int count) => Repeat([item], count))
@@ -159,8 +156,8 @@ internal static class ListKit
         // Allow two representable increments, never snapping a short range to zero.
         if (n > 1 && steps <= Math.BitIncrement(Math.BitIncrement(n - 1))) n--;
         else if (n > 0 && (step > 0 ? start + (n - 1) * step >= stop : start + (n - 1) * step <= stop)) n--;
-        return n <= Longest ? Series(start, step, (int)n)
-            : throw new ArgumentException($"A range can have at most {Longest} numbers. Use a larger step.");
+        ExpansionBudget.Check((long)n);
+        return Series(start, step, (int)n);
     }
 
     private static object[] Repeat(object[] items, int count)

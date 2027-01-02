@@ -62,12 +62,12 @@ public class TreePerformanceContractTests
 
         var library = new Dictionary<string, object>
         {
-            ["reserve"] = (Native)(args => { ExpansionBudget.Reserve((long)(double)args[0]); return 0d; })
+            ["leave"] = (Native)(args => { ExpansionBudget.Reserve(ExpansionBudget.Remaining - (long)(double)args[0]); return 0d; })
         };
         var inputs = new Dictionary<string, object> { ["t"] = tree };
         var ex = Assert.Throws<InvalidOperationException>(() =>
-            Script.Compile("n = reserve(1999999); tree(t)").Run(inputs, library));
-        Assert.Contains("Collection expansion budget exceeded", ex.Message);
+            Script.Compile("n = leave(1); tree(t)").Run(inputs, library));
+        Assert.Contains("more than 20 million list items", ex.Message);
     }
 
     [Theory]

@@ -328,6 +328,16 @@ public sealed partial class Parser
         return Located(tokens[index++]);
     }
 
+    /// <summary>Whether evaluating this calls a function in any case, and not only in one branch or for some items.</summary>
+    private static bool AlwaysCalls(Expr expr, string name) => expr switch
+    {
+        Let let => AlwaysCalls(let.Value, name) || let.Id != name && AlwaysCalls(let.Body, name),
+        Call { Target: Name { Id: "if" or "and" or "or" or "try" } } call => AlwaysCalls(call.Args[0], name),
+        Call call => call.Target is Name target && target.Id == name || AlwaysCalls(call.Target, name) || call.Args.Any(a => AlwaysCalls(a, name)),
+        Items items => items.Values.Any(v => AlwaysCalls(v, name)),
+        _ => false
+    };
+
     private static readonly Comparer<Token> TokenOrder = Comparer<Token>.Create((a, b) => a.Position.CompareTo(b.Position));
 
     private Expr Bind(List<(Token Name, Expr Value)> bindings, Expr result)
@@ -342,6 +352,8 @@ public sealed partial class Parser
                 for (int at = tokens.BinarySearch(name, TokenOrder) + 2; tokens[at].Position < end && !recursive; at++)
                     recursive = tokens[at].Text == name.Text;
             }
+            // rec = (w, h) -> rec(origin, w, h) would never end, so there the name means the built-in function.
+            if (recursive && Script.IsBuiltin(name.Text) && AlwaysCalls(((Lambda)value).Body, name.Text)) recursive = false;
             result = new Let(name.Text, value, result) { Recursive = recursive };
             declarations?.Add(result, [Located(bindings[i].Name)]);
         }

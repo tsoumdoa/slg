@@ -24,7 +24,7 @@ repeat(1, -1)
 => error: count must not be negative.
 
 repeat(range(1000), 100000)
-=> error: budget exceeded
+=> error: more than 20 million list items
 
 ## The ends of a list. An empty list has none and stays empty
 range(5) |> last()
@@ -296,8 +296,8 @@ weave()
 all_pairs(["A", "B"], [1, 2]) |> map(p -> first(p) + text(last(p)))
 => ["A1", "A2", "B1", "B2"]
 
-all_pairs(range(2000), range(2000))
-=> error: budget exceeded
+all_pairs(range(5000), range(5000))
+=> error: more than 20 million list items
 
 combinations(["a", "b", "c"], 2)
 => [["a", "b"], ["a", "c"], ["b", "c"]]
@@ -309,7 +309,7 @@ combinations([1, 2], 0)
 => error: size must be at least 1.
 
 combinations(range(200), 100)
-=> error: budget exceeded
+=> error: more than 20 million list items
 
 ## Accumulating. Without a seed the first item starts
 fold([4, 9, 2], max)

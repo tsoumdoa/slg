@@ -4,7 +4,7 @@ namespace Slg;
 
 public static class DataOps
 {
-    internal static Instance Register(Dictionary<string, object> globals, Func<object, object[], object> invoke)
+    internal static void Register(Dictionary<string, object> globals, Func<object, object[], object> invoke)
     {
         var state = new Instance(invoke);
         globals.TryAdd("indices", (Raw)state.IndicesOp);
@@ -15,28 +15,10 @@ public static class DataOps
         globals.TryAdd("tabulate", (Raw)state.TabulateOp);
         globals.TryAdd("grid", (Raw)state.GridOp);
         globals.TryAdd("filter_map", (Raw)state.FilterMapOp);
-        return state;
     }
 
     internal sealed class Instance(Func<object, object[], object> invoke)
     {
-        // Keep nested list lifting from allocating millions of sequences before
-        // the runtime's scalar invocation budget has a chance to stop evaluation.
-        internal const int Limit = 1_000_000;
-        internal int Remaining { get; private set; } = Limit;
-        internal void Charge(int count)
-        {
-            if (count > Remaining) throw new LimitException("Sequence budget exceeded.");
-            Remaining -= count;
-        }
-
-        private void ReserveSequence(long count)
-        {
-            if (count > Remaining) throw new LimitException("Sequence budget exceeded.");
-            ExpansionBudget.Reserve(count);
-            Charge((int)count);
-        }
-
         internal object IndicesOp(object[] a)
         {
             if (a.Length != 2) throw Arity(2);
@@ -78,8 +60,8 @@ public static class DataOps
             RequireCallable(a[1]);
             object Make(object countValue)
             {
-                int count = Count(countValue, 100_000);
-                ReserveSequence(count);
+                int count = Count(countValue, "count");
+                ExpansionBudget.Reserve(count);
                 return Each.Call<object>(a[1], count, Source.Index, null, invoke);
             }
             return a[0] is object[] or Tree ? Shapes.Lift(row => Make(row[0]), [a[0]]) : Make(a[0]);
@@ -91,10 +73,9 @@ public static class DataOps
             RequireCallable(a[2]);
             object Make(object rowCount, object colCount)
             {
-                int rows = Count(rowCount, 100_000);
-                int cols = Count(colCount, 100_000);
-                long slots = rows + (long)rows * cols;
-                ReserveSequence(slots);
+                int rows = Count(rowCount, "rows");
+                int cols = Count(colCount, "columns");
+                ExpansionBudget.Reserve(rows + (long)rows * cols);
                 if (rows == 0) return Array.Empty<object>();
                 var result = new object[rows];
                 if (cols == 0)
@@ -228,12 +209,13 @@ public static class DataOps
         : throw new ArgumentException("Expected a number.");
     private static double Finite(double n) => double.IsFinite(n) ? n
         : throw new ArgumentException("Expected a finite real number. Check the argument domain.");
-    private static int Count(object value, int maximum)
+    private static int Count(object value, string name)
     {
         double n = Num(value);
-        if (n < 0 || n > maximum || Math.Truncate(n) != n)
-            throw new ArgumentException($"Expected an integer between 0 and {maximum}.");
-        return (int)n;
+        if (n < 0) throw new ArgumentException($"{name} must not be negative.");
+        if (Math.Truncate(n) != n)
+            throw new ArgumentException($"{name} must be a whole number, received {n.ToString(System.Globalization.CultureInfo.InvariantCulture)}.");
+        return (int)Math.Min(n, int.MaxValue);
     }
     private static ArgumentException Arity(int count) => new($"Expected {count} argument(s).");
     private static ArgumentException Arity(string name, int expected, int actual) =>

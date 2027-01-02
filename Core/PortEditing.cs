@@ -325,7 +325,7 @@ public static class PortEditing
         void Walk(Expr value) => Visit(value, scope, target, reference);
         while (node is Let let)
         {
-            Visit(let.Value, let.Recursive && !Editing.IsFunction(let.Id) ? scope.Add(let.Id) : scope, target, reference);
+            Visit(let.Value, let.Recursive ? scope.Add(let.Id) : scope, target, reference);
             scope = scope.Add(let.Id, let.Value);
             node = let.Body;
         }

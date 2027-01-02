@@ -12,6 +12,11 @@ public class ExpansionTests
         {
             ExpansionBudget.Reserve((long)(double)args[0]);
             return 0d;
+        }),
+        ["leave"] = (Native)(args =>
+        {
+            ExpansionBudget.Reserve(ExpansionBudget.Remaining - (long)(double)args[0]);
+            return 0d;
         })
     };
 
@@ -25,11 +30,22 @@ public class ExpansionTests
     [InlineData("split(\"1,2,3\", \",\")")]
     public void AggregateLimitAppliesAcrossOperatorsAndResetsAfterErrors(string expression)
     {
-        var script = Script.Compile("start = reserve(1999998)\n" + expression);
+        var script = Script.Compile("start = leave(2)\n" + expression);
         var error = Assert.Throws<InvalidOperationException>(() => script.Run(null, Library));
-        Assert.Contains("Collection expansion budget exceeded", error.Message);
+        Assert.Contains("more than 20 million list items", error.Message);
         Assert.Contains("Line 2", error.Message);
-        Assert.Equal(0d, Script.Compile("reserve(2000000)").Run(null, Library));
+        Assert.Equal(0d, Script.Compile("leave(0)").Run(null, Library));
+    }
+
+    [Fact]
+    public void ListsThatAFunctionOnlyUsesDoNotAddUp()
+    {
+        Assert.Equal(0d, Script.Compile("range(9) |> map(i -> reserve(10000000)) |> sum()").Run(null, Library));
+        Assert.Contains("more than 20 million list items", Assert.Throws<InvalidOperationException>(() =>
+            Script.Compile("range(9) |> map(i -> [reserve(10000000)]) |> len()").Run(null, Library)).Message);
+        // They still take time.
+        Assert.Contains("more than 100 million steps", Assert.Throws<InvalidOperationException>(() =>
+            Script.Compile("range(11) |> map(i -> reserve(10000000)) |> sum()").Run(null, Library)).Message);
     }
 
     [Fact]
@@ -41,8 +57,8 @@ public class ExpansionTests
             ["nested"] = (Native)(_ => inner.Run(null, Library))
         };
         Assert.Throws<InvalidOperationException>(() =>
-            Script.Compile("start = reserve(1999996); nested()").Run(null, library));
-        Assert.Equal(0d, Script.Compile("start = reserve(1999995); nested()").Run(null, library));
+            Script.Compile("start = leave(4); nested()").Run(null, library));
+        Assert.Equal(0d, Script.Compile("start = leave(5); nested()").Run(null, library));
         // A host function invoked outside SLG must not see a stale allowance.
         ExpansionBudget.Reserve(long.MaxValue);
     }
@@ -53,7 +69,7 @@ public class ExpansionTests
         int calls = 0;
         var library = new Dictionary<string, object>(Library) { ["touch"] = (Native)(_ => (double)++calls) };
         Assert.Throws<InvalidOperationException>(() =>
-            Script.Compile("start = reserve(1999999); map([1,2], touch)").Run(null, library));
+            Script.Compile("start = leave(1); map([1,2], touch)").Run(null, library));
         Assert.Equal(0, calls);
     }
 
@@ -65,10 +81,10 @@ public class ExpansionTests
             ["kids"] = new Tree(new Dictionary<string, object[]> { ["0;1"] = [1d], ["0;2"] = [2d] }),
             ["rates"] = new Tree(new Dictionary<string, object[]> { ["0"] = [1d, 2d, 3d] })
         };
-        var script = Script.Compile("start = reserve(1999993); align_parent(kids, rates)");
+        var script = Script.Compile("start = leave(7); align_parent(kids, rates)");
         var error = Assert.Throws<InvalidOperationException>(() => script.Run(inputs, Library));
         Assert.Contains("Target {0;2}, lookup {0}", error.Message);
-        Assert.Contains("Collection expansion budget", error.Message);
+        Assert.Contains("more than 20 million list items", error.Message);
     }
 
     [Fact]

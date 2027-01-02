@@ -298,7 +298,7 @@ With a width wired to a, write `a |> usable()` in each block. Names starting wit
 
 ## Working outside Grasshopper
 
-The runtime limits aggregate collection expansion to 2,000,000 slots per synchronous evaluation. Intermediate collections count too. Filters reserve the maximum result size and repeated parent rows count at each destination. The separate 1,000,000-item sequence limit still applies. Native geometry memory is outside this accounting. Press Esc to stop a long evaluation. See [performance measurements](docs/Performance.md).
+One evaluation can make 20 million list items and take 100 million steps, so a slip gives an error instead of a frozen canvas. Press Esc to stop earlier. See [performance measurements](docs/Performance.md).
 
 The [portable command line tool](docs/Cli.md) checks syntax, formats scripts and runs Core expressions with JSON inputs, including sparse trees. Geometry evaluation requires the plug-in. In the Windows ZIP, keep the CLI folder separate from the two plug-in files.
 
