@@ -27,9 +27,12 @@ internal static class Kind
     internal static bool IsExact(Type type) => type.IsValueType || type.IsSealed;
 
     /// <summary>Rhino's reference types are disposable and may only be used on one thread.</summary>
-    internal static bool IsDisposable(Type type)
+    internal static bool IsDisposable(Type type) => typeof(IDisposable).IsAssignableFrom(ItemOf(type));
+
+    /// <summary>The type of the items in a list, or in its rows.</summary>
+    internal static Type ItemOf(Type type)
     {
         while (type.IsArray) type = type.GetElementType()!;
-        return typeof(IDisposable).IsAssignableFrom(type);
+        return type;
     }
 }

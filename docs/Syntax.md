@@ -108,7 +108,7 @@ count_down = n -> if n == 0 then [0] else [n, ..count_down(n - 1)]
 count_down(3)         // [3, 2, 1, 0]
 ```
 
-Each function needs a condition that ends it. Press Esc to stop a script that takes too long. Without that it stops with an error after 100 million steps, which can take several seconds.
+Each function needs a condition that ends it. Press Esc to stop a script that takes too long. Without that it stops with an error after 100 million steps, which takes a few seconds.
 
 ## When a calculation fails
 

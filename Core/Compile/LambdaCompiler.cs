@@ -283,8 +283,9 @@ internal sealed class LambdaCompiler
     {
         if (known.TryGetValue((place.Home, call, null), out var found)) return found;
         var value = runtime.Eval(call, place.Env);
-        // Every item gets its own Rhino object, as it would from the interpreter.
-        return value is Delegate or Tree || Kind.IsDisposable(Kind.Of(value)) ? null
+        // Every item gets its own tree or Rhino object, as it would from the interpreter. A mixed list can hide one.
+        var item = Kind.ItemOf(Kind.Of(value));
+        return value is Delegate || item == typeof(Tree) || value is object[] && item == typeof(object) || Kind.IsDisposable(item) ? null
             : Take((place.Home, call, null), i => new Slot.Constant(call, Kind.Of(value)) { Index = i, Home = place.Home }, value);
     }
 
@@ -319,7 +320,7 @@ internal sealed class LambdaCompiler
 
     // Arithmetic on captured numbers is cheaper inline than as another slot.
     private static bool IsSimple(Expr expr) => expr is Number or Name or Text
-        || expr is Call { Operation: Operation.Binary or Operation.Logic or Operation.Unary, Target: Name { Id: not ("^" or "sum" or "average" or "reverse") } } call
+        || expr is Call { Operation: Operation.Binary or Operation.Logic or Operation.Unary, Target: Name { Id: not ("^" or "len" or "sum" or "average" or "reverse") } } call
             && Array.TrueForAll(call.Args, IsSimple);
 
     // ---- Calls ----
@@ -416,7 +417,8 @@ internal sealed class LambdaCompiler
                 "/" => new(typeof(double), Expression.Divide(a, b)),
                 "%" => new(typeof(double), Expression.Modulo(a, b)),
                 "^" when b is ConstantExpression { Value: 2d } && Keep(left).Code is var x => new(typeof(double), Expression.Multiply(x, x)),
-                "^" => new(typeof(double), Expression.Call(Power, a, b)),
+                // Kept, since it can fail even when its value is not used.
+                "^" => Keep(new(typeof(double), Expression.Call(Power, a, b))),
                 _ => Compare(a, b)
             };
         }

@@ -166,6 +166,18 @@ public class CompiledLambdaTests(ITestOutputHelper log)
     }
 
     [Theory]
+    // A value that fails although nothing uses it.
+    [InlineData("map([1, 1000], v -> [v, v^v][0])")]
+    // Trees are equal only to themselves, also inside a key.
+    [InlineData("group_by([1, 2], v -> total([tree, 1]))")]
+    public void BothPathsAgree(string source)
+    {
+        var inputs = new Dictionary<string, object> { ["tree"] = new Tree(new Dictionary<string, object[]> { ["0"] = [1d, 2d] }) };
+        string Solve(IReadOnlyDictionary<string, object> library) => Run(() => Script.Compile(source).Run(inputs, library));
+        Assert.Equal(Solve(Interpreted), Solve(Compiled));
+    }
+
+    [Theory]
     // Interpreted, compiled, and inside one operation.
     [InlineData("sum_by(range(2000), x -> sum_by(range(2000), y -> len([x, y])))", true)]
     [InlineData("sum_by(range(2000), x -> sum_by(range(2000), y -> len([x, y])))", false)]
