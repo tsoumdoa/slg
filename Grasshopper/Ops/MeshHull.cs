@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Rhino.Geometry;
 
 namespace Slg;
@@ -25,7 +26,7 @@ internal sealed class MeshHull
         internal bool Gone;
     }
 
-    private readonly double[] x, y, z;
+    private readonly Vector3d[] grid;
     private readonly int[] next;
     private Face[] faces = new Face[256];
     private int count, used;
@@ -50,9 +51,7 @@ internal sealed class MeshHull
     private MeshHull(Point3d[] points)
     {
         int n = points.Length;
-        x = new double[n];
-        y = new double[n];
-        z = new double[n];
+        grid = new Vector3d[n];
         next = new int[n];
         Point3d low = points[0], high = low;
         foreach (var p in points)
@@ -65,9 +64,8 @@ internal sealed class MeshHull
         double scale = Steps / size;
         for (int i = 0; i < n; i++)
         {
-            x[i] = Math.Round((points[i].X - low.X) * scale);
-            y[i] = Math.Round((points[i].Y - low.Y) * scale);
-            z[i] = Math.Round((points[i].Z - low.Z) * scale);
+            var p = points[i];
+            grid[i] = new(Math.Round((p.X - low.X) * scale), Math.Round((p.Y - low.Y) * scale), Math.Round((p.Z - low.Z) * scale));
         }
     }
 
@@ -85,29 +83,34 @@ internal sealed class MeshHull
             int eye = faces[at].Farthest;
             FindHorizon(at, eye, visible, horizon, walk);
             // A cone from the eye to the horizon replaces everything the eye can see.
-            int start = count;
+            // It takes their places, so the faces in use stay close together in memory.
+            int orphans = -1;
+            foreach (int gone in visible)
+                for (int p = faces[gone].Outside, after; p >= 0; p = after)
+                {
+                    after = next[p];
+                    if (p != eye) (next[p], orphans) = (orphans, p);
+                }
+            while (visible.Count < horizon.Count) visible.Add(count++);
+            if (count > faces.Length) Array.Resize(ref faces, 2 * count);
+            var cone = CollectionsMarshal.AsSpan(visible)[..horizon.Count];
             for (int i = 0; i < horizon.Count; i++)
             {
                 var (from, to, behind) = horizon[i];
-                int face = Add(from, to, eye);
+                int face = cone[i];
+                faces[face] = Make(from, to, eye);
                 faces[face].Ab = behind;
                 ref var other = ref faces[behind];
                 if (other.A == to) other.Ab = face; else if (other.B == to) other.Bc = face; else other.Ca = face;
-                faces[face].Bc = i + 1 < horizon.Count ? face + 1 : start;
-                faces[face].Ca = i > 0 ? face - 1 : start + horizon.Count - 1;
+                faces[face].Bc = cone[i + 1 < cone.Length ? i + 1 : 0];
+                faces[face].Ca = cone[i > 0 ? i - 1 : cone.Length - 1];
             }
-            foreach (int gone in visible)
+            for (int p = orphans, after; p >= 0; p = after)
             {
-                int p = faces[gone].Outside;
-                faces[gone].Outside = -1;
-                while (p >= 0)
-                {
-                    int after = next[p];
-                    if (p != eye) Assign(p, start, count);
-                    p = after;
-                }
+                after = next[p];
+                Assign(p, cone);
             }
-            for (int i = start; i < count; i++) if (faces[i].Outside >= 0) pending.Push(i);
+            foreach (int face in cone) if (faces[face].Outside >= 0) pending.Push(face);
         }
     }
 
@@ -115,8 +118,8 @@ internal sealed class MeshHull
     private int[] Corners()
     {
         // The sum of the normals around a corner is a direction in which it is the farthest point.
-        var directions = new Vector3d[x.Length];
-        var least = new double[x.Length];
+        var directions = new Vector3d[grid.Length];
+        var least = new double[grid.Length];
         Array.Fill(least, double.MaxValue);
         for (int i = 0; i < count; i++)
         {
@@ -130,7 +133,7 @@ internal sealed class MeshHull
             directions[f.B] += normal;
             directions[f.C] += normal;
         }
-        var onHull = new bool[x.Length];
+        var onHull = new bool[grid.Length];
         for (int i = 0; i < count; i++)
         {
             ref readonly var f = ref faces[i];
@@ -148,13 +151,13 @@ internal sealed class MeshHull
         }
         return [.. corners];
 
-        double Length(int a, int b) => Math.Sqrt((x[a] - x[b]) * (x[a] - x[b]) + (y[a] - y[b]) * (y[a] - y[b]) + (z[a] - z[b]) * (z[a] - z[b]));
+        double Length(int a, int b) => Math.Sqrt((grid[a].X - grid[b].X) * (grid[a].X - grid[b].X) + (grid[a].Y - grid[b].Y) * (grid[a].Y - grid[b].Y) + (grid[a].Z - grid[b].Z) * (grid[a].Z - grid[b].Z));
         // Every edge occurs in both directions, once in each of its faces.
         void Compare(int from, int to)
         {
             onHull[from] = true;
             var d = PolyMesh.UnitOrZero(directions[from]);
-            least[from] = Math.Min(least[from], d.X * (x[from] - x[to]) + d.Y * (y[from] - y[to]) + d.Z * (z[from] - z[to]));
+            least[from] = Math.Min(least[from], d.X * (grid[from].X - grid[to].X) + d.Y * (grid[from].Y - grid[to].Y) + d.Z * (grid[from].Z - grid[to].Z));
         }
     }
 
@@ -169,22 +172,22 @@ internal sealed class MeshHull
     // A large first tetrahedron leaves few points outside.
     private void Start()
     {
-        int n = x.Length, a = 0, b = 0, c = 0, d = 0;
+        int n = grid.Length, a = 0, b = 0, c = 0, d = 0;
         for (int i = 1; i < n; i++)
         {
-            if (x[i] < x[a] || x[i] == x[a] && (y[i] < y[a] || y[i] == y[a] && z[i] < z[a])) a = i;
+            if (grid[i].X < grid[a].X || grid[i].X == grid[a].X && (grid[i].Y < grid[a].Y || grid[i].Y == grid[a].Y && grid[i].Z < grid[a].Z)) a = i;
         }
         double best = 0;
         for (int i = 0; i < n; i++)
         {
-            double dx = x[i] - x[a], dy = y[i] - y[a], dz = z[i] - z[a], distance = dx * dx + dy * dy + dz * dz;
+            double dx = grid[i].X - grid[a].X, dy = grid[i].Y - grid[a].Y, dz = grid[i].Z - grid[a].Z, distance = dx * dx + dy * dy + dz * dz;
             if (distance > best) (b, best) = (i, distance);
         }
-        double ux = x[b] - x[a], uy = y[b] - y[a], uz = z[b] - z[a], length = Math.Sqrt(best);
+        double ux = grid[b].X - grid[a].X, uy = grid[b].Y - grid[a].Y, uz = grid[b].Z - grid[a].Z, length = Math.Sqrt(best);
         best = 0;
         for (int i = 0; i < n; i++)
         {
-            double dx = x[i] - x[a], dy = y[i] - y[a], dz = z[i] - z[a];
+            double dx = grid[i].X - grid[a].X, dy = grid[i].Y - grid[a].Y, dz = grid[i].Z - grid[a].Z;
             double cx = uy * dz - uz * dy, cy = uz * dx - ux * dz, cz = ux * dy - uy * dx, distance = cx * cx + cy * cy + cz * cz;
             if (distance > best) (c, best) = (i, distance);
         }
@@ -204,26 +207,30 @@ internal sealed class MeshHull
         (faces[1].Ab, faces[1].Bc, faces[1].Ca) = (3, 2, 0);
         (faces[2].Ab, faces[2].Bc, faces[2].Ca) = (1, 3, 0);
         (faces[3].Ab, faces[3].Bc, faces[3].Ca) = (2, 1, 0);
-        for (int i = 0; i < n; i++) if (i != a && i != b && i != c && i != d) Assign(i, 0, 4);
+        for (int i = 0; i < n; i++) if (i != a && i != b && i != c && i != d) Assign(i, [0, 1, 2, 3]);
     }
 
     private int Add(int a, int b, int c)
     {
-        if (count == faces.Length) Array.Resize(ref faces, 2 * count);
-        double ux = x[b] - x[a], uy = y[b] - y[a], uz = z[b] - z[a], vx = x[c] - x[a], vy = y[c] - y[a], vz = z[c] - z[a];
-        double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-        double length = Math.Sqrt(nx * nx + ny * ny + nz * nz);
-        if (length > 0) { nx /= length; ny /= length; nz /= length; }
-        faces[count] = new Face { A = a, B = b, C = c, Nx = nx, Ny = ny, Nz = nz, Offset = nx * x[a] + ny * y[a] + nz * z[a], DoubleArea = length, Outside = -1, Farthest = -1 };
+        faces[count] = Make(a, b, c);
         return count++;
     }
 
-    private double Height(in Face face, int p) => face.Nx * x[p] + face.Ny * y[p] + face.Nz * z[p] - face.Offset;
+    private Face Make(int a, int b, int c)
+    {
+        double ux = grid[b].X - grid[a].X, uy = grid[b].Y - grid[a].Y, uz = grid[b].Z - grid[a].Z, vx = grid[c].X - grid[a].X, vy = grid[c].Y - grid[a].Y, vz = grid[c].Z - grid[a].Z;
+        double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        double length = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+        if (length > 0) { nx /= length; ny /= length; nz /= length; }
+        return new Face { A = a, B = b, C = c, Nx = nx, Ny = ny, Nz = nz, Offset = nx * grid[a].X + ny * grid[a].Y + nz * grid[a].Z, DoubleArea = length, Outside = -1, Farthest = -1 };
+    }
+
+    private double Height(in Face face, int p) => face.Nx * grid[p].X + face.Ny * grid[p].Y + face.Nz * grid[p].Z - face.Offset;
 
     // Give a point to the first face it lies outside of. A point inside of all is done.
-    private void Assign(int p, int from, int to)
+    private void Assign(int p, ReadOnlySpan<int> around)
     {
-        for (int i = from; i < to; i++)
+        foreach (int i in around)
         {
             ref var face = ref faces[i];
             double height = Height(face, p);
@@ -267,9 +274,9 @@ internal sealed class MeshHull
     /// <summary>Positive when p lies outside of the face a, b, c. Exact for coordinates on the grid.</summary>
     private int Side(int a, int b, int c, int p)
     {
-        double ux = x[b] - x[a], uy = y[b] - y[a], uz = z[b] - z[a];
-        double vx = x[c] - x[a], vy = y[c] - y[a], vz = z[c] - z[a];
-        double wx = x[p] - x[a], wy = y[p] - y[a], wz = z[p] - z[a];
+        double ux = grid[b].X - grid[a].X, uy = grid[b].Y - grid[a].Y, uz = grid[b].Z - grid[a].Z;
+        double vx = grid[c].X - grid[a].X, vy = grid[c].Y - grid[a].Y, vz = grid[c].Z - grid[a].Z;
+        double wx = grid[p].X - grid[a].X, wy = grid[p].Y - grid[a].Y, wz = grid[p].Z - grid[a].Z;
         double yz = uy * vz, zy = uz * vy, zx = uz * vx, xz = ux * vz, xy = ux * vy, yx = uy * vx;
         double value = (yz - zy) * wx + (zx - xz) * wy + (xy - yx) * wz;
         double bound = 1e-15 * ((Math.Abs(yz) + Math.Abs(zy)) * Math.Abs(wx) + (Math.Abs(zx) + Math.Abs(xz)) * Math.Abs(wy) + (Math.Abs(xy) + Math.Abs(yx)) * Math.Abs(wz));
