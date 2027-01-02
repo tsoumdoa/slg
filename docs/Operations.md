@@ -79,7 +79,10 @@ These are shared, so an operation does not need its own version:
 | `VectorMath` | Unit vectors, frames and rotation without calls into Rhino |
 | `CurvePath` | A parameter type for any curve or outline: points, tangents, lengths, closest places and bounds, without calls into Rhino for everything SLG can draw |
 | `PlanarRegion` | A parameter type for a closed planar curve: corners in its plane, area, center, inside test |
+| `PointTree` | A parameter type for a list of points: nearest ones and all within a distance |
+| `Triangulation`, `Exact` | Delaunay triangles and neighbors of points in a plane, and exact signs for your own predicates |
 | `OutlineSet` | A parameter type for a list of closed outlines that describe one area, with a fast inside test |
+| `RegionRows` | Random points in the area of an `OutlineSet`, and the room around a point |
 | `Arrangement` | Booleans of outlines and their division along lines |
 | `Body`, `Profile` | Parameter types for a Brep and a curve that go to the kernel. They convert on first use and once per evaluation, so check the other arguments first |
 | `Kernel` | Checks of kernel results that dispose of what failed |

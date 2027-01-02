@@ -46,6 +46,8 @@ internal static class HostTypes
         Conversions.Register<Body>("Brep", "Box Sphere Cylinder Surface", Body.From, shared: true);
         Conversions.Register<Surface>("Surface", "Brep", SurfaceKit.OneFace, shared: true);
         Conversions.Register<Profile>("Curve", profiles, Profile.From, shared: true);
+        Conversions.Register<PointTree>("Point[]", shared: true, from: PointTree.From);
+        Conversions.Register<Network>("Curve[]", shared: true, from: Network.From);
         Conversions.Register<Shape>("Geometry", SlgTypes.Geometry, v => IsGeometry(v) ? new Shape(v) : null, to: s => s.Value);
         Catalog.Add([.. ArithmeticKit.All, .. VectorKit.All, .. CurveKit.All, .. RegionKit.All, .. SurfaceKit.All, .. SolidKit.All, .. MeshKit.All, .. FieldKit.All, .. NoiseKit.All, .. SpatialKit.All]);
     }

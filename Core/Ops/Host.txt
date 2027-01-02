@@ -351,12 +351,18 @@ closest_parameter
   (curve: Curve, point: Point) → Number
 
 closest_point
-  The point on a shape that is closest to another point. ⏎ The nearest point on the surface of a shape. ⏎ The nearest point on a mesh. ⏎ The point on a plane closest to another point.
+  The point on a shape that is closest to another point. ⏎ The nearest point on the surface of a shape. ⏎ The nearest point on a mesh. ⏎ The nearest point of a list. ⏎ The point on a plane closest to another point.
   circle(2m) ⏎   |> closest_point(point(3m, 1m))
   (curve: Curve, point: Point) → Point
   (brep: Brep, point: Point) → Point
   (mesh: Mesh, point: Point) → Point
+  (points: Point[], point: Point) → Point
   (plane: Plane, point: Point) → Point
+
+cluster
+  Sort points into groups that lie close together.
+  cluster([origin, point(9m, 0), point(1m, 0), point(8m, 0)], 2)
+  (points: Point[], count, [seed = 0]) → Point[][]
 
 color_mesh
   Give a mesh one color per vertex, or a single color.
@@ -410,6 +416,11 @@ decimate
   icosphere(1, 4) ⏎   |> decimate(200)
   (mesh: Mesh, face_count) → Mesh
 
+delaunay
+  Connect points with triangles in the world XY plane, keeping their heights.
+  delaunay([origin, point(4m, 0), point(4m, 3m, 1m), point(0, 3m)])
+  (points: Point[]) → Mesh
+
 diamond
   A surface that branches like a diamond crystal and repeats every 1 unit along each axis. Use diamond(p / size) * size for larger cells.
   diamond(point(0.1, 0.2, 0.3))
@@ -428,6 +439,11 @@ distance
   (curve: Curve, point: Point) → Number
   (point: Point, brep: Brep) → Number
   (point: Point, mesh: Mesh) → Number
+
+distinct
+  Keep the first of every group of points that are closer than a tolerance.
+  distinct([origin, point(1mm, 0), point(1m, 0)], 5mm)
+  (points: Point[], tolerance) → Point[]
 
 divide
   Points that divide a curve into parts of equal length. An open curve has one point more than it has parts.
@@ -535,6 +551,11 @@ helix
   (radius, pitch, turns) → Curve
   (base: Plane, radius, pitch, turns) → Curve
 
+hex_grid
+  Make rows of centers for hexagons with two corners along X, as polygon(p, size, 6) draws them.
+  hex_grid(3, 4, 1m)
+  (rows, columns, size) → Point[][]
+
 icosphere
   A sphere of nearly equal triangles. Each level has four times as many.
   icosphere(2m)
@@ -621,6 +642,16 @@ mesh_hull
   mesh_hull([origin, point(3, 0), point(0, 3), point(1, 1, 2)])
   (points: Point[]) → Mesh
 
+nearest_indices
+  Find the positions in the list of the points nearest to a target, nearest first.
+  nearest_indices([origin, point(3m, 0), point(1m, 0)], origin, 2)
+  (points: Point[], target: Point, [count = 1]) → Number[]
+
+neighbors
+  List for every point the positions of the other points within a radius.
+  neighbors([origin, point(1m, 0), point(5m, 0)], 2m)
+  (points: Point[], radius) → Number[][]
+
 noise
   Smooth random waves from -1 to 1, about one unit wide. Divide the point by a size for wider ones.
   noise(point(1m, 2m) / 5m)
@@ -647,6 +678,17 @@ offset_region
   Grow an area on all sides, or shrink it with a negative distance. Holes shrink when it grows, and outlines that meet become one. Corners are "miter", "round" or "bevel".
   offset_region([rec(4m, 2m), rec(point(1m, 500mm), 2m, 1m)], 100mm)
   (outlines: Curve[], distance, [corner: Text = "miter"]) → Curve[]
+
+pack_circles
+  Fill closed outlines with circles of varied size, or push circles apart until none overlap. An outline inside another one is a hole.
+  pack_circles(rec(4m, 3m), 20)
+  (outlines: Curve[], count, [seed = 0]) → Circle[]
+  (centers: Point[], radii: Number[]) → Circle[]
+
+pack_rectangles
+  Place rectangles on a strip of the given width, turning them where that saves length.
+  pack_rectangles([rec(3m, 2m), rec(1m, 4m), rec(2m, 2m)], 5m)
+  (rectangles: Rectangle[], width, [gap = 0]) → Rectangle[]
 
 patch
   Fit one surface to curves that outline or cross it.
@@ -681,6 +723,11 @@ point_at_length
   circle(2m) ⏎   |> point_at_length(1m)
   (curve: Curve, length) → Point
 
+poisson_disc
+  Fill closed outlines with random points that keep a distance and leave no gaps. An outline inside another one is a hole.
+  poisson_disc(rec(4m, 3m), 50cm)
+  (outlines: Curve[], distance, [seed = 0]) → Point[]
+
 polygon
   A regular polygon inside a circle of the given radius.
   polygon(2m, 6)
@@ -691,6 +738,11 @@ polyline
   Straight lines through points in order. Points that repeat the one before are left out.
   polyline([origin, point(3m, 0), point(3m, 2m)])
   (points: Point[], [closed: Boolean = false]) → Curve
+
+proximity
+  Draw lines from every point to its nearest neighbors, each line once.
+  proximity([origin, point(1m, 0), point(5m, 0)], 1)
+  (points: Point[], count) → Line[]
 
 raycast
   The points where a ray meets a mesh, nearest first. A surface it starts on does not count.
@@ -707,6 +759,11 @@ rec
   rec(3m, 2m)
   (width, height) → Rectangle
   (corner: Plane, width, height) → Rectangle
+
+relax
+  Spread points evenly by moving each to the center of its Voronoi cell, again and again.
+  relax([point(1m, 1m), point(2m, 1m)], rec(4m, 3m))
+  (points: Point[], outline: Curve, [count = 10]) → Point[]
 
 relax_mesh
   Hang a mesh from anchor points, or inflate it with an upward load. Edges pull like springs, and the load acts per area.
@@ -733,6 +790,13 @@ ruled
   Connect two curves with straight lines.
   ruled(line(origin, point(4m, 0)), line(point(0, 3m, 2m), point(4m, 3m)))
   (a: Curve, b: Curve) → Surface
+
+scatter
+  Place random points inside closed outlines or a box, or on a mesh. An outline inside another one is a hole.
+  scatter(rec(4m, 3m), 20)
+  (outlines: Curve[], count, [seed = 0]) → Point[]
+  (box: Box, count, [seed = 0]) → Point[]
+  (mesh: Mesh, count, [seed = 0]) → Point[]
 
 schwarz_p
   A surface of connected spheres that repeats every 1 unit along each axis. Use schwarz_p(p / size) * size for larger cells.
@@ -800,6 +864,12 @@ set_vertex
   mesh_grid(grid(3, 3, (r, c) -> point(c, r))) ⏎   |> set_vertex(4, point(1, 1, 1))
   (mesh: Mesh, index, point: Point) → Mesh
 
+shortest_path
+  Find the shortest way along curves that meet at their ends, or along the edges of a mesh.
+  shortest_path([line(origin, point(3m, 0)), line(point(3m, 0), point(3m, 2m))], origin, point(3m, 2m))
+  (edges: Curve[], from: Point, to: Point) → Curve
+  (mesh: Mesh, from: Point, to: Point) → Curve
+
 simplify_curve
   Leave out the points of a polyline that it does not need to stay within a tolerance. Other curves become such a polyline.
   circle(2m) ⏎   |> simplify_curve(10mm)
@@ -829,6 +899,11 @@ solid_extrude
   Extrude a closed planar curve into a closed solid.
   solid_extrude(rec(4m, 3m), :Z * 2m)
   (profile: Curve, direction: Vector, [tolerance]) → Brep
+
+spanning_tree
+  Connect all points with the shortest possible set of lines.
+  spanning_tree([origin, point(3m, 0), point(3m, 2m)])
+  (points: Point[]) → Line[]
 
 sphere
   Draw a sphere around a point.
@@ -971,6 +1046,11 @@ vector
   (x, y, [z = 0]) → Vector
   (point: Point) → Vector
   (from: Point, to: Point) → Vector
+
+voronoi
+  Divide an outline into one closed curve per point, around what is closest to it. Of a cell that a dent in the outline cuts apart, the largest part stays.
+  voronoi([point(1m, 1m), point(3m, 2m)], rec(4m, 3m))
+  (points: Point[], outline: Curve) → Curve[]
 
 weld
   Merge mesh vertices within a tolerance, and drop faces and vertices this leaves without use.
