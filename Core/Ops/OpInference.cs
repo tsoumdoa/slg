@@ -9,10 +9,12 @@ public static partial class Editing
         // Null means that no overload takes these types, so an older function may.
         private Hint? Invoke(Op op, Hint[] args)
         {
-            // An empty list calls nothing, so the types next to it do not matter.
+            // An empty list calls nothing. The types next to it still tell overloads apart, but need not fit any.
             bool empty = Array.Exists(args, a => a is { Rank: > 0, Length: 0 });
-            var kinds = Array.ConvertAll(args, a => new ArgumentKind(empty ? "" : a.Shape == "Function" ? a.Shape : a.Type, a.Rank, a.Shape == "Tree", Outside(a)));
-            if (OpSignature.Choose(op.Signatures, kinds, out bool tied) is not { } signature) return null;
+            var kinds = Array.ConvertAll(args, a => new ArgumentKind(a is { Rank: > 0, Length: 0 } ? "" : a.Shape == "Function" ? a.Shape : a.Type, a.Rank, a.Shape == "Tree", Outside(a)));
+            var signature = OpSignature.Choose(op.Signatures, kinds, out bool tied);
+            if (signature == null && empty) signature = OpSignature.Choose(op.Signatures, Array.ConvertAll(kinds, k => k with { Type = "" }), out tied);
+            if (signature == null) return null;
             // An unknown argument only settles a result that the candidates share.
             if (tied && Array.Exists(kinds, k => k.Type.Length == 0)) return new Hint("");
 

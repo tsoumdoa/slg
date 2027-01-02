@@ -50,7 +50,7 @@ public class InferenceParityTests
     [InlineData("choose(max(filter_index([2], (n,i) -> false)))", "Text")]
     [InlineData("choose(first(indices(range(0), n -> true)))", "Text")]
     [InlineData("choose(first(map_index(range(0), (n,i) -> n)))", "Text")]
-    [InlineData("choose(first(contains(range(0), 2)))", "Text")]
+    [InlineData("choose(first(contains(range(0), \"a\")))", "Text")]
     [InlineData("choose(first(flat_map([2], n -> [])))", "Text")]
     [InlineData("choose(first(pairwise([1], (a,b) -> a+b)))", "Text")]
     [InlineData("choose(first(branch(filter([1], n -> false), [0])))", "Text")]
