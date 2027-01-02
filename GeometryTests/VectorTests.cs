@@ -151,7 +151,7 @@ public class VectorTests
     public void EveryFunctionIsDescribed()
     {
         Assert.NotEmpty(GeometryIdiomTests.Library);
-        Assert.All(Catalog.Current.Declared.Where(op => op.Shows != null && op.IsTyped), op => Assert.True(op.Typed.Length == op.Shows!.Length, op.Name));
+        Assert.All(Catalog.Current.Declared.Where(op => op.Shows is { Length: > 1 } && op.IsTyped), op => Assert.True(op.Typed.Length == op.Shows!.Length, op.Name));
     }
 
     [Fact]

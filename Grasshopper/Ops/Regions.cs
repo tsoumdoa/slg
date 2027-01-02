@@ -98,7 +98,7 @@ internal static class RegionKit
     {
         if (outlines.IsEmpty) return [];
         double tolerance = 1e-6 * outlines.Outlines.Max(Outline.Size);
-        var cuts = Array.ConvertAll(cutters, c => Array.ConvertAll(PlanarRegion.Divide(c.Value)!, p => OutlineSet.Drop(p, outlines.Plane, tolerance)));
+        var cuts = Array.ConvertAll(cutters, c => Array.ConvertAll(PlanarRegion.Divide(c.Source)!, p => OutlineSet.Drop(p, outlines.Plane, tolerance)));
         return outlines.Paths(new Arrangement(outlines.Outlines, [], cuts, units.Tolerance).Outlines(static (a, _) => (a & 1) != 0));
     }
 

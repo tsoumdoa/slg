@@ -1,0 +1,180 @@
+## Distances are negative inside. Shapes are centered on the origin and sizes are full.
+sd_sphere([origin, point(3, 0)], 1)
+=> [-1, 2]
+
+sd_box([origin, point(3, 0), point(4, 5)], 2, 2, 2)
+=> [-1, 2, 5]
+
+sd_capsule(point(1, 3), origin, point(2, 0), 1)
+=> 2
+
+sd_cylinder([point(4, 0), point(0, 0, 4)], 1, 2)
+=> [3, 3]
+
+sd_cone([point(0, 0, 2), point(0, 0, -3)], 1, 2)
+=> [1, 2]
+
+sd_torus(point(0, 0, 4), 3, 1)
+=> 4
+
+sd_plane(point(1, 2, 3), world_xy)
+=> 3
+
+sd_circle(point(3, 4, 9), 2)
+=> 3
+
+sd_rectangle(point(3, 0), 2, 1)
+=> 2
+
+sd_polygon([point(1, 1), point(5, 1)], rec(2, 2))
+=> [-1, 3]
+
+sd_polygon(point(5, 0), circle(2)) |> round(2)
+=> 3
+
+sd_sphere(origin, -1)
+=> error: radius must be positive
+
+sd_box(origin, 2, 0, 2)
+=> error: depth must be positive
+
+sd_box(origin, 2, 2, 1, 0.6)
+=> error: rounding must be between 0 and half of the smallest size
+
+sd_polygon(origin, line(origin, point(1, 0)))
+=> error: must be a closed curve
+
+sd_torus(origin, 2)
+=> error: Expected sd_torus(point: Point, radius, tube_radius)
+
+## Subtract a center from the point to move a shape
+p = point(5, 0)
+sd_sphere(p - point(2, 0), 1)
+=> 2
+
+## box(w, d, h) starts at its corner. Move the point by half of each size to match it.
+p = point(1, 1, 1)
+sd_box(p - point(2, 2, 2) / 2, 2, 2, 2)
+=> -1
+
+## Union, intersection, difference and shell
+a = sd_sphere(origin, 2)
+b = sd_sphere(point(1, 0), 2)
+[min(a, b), max(a, b), max(a, -b), abs(a) - 0.5]
+=> [-2, -1, 1, 1.5]
+
+## Repeat a shape every 3 units
+p = point(7, 0)
+sd_sphere(point(p.x - round(p.x / 3) * 3, p.y, p.z), 0.5)
+=> 0.5
+
+## Twist a tower by turning the point back around the axis
+tower = p -> {
+  a = -p.z * 10deg
+  sd_rectangle(point(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a)), 2, 2)
+}
+tower(point(0, 2, 9))
+=> 1
+
+## Rounded transitions. Surfaces at a right angle get a fillet of the given radius.
+[smooth_min(2, 3, 1), smooth_min(0, 1, 1), smooth_max(2, 3, 1)]
+=> [2, 0, 3]
+
+smooth_min(1, 1, 1)
+=> 0.707107
+
+smooth_min(1, 2, -1)
+=> error: radius must not be negative
+
+## Periodic surfaces repeat every unit. Divide the point and multiply the result for larger cells.
+[gyroid(origin), gyroid(point(1, 2, 3)), schwarz_p(point(0.25, 0.25, 0.25)), diamond(origin)] |> round(6)
+=> [0, 0, 0, 0]
+
+wall = p -> abs(gyroid(p / 30) * 30) - 1
+wall(origin)
+=> -1
+
+## The gradient of a distance has length 1
+gradient(p -> sd_sphere(p, 1), point(0, 3))
+=> (0, 1, 0)
+
+gradient(p -> p.x * p.x, [point(1, 0), point(2, 0)], 0.1)
+=> [(2, 0, 0), (4, 0, 0)]
+
+gradient(p -> p.x, origin, 0)
+=> error: step must be positive
+
+## Isosurfaces are closed meshes. A part outside the bounds is capped.
+isosurface(p -> sd_box(p, 2, 2, 2), box(point(-2, -2, -2), 4, 4, 4), 1)
+=> Mesh 8 vertices 6 faces
+
+isosurface(p -> p.z - 1, box(1, 1, 2), 1)
+=> Mesh 18 vertices 16 faces
+
+isosurface(p -> sd_sphere(p, 1), box(point(2, 2), 1, 1, 1), 0.5)
+=> []
+
+## Two blended shapes from a few lines
+body = p -> smooth_min(sd_sphere(p, 2m), sd_box(p - point(2m, 0), 1m, 1m, 1m), 50cm)
+isosurface(body, box(point(-3m, -3m, -3m), 8m, 6m, 6m), 1m)
+=> native: Mesh
+
+isosurface(p -> sd_sphere(p, 1m), box(1m, 1m, 1m), [50cm, 25cm]) |> len()
+=> 2
+
+isosurface(p -> sd_sphere(p, 1m), box(1m, 1m, 1m), 0)
+=> error: size must be positive
+
+isosurface(p -> sd_sphere(p, 1m), box(10m, 10m, 10m), 1mm)
+=> error: Use a size of at least 22.
+
+isosurface(p -> p, box(1, 1, 1), 1)
+=> error: The function must return Number, received Point
+
+## One level gives a list of curves, several levels give one list each
+isolines(p -> sd_circle(p, 1), rec(point(-2, -2), 4, 4), 1, 0)
+=> [Curve [(0, -1, 0), (1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0)]]
+
+isolines(p -> p.x, rec(2, 2), 1, [0.5, 1.5])
+=> [[Curve [(0.5, 0, 0), (0.5, 1, 0), (0.5, 2, 0)]], [Curve [(1.5, 0, 0), (1.5, 1, 0), (1.5, 2, 0)]]]
+
+isolines(p -> p.x, rec(2, 2), 1, 5)
+=> []
+
+isolines(p -> p.x, rec(2m, 2m), -1, 0)
+=> error: size must be positive
+
+## Flow lines follow directions. The length of the vectors does not matter.
+streamline(p -> vector(5, 0), origin, 2, 3)
+=> Curve [(0, 0, 0), (2, 0, 0), (4, 0, 0), (6, 0, 0)]
+
+streamline(p -> vector(5, 0), [origin, point(0, 1)], -2, 1)
+=> [Curve [(0, 0, 0), (-2, 0, 0)], Curve [(0, 1, 0), (-2, 1, 0)]]
+
+## A line ends where the field vanishes
+streamline(p -> origin - p, point(2.5, 0), 1, 100)
+=> Curve [(2.5, 0, 0), (1.5, 0, 0), (0.5, 0, 0)]
+
+streamline(p -> vector(0, 0), origin, 1, 10)
+=> []
+
+streamline(p -> :X, origin, 0, 10)
+=> error: step must not be zero
+
+streamline(p -> :X, origin, 1, 0)
+=> error: count must be at least 1
+
+## Downhill on a distance field
+field = p -> sd_sphere(p, 1)
+streamline(p -> gradient(field, p), point(1, 0), 1, 2)
+=> Curve [(1, 0, 0), (2, 0, 0), (3, 0, 0)]
+
+## The example of the modeling guide
+body = p -> smooth_min(sd_sphere(p, 2m), sd_box(p - point(2m, 0), 1m, 1m, 1m), 50cm)
+solid = isosurface(body, box(point(-3m, -3m, -3m), 8m, 6m, 6m), 50cm)
+len([solid])
+=> 1
+
+d = abs(gyroid(point(0.1, 0.2, 0) / 30cm) * 30cm) - 1cm / 2
+d < 0
+=> true

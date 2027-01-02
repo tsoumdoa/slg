@@ -183,23 +183,6 @@ public class OpMatchingTests
         Assert.Equal(expected, Show(Run(source, Named(all, each))));
     }
 
-    [Fact]
-    public void AnOlderFunctionServesTheTypesThatNoOverloadTakes()
-    {
-        var op = Named((double[] items) => items.Sum());
-        var units = new Units(1000);
-        object Call(Delegate older, object value) => Callback.Invoke(op.Bind(units, older), [value]);
-        Native each = args => "text " + args[0];
-        Raw all = args => args[0] is object[] items ? "texts " + items.Length : "text";
-
-        Assert.Equal(3d, Call(each, new object[] { 1d, 2d }));
-        Assert.Equal("text a", Call(each, "a"));
-        Assert.Equal("[\"text a\", \"text b\"]", Show(Call(each, new object[] { "a", "b" })));
-        Assert.Equal(3d, Call(all, new object[] { 1d, 2d }));
-        Assert.Equal("text", Call(all, "a"));
-        Assert.Equal("texts 2", Call(all, new object[] { "a", "b" }));
-    }
-
     private sealed class Temporary(double value) : IDisposable
     {
         internal static readonly List<Temporary> Made = [];

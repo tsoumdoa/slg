@@ -30,54 +30,10 @@ public static class Geometry
 
     private static FrozenDictionary<string, object> CreateLibrary(double modelUnitsPerMeter)
     {
-        var lib = new Dictionary<string, object>(VectorKit.Constants)
-        {
-            ["meter"] = modelUnitsPerMeter,
-            ["extrude"] = (Native)(args => args switch
-            {
-                [var profile, Vector3d v] when v.IsValid && !v.IsZero =>
-                    WithCurve(profile, curve => Surface.CreateExtrusion(curve, v)
-                        ?? throw new InvalidOperationException("Could not extrude this curve.")),
-                _ => throw Expected("extrude(curve, nonzero vector)")
-            })
-        };
-
-        ShapeOps.Register(lib);
-        CurveOps.Register(lib);
-        QueryOps.Register(lib);
-        SurfaceOps.Register(lib);
-        SolidOps.Register(lib);
-        MeshOps.Register(lib);
-        FaceOps.Register(lib);
-        foreach (var (name, value) in lib.ToArray()) lib[name] = ForRhino(value);
-        // Declared operations come first. An older function of the same name still serves the types that no
-        // declaration takes.
+        var library = new Dictionary<string, object>(VectorKit.Constants) { ["meter"] = modelUnitsPerMeter };
         var units = new Units(modelUnitsPerMeter);
-        foreach (var op in Catalog.HostOps(lib)) lib[op.Name] = op.Bind(units, lib.GetValueOrDefault(op.Name) as Delegate);
-        return lib.ToFrozenDictionary(StringComparer.Ordinal);
-    }
-
-    // The functions registered above only know Rhino's own curves and meshes.
-    private static object ForRhino(object value)
-    {
-        return value switch
-        {
-            Native native => (Native)(args => native(Convert(args))),
-            Raw raw => (Raw)(args => raw(Convert(args))),
-            _ => value
-        };
-
-        static object[] Convert(object[] items) => Array.Exists(items, IsManaged) ? Array.ConvertAll(items, Item) : items;
-        static bool IsManaged(object item) => item is CurvePath or PolyMesh || item is object[] items && Array.Exists(items, IsManaged)
-            || item is Tree tree && tree.Branches.Values.Any(branch => Array.Exists(branch, IsManaged));
-        static object Item(object item) => item switch
-        {
-            CurvePath path => path.ToCurve(),
-            PolyMesh mesh => mesh.ToMesh(),
-            object[] items => Convert(items),
-            Tree tree => new Tree(tree.Branches.Select(branch => KeyValuePair.Create(branch.Key, Convert(branch.Value)))),
-            _ => item
-        };
+        foreach (var op in Catalog.HostOps) library[op.Name] = op.Bind(units);
+        return library.ToFrozenDictionary(StringComparer.Ordinal);
     }
 
     internal static string? TypeName(Type? type)
@@ -107,16 +63,6 @@ public static class Geometry
         return null;
     }
 
-    private static Native Member(string name, Func<object, object?> read) => args =>
-        args is [var value] ? read(value) ?? throw Expected($"a valid .{name} receiver, got {TypeName(value.GetType()) ?? value.GetType().Name}")
-            : throw Expected($".{name} without arguments");
-
-    // All modeling operations take a positive tolerance in model units.
-    // Keep the fallback independent of the active document for headless evaluation.
-    internal static double Tolerance(object? value, double meter) =>
-        (value ?? meter * 0.00001) is double d && d > 0 && double.IsFinite(d)
-            ? d : throw Expected("a positive finite tolerance in model units");
-
     // The caller owns the result. Never dispose a curve borrowed from a GH input.
     internal static Curve CopyCurve(object profile) => profile switch
     {
@@ -143,44 +89,6 @@ public static class Geometry
         Surface surface => surface.ToBrep(),
         _ => null
     };
-
-    internal static T WithCurve<T>(object profile, Func<Curve, T> evaluate)
-    {
-        if (profile is Curve curve) return evaluate(curve);
-        using var temporary = CopyCurve(profile);
-        return evaluate(temporary);
-    }
-
-    internal static object WithCurve(object profile, Func<Curve, object> evaluate) =>
-        WithCurve<object>(profile, evaluate);
-
-    // Borrow existing Curves without duplicating; dispose only temporary curves
-    // materialized from analytic structs. The callback must never retain or
-    // dispose borrowed inputs.
-    internal static T WithCurves<T>(object[] profiles, Func<Curve[], T> evaluate)
-    {
-        var curves = new Curve[profiles.Length];
-        List<Curve>? owned = null;
-        try
-        {
-            for (int i = 0; i < profiles.Length; i++)
-            {
-                if (profiles[i] is Curve existing) curves[i] = existing;
-                else
-                {
-                    var temporary = CopyCurve(profiles[i]);
-                    curves[i] = temporary;
-                    (owned ??= new List<Curve>()).Add(temporary);
-                }
-            }
-            return evaluate(curves);
-        }
-        finally
-        {
-            if (owned != null)
-                foreach (var curve in owned) curve.Dispose();
-        }
-    }
 
     private static ArgumentException Expected(string signature) => new($"Expected {signature}.");
 }

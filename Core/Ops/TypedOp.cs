@@ -6,7 +6,6 @@ namespace Slg;
 internal sealed class TypedOp
 {
     private readonly Units units;
-    private readonly Delegate? fallback;
     private readonly OpSignature[] overloads;
 
     private Lambda? one, two;
@@ -19,15 +18,14 @@ internal sealed class TypedOp
     /// <summary>Some argument can be a function of the language.</summary>
     internal bool TakesFunctions { get; }
 
-    internal TypedOp(Op op, Units units, Delegate? fallback = null)
+    internal TypedOp(Op op, Units units)
     {
         Op = op;
         this.units = units;
-        this.fallback = fallback;
         Functions = op.Typed;
         overloads = Array.ConvertAll(Functions, f => f.Signature);
-        TakesFunctions = fallback is Raw || overloads.Any(o => o.Parameters.Any(p => p.IsCallback));
-        bool items = fallback is not Raw && overloads.All(o => o.Parameters.All(p => p.Rank == 0 && !p.IsWhole && !p.IsCallback));
+        TakesFunctions = overloads.Any(o => o.Parameters.Any(p => p.IsCallback));
+        bool items = overloads.All(o => o.Parameters.All(p => p.Rank == 0 && !p.IsWhole && !p.IsCallback));
         Callable = items ? (Native)Invoke : (Raw)Match;
     }
 
@@ -65,7 +63,7 @@ internal sealed class TypedOp
                 if (!(own && Borrows(f)) && f.Invoke(args, ref attempt) is { } result) return result;
         }
         finally { attempt.Release(); }
-        return fallback is Native native && !Array.Exists(args, a => a is object[] or Tree) ? native(args) : null;
+        return null;
     }
 
     // When no overload takes the arguments as they are, match lists and trees around the closest one, a level
@@ -79,7 +77,7 @@ internal sealed class TypedOp
         if (chosen?.Invoke(args, ref exact) is { } same) return same;
         bool single = !Array.Exists(args, a => a is object[] or Tree);
         if ((single || chosen == null) && TryInvoke(args) is { } direct) return direct;
-        if (single) return TryConvert(args, trees: true) ?? (fallback is Raw older ? older(args) : throw Mismatch(args));
+        if (single) return TryConvert(args, trees: true) ?? throw Mismatch(args);
 
         var kinds = new ArgumentKind[args.Length];
         for (int i = 0; i < kinds.Length; i++) kinds[i] = known?[i] ?? ArgumentKind.Of(args[i]);
@@ -88,8 +86,7 @@ internal sealed class TypedOp
         var loose = Array.Exists(kinds, k => k.Type.Length == 0) ? Array.ConvertAll(kinds, k => k with { Type = "" }) : kinds;
         if (chosen == null || !chosen.Signature.Suits(loose))
         {
-            if ((OpSignature.Choose(overloads, kinds, out _) ?? (fallback == null ? OpSignature.Choose(overloads, loose, out _) : null)) is not { } closest)
-                return fallback != null ? Callback.Invoke(fallback, args) : throw Mismatch(args);
+            var closest = OpSignature.Choose(overloads, kinds, out _) ?? OpSignature.Choose(overloads, loose, out _) ?? throw Mismatch(args);
             chosen = Functions[Array.IndexOf(overloads, closest)];
         }
         if (Around(args, chosen, kinds, depth, known) is { } matched) return matched;

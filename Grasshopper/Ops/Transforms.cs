@@ -38,13 +38,13 @@ internal static class TransformKit
         // Every form of an operation is declared with its own example.
         new("move", "Move by a vector.",
             "move(origin, :Z * 2m)", On((Vector3d offset) => Translation(offset), (point, offset) => point + offset))
-            { Shows = Each("(geometry: Geometry, offset: Vector) → Geometry") },
+            { Shows = ["(geometry: Geometry, offset: Vector) → Geometry"] },
         new("move", "Move a distance along an axis.", "move(origin, :Z, 2m)", On((Vector3d axis, double distance) => Translation(VectorMath.Unit(axis) * distance),
             (point, axis, distance) => point + VectorMath.Unit(axis) * distance))
-            { Shows = Each("(geometry: Geometry, axis: Vector, distance) → Geometry") },
+            { Shows = ["(geometry: Geometry, axis: Vector, distance) → Geometry"] },
         new("move", "Move by x, y and z.", "move(origin, 0, 0, 2m)", On((double dx, double dy, double dz) => Translation(new(dx, dy, dz)),
             (point, dx, dy, dz) => new(point.X + dx, point.Y + dy, point.Z + dz)))
-            { Shows = Each("(geometry: Geometry, dx, dy, dz) → Geometry") },
+            { Shows = ["(geometry: Geometry, dx, dy, dz) → Geometry"] },
         new("move", "Move a plane a distance along its normal.", "move(world_yz, 40mm)", (Shape geometry, double distance) => AlongNormal(geometry.Value, distance))
             { Shows = ["(plane: Plane, distance) → Plane"] },
 
@@ -62,9 +62,7 @@ internal static class TransformKit
         new("scale", "Scale from a point. Without one, scale from the world origin.",
             "scale(point(2m, 1m), 2)",
             [.. On((double factor) => Scaling(Point3d.Origin, factor)), .. On((double factor, Point3d center) => Scaling(center, factor))])
-            {
-                Shows = [.. Each("(geometry: Geometry, factor, [center: Point]) → Geometry"), .. Each("(geometry: Geometry, factor, [center: Point]) → Geometry")]
-            },
+            { Shows = ["(geometry: Geometry, factor, [center: Point]) → Geometry"] },
         new("scale", "Scale differently along the axes of a plane. Without one, use the world axes.", "scale(point(2m, 1m), 2, 1, 1)",
             [
                 .. On((double x, double y, double z) => Scaling(Plane.WorldXY, x, y, z)),

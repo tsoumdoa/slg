@@ -20,6 +20,7 @@ try {
     $search.Text = ''
     $entries = $names.Items
     if ($entries.Count -lt 140) { throw "Reference has only $($entries.Count) entries" }
+    $kernel = @([Slg.Catalog]::Ops | Where-Object NeedsRhino | ForEach-Object Name)
     $ran = 0
     foreach ($entry in $entries) {
         if (!$entry.Example) { throw "Missing reference example for $($entry.Name)" }
@@ -34,6 +35,8 @@ try {
                 $inputs['height'] = 1000.0
             }
         } elseif ($code.InputNames($lib.Keys).Count) { throw "Unbound input in $($entry.Name): $($entry.Example)" }
+        # A declared operation knows whether its example calls the kernel.
+        if (!$Native -and $entry.Name -in $kernel) { continue }
         if (!$Native -and $entry.Example -match '\b(divide|polyline|offset|join_curves|fillet|extrude|solid_extrude|loft|sweep|planar|mesh|difference|intersection|union|cap|bounds)\(') { continue }
         try { [void]$code.Run($inputs, $lib); $ran++ }
         catch { throw "$($entry.Name): $($entry.Example) - $_" }
