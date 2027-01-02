@@ -5,36 +5,37 @@ namespace Slg;
 /// <summary>Circles and rectangles placed side by side.</summary>
 internal static class Packing
 {
-    /// <summary>Fill an outline with circles of varied size that never overlap.</summary>
-    internal static Circle[] FillWithCircles(PlanarRegion outline, int count, int seed)
+    /// <summary>Fill outlines with circles of varied size that never overlap.</summary>
+    internal static Circle[] FillWithCircles(PlanarRegion[] outlines, int count, int seed)
     {
         if (count < 0) throw new ArgumentException("count must not be negative.");
+        if (outlines.Length == 0) return [];
         // Each circle is centered on one of many random places. What matters about a place is its clearance:
-        // the distance to the outline or to the nearest circle, which is also the largest radius it can take.
+        // the distance to an outline or to the nearest circle, which is also the largest radius it can take.
         int places = Math.Max(5000, 60 * (int)Math.Min(count, int.MaxValue / 60));
         ExpansionBudget.Check(places);
         var random = new Rng(seed);
-        var rows = new RegionRows(outline);
+        var area = new RegionRows(outlines);
         var centers = new Point3d[places];
         for (int i = 0; i < places; i++)
         {
-            var p = rows.Pick(ref random);
+            var p = area.Pick(ref random);
             centers[i] = new(p.X, p.Y, 0);
         }
         var clearance = new double[places];
-        Work.For(places, 10 * outline.Corners.Length, (from, to) =>
+        Work.For(places, 10 * area.Edges.Length, (from, to) =>
         {
-            for (int i = from; i < to; i++) clearance[i] = rows.Clearance(new(centers[i].X, centers[i].Y));
+            for (int i = from; i < to; i++) clearance[i] = area.Clearance(new(centers[i].X, centers[i].Y));
         });
         var tree = new PointTree(centers);
         var open = Enumerable.Range(0, places).Where(i => clearance[i] > 0).ToList();
         var circles = new List<Circle>();
         var close = new List<int>();
         // Equal circles would have this radius if they left no space between them.
-        double average = Math.Sqrt(outline.Area / (Math.PI * Math.Max(1, count))), largest = 0;
+        double average = Math.Sqrt(area.Area / (Math.PI * Math.Max(1, count))), largest = 0;
         while (circles.Count < count && open.Count > 0)
         {
-            // Without a limit the first circle takes most of the outline.
+            // Without a limit the first circle takes most of the area.
             double limit = average * random.Next(0.5, 2.5);
             // Places only lose clearance, so an old maximum is safe and is renewed now and then.
             if (circles.Count == 0 || System.Numerics.BitOperations.IsPow2(circles.Count)) largest = open.Max(i => clearance[i]);
@@ -58,8 +59,8 @@ internal static class Packing
             if (best < 0) break;
             var center = centers[best];
             double radius = Math.Min(limit, clearance[best]);
-            var plane = outline.Plane;
-            plane.Origin = outline.At(center.X, center.Y);
+            var plane = area.Plane;
+            plane.Origin = area.At(new(center.X, center.Y));
             circles.Add(new(plane, radius));
             close.Clear();
             tree.Within(center, radius + largest, close);

@@ -5,16 +5,13 @@ namespace Slg;
 /// <summary>Points spread over outlines, boxes and meshes.</summary>
 internal static class Scattering
 {
-    internal static Point3d[] InOutline(PlanarRegion outline, int count, int seed)
+    internal static Point3d[] InOutlines(PlanarRegion[] outlines, int count, int seed)
     {
         var random = Start(count, seed);
-        var rows = new RegionRows(outline);
+        if (outlines.Length == 0) return [];
+        var area = new RegionRows(outlines);
         var points = new Point3d[count];
-        for (int i = 0; i < count; i++)
-        {
-            var p = rows.Pick(ref random);
-            points[i] = outline.At(p.X, p.Y);
-        }
+        for (int i = 0; i < count; i++) points[i] = area.At(area.Pick(ref random));
         return points;
     }
 
@@ -73,28 +70,29 @@ internal static class Scattering
 
     /// <summary>Random points that keep a distance and leave no room for another one, after Ebeida and others,
     /// "A Simple Algorithm for Maximal Poisson-Disk Sampling in High Dimensions".</summary>
-    internal static Point3d[] PoissonDisc(PlanarRegion outline, double distance, int seed)
+    internal static Point3d[] PoissonDisc(PlanarRegion[] outlines, double distance, int seed)
     {
         if (!(distance > 0)) throw new ArgumentException("distance must be positive.");
+        if (outlines.Length == 0) return [];
+        var area = new RegionRows(outlines);
         // A cell this small holds one point at most.
         double size = distance / Math.Sqrt(2);
-        Point2d min = outline.Min, max = outline.Max;
+        Point2d min = area.Min, max = area.Max;
         double wide = Math.Ceiling((max.X - min.X) / size), high = Math.Ceiling((max.Y - min.Y) / size);
         // No point can claim less than this much area for itself.
-        ExpansionBudget.Check((long)Math.Min(1e15, outline.Area / (2 * distance * distance)));
-        if (!(wide * high < 50_000_000)) throw new ArgumentException("distance is too small for this outline.");
+        ExpansionBudget.Check((long)Math.Min(1e15, area.Area / (2 * distance * distance)));
+        if (!(wide * high < 50_000_000)) throw new ArgumentException("distance is too small for these outlines.");
         int columns = Math.Max(1, (int)wide), rows = Math.Max(1, (int)high);
         // The point in each cell. Nothing is ever close to the NaN in an empty one, and two empty cells around the
         // grid make every neighbor safe to read.
         int stride = columns + 4;
         var taken = new Point2d[stride * (rows + 4)];
         Array.Fill(taken, new(double.NaN, double.NaN));
-        var inside = new RegionRows(outline);
-        var crossing = Crossing(outline, size, columns, rows);
+        var crossing = Crossing(area, size, columns, rows);
         var open = new List<(long X, long Y)>();
         for (int y = 0; y < rows; y++)
             for (int x = 0; x < columns; x++)
-                if (crossing[y * columns + x] != null || inside.Contains(min.X + (x + 0.5) * size, min.Y + (y + 0.5) * size)) open.Add((x, y));
+                if (crossing[y * columns + x] != null || area.Contains(min.X + (x + 0.5) * size, min.Y + (y + 0.5) * size)) open.Add((x, y));
 
         var random = new Rng(seed);
         var points = new List<Point2d>();
@@ -112,7 +110,7 @@ internal static class Scattering
                 int cell = (int)((y / parts + 2) * stride + x / parts + 2);
                 if (!double.IsNaN(taken[cell].X)) continue;
                 var p = new Point2d(min.X + (x + random.Next()) * part, min.Y + (y + random.Next()) * part);
-                if (crossing[y / parts * columns + x / parts] != null && !inside.Contains(p.X, p.Y) || !IsFree(cell, p)) continue;
+                if (crossing[y / parts * columns + x / parts] != null && !area.Contains(p.X, p.Y) || !IsFree(cell, p)) continue;
                 taken[cell] = p;
                 points.Add(p);
             }
@@ -127,13 +125,13 @@ internal static class Scattering
                     long subX = 2 * x + k % 2, subY = 2 * y + k / 2;
                     var middle = new Point2d(min.X + (subX + 0.5) * part / 2, min.Y + (subY + 0.5) * part / 2);
                     if (IsCovered(cell, middle, part / 4)) continue;
-                    if (edges != null && !edges.Exists(e => Meets(outline, e, middle, part / 4)) && !inside.Contains(middle.X, middle.Y)) continue;
+                    if (edges != null && !edges.Exists(e => Meets(area.Edges[e], middle, part / 4)) && !area.Contains(middle.X, middle.Y)) continue;
                     smaller.Add((subX, subY));
                 }
             }
             open = smaller;
         }
-        return points.Select(p => outline.At(p.X, p.Y)).ToArray();
+        return points.Select(area.At).ToArray();
 
         bool IsFree(int cell, Point2d p)
         {
@@ -160,26 +158,26 @@ internal static class Scattering
         }
     }
 
-    // The edges of an outline by the grid cell they pass through.
-    private static List<int>?[] Crossing(PlanarRegion outline, double size, int columns, int rows)
+    // The edges by the grid cell they pass through.
+    private static List<int>?[] Crossing(RegionRows area, double size, int columns, int rows)
     {
         var found = new List<int>?[columns * rows];
-        for (int i = 0; i < outline.Corners.Length; i++)
+        for (int i = 0; i < area.Edges.Length; i++)
         {
-            Point2d a = outline.Corners[i], b = outline.Corners[(i + 1) % outline.Corners.Length];
+            var (a, b) = area.Edges[i];
             // A little wider than the edge, for points that rounding puts on the other side of a grid line.
-            int bottom = Cell(Math.Min(a.Y, b.Y) - outline.Min.Y, -1, rows), top = Cell(Math.Max(a.Y, b.Y) - outline.Min.Y, 1, rows);
+            int bottom = Cell(Math.Min(a.Y, b.Y) - area.Min.Y, -1, rows), top = Cell(Math.Max(a.Y, b.Y) - area.Min.Y, 1, rows);
             for (int y = bottom; y <= top; y++)
             {
                 double left = Math.Min(a.X, b.X), right = Math.Max(a.X, b.X);
                 if (a.Y != b.Y)
                 {
-                    double t = (outline.Min.Y + y * size - a.Y) / (b.Y - a.Y), u = (outline.Min.Y + (y + 1) * size - a.Y) / (b.Y - a.Y);
+                    double t = (area.Min.Y + y * size - a.Y) / (b.Y - a.Y), u = (area.Min.Y + (y + 1) * size - a.Y) / (b.Y - a.Y);
                     double from = a.X + Math.Clamp(t, 0, 1) * (b.X - a.X), to = a.X + Math.Clamp(u, 0, 1) * (b.X - a.X);
                     (left, right) = (Math.Min(from, to), Math.Max(from, to));
                 }
-                int last = Cell(right - outline.Min.X, 1, columns);
-                for (int x = Cell(left - outline.Min.X, -1, columns); x <= last; x++) (found[y * columns + x] ??= []).Add(i);
+                int last = Cell(right - area.Min.X, 1, columns);
+                for (int x = Cell(left - area.Min.X, -1, columns); x <= last; x++) (found[y * columns + x] ??= []).Add(i);
             }
         }
         return found;
@@ -188,10 +186,10 @@ internal static class Scattering
     }
 
     // Whether an edge comes into a square.
-    private static bool Meets(PlanarRegion outline, int edge, Point2d middle, double half)
+    private static bool Meets((Point2d From, Point2d To) edge, Point2d middle, double half)
     {
         half *= 1 + 1e-6;
-        Point2d a = outline.Corners[edge], b = outline.Corners[(edge + 1) % outline.Corners.Length];
+        var (a, b) = edge;
         if (Math.Min(a.X, b.X) > middle.X + half || Math.Max(a.X, b.X) < middle.X - half
             || Math.Min(a.Y, b.Y) > middle.Y + half || Math.Max(a.Y, b.Y) < middle.Y - half) return false;
         double x = b.X - a.X, y = b.Y - a.Y;

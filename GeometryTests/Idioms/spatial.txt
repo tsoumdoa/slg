@@ -82,7 +82,7 @@ delaunay(point(range(5), 0))
 => error: three that are not on one line
 
 voronoi([point(1, 1), point(3, 1)], rec(4, 2))
-=> [Curve [(0, 0, 0), (2, 0, 0), (2, 2, 0), (0, 2, 0), (0, 0, 0)], Curve [(2, 0, 0), (4, 0, 0), (4, 2, 0), (2, 2, 0), (2, 0, 0)]]
+=> [Curve [(2, 2, 0), (0, 2, 0), (0, 0, 0), (2, 0, 0), (2, 2, 0)], Curve [(2, 0, 0), (4, 0, 0), (4, 2, 0), (2, 2, 0), (2, 0, 0)]]
 
 voronoi([point(1, 1), origin, point(1, 1)], rec(4, 2))
 => error: Points 0 and 2 are at the same place
@@ -92,6 +92,11 @@ voronoi([point(1, 1), point(99, 1)], rec(4, 2))
 
 voronoi([origin], line(origin, point(1, 0)))
 => error: must be a closed curve
+
+## A cell cut apart by a dent keeps its largest part, so there is one plain curve per point
+dented = polyline([origin, point(9, 0), point(9, 10), point(5, 10), point(5, 2), point(3, 2), point(3, 10), point(0, 10), origin])
+voronoi([point(4, 0), point(4, 10)], dented) |> last()
+=> native: Curve
 
 relax([point(1, 1), point(2, 1)], rec(4, 2), 100)
 => [(1, 1, 0), (3, 1, 0)]
@@ -113,6 +118,17 @@ rec(2, 2).corners |> mesh([[0, 1, 2, 3]]) |> scatter(3)
 
 scatter(rec(4, 2), -1)
 => error: count must not be negative
+
+## An outline inside another one is a hole
+p = scatter([rec(4, 4), rec(point(1, 1), 2, 2)], 200)
+filter(p, p -> p.x > 1 and p.x < 3 and p.y > 1 and p.y < 3)
+=> []
+
+scatter([], 5)
+=> []
+
+poisson_disc([rec(4, 4), circle(point(2, 2, 1), 1)], 1)
+=> error: All outlines must lie in one plane
 
 ## One point reaches all of a small outline
 poisson_disc(rec(1, 1), 2) |> len()

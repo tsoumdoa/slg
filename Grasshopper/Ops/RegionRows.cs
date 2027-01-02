@@ -2,71 +2,103 @@ using Rhino.Geometry;
 
 namespace Slg;
 
-/// <summary>An outline cut into rows at the height of every corner. In a row the outline is a few slanted pieces
-/// side by side, which makes inside tests and even random points fast however many corners there are.</summary>
+/// <summary>The area that one or more outlines in a plane describe together. A place belongs to it when an odd
+/// number of outlines surround it, so a hole is one more outline inside. It is cut into rows wherever an edge
+/// ends or two edges cross. In a row the area is a few slanted pieces side by side, which makes inside tests and
+/// even random points fast however many corners there are.</summary>
 internal sealed class RegionRows
 {
-    private readonly PlanarRegion region;
+    private readonly PlanarRegion frame;
     private readonly double[] heights;
-    // The edges that cross row k, from left to right, start at starts[k]. Edge i starts at corner i.
-    private readonly int[] starts, edges;
+    // The edges that cross row k, from left to right, start at starts[k].
+    private readonly int[] starts, crossing;
     // Between every second pair of edges lies the inside. The area up to and including each such piece.
     private readonly double[] areas;
 
-    internal RegionRows(PlanarRegion region)
+    /// <summary>In the coordinates of the plane, in the order of the outlines. Never change these.</summary>
+    internal (Point2d From, Point2d To)[] Edges { get; }
+    internal Point2d Min { get; }
+    internal Point2d Max { get; }
+    internal Plane Plane => frame.Plane;
+    internal double Area => areas[^1];
+
+    internal RegionRows(PlanarRegion[] outlines)
     {
-        this.region = region;
-        var corners = region.Corners;
-        heights = corners.Select(c => c.Y).Distinct().Order().ToArray();
-        int rows = heights.Length - 1;
-        starts = new int[rows + 1];
-        for (int i = 0; i < corners.Length; i++)
+        frame = outlines[0];
+        Edges = outlines.SelectMany(In).ToArray();
+        Min = new(Edges.Min(e => e.From.X), Edges.Min(e => e.From.Y));
+        Max = new(Edges.Max(e => e.From.X), Edges.Max(e => e.From.Y));
+
+        var ends = Edges.Select(e => e.From.Y).Distinct().Order().ToArray();
+        var inRow = new List<int>[ends.Length - 1];
+        for (int row = 0; row < inRow.Length; row++) inRow[row] = [];
+        for (int i = 0; i < Edges.Length; i++)
         {
-            var (low, high) = Rows(i);
-            for (int row = low; row < high; row++) starts[row + 1]++;
+            int a = Array.BinarySearch(ends, Edges[i].From.Y), b = Array.BinarySearch(ends, Edges[i].To.Y);
+            for (int row = Math.Min(a, b); row < Math.Max(a, b); row++) inRow[row].Add(i);
         }
-        for (int row = 0; row < rows; row++) starts[row + 1] += starts[row];
-        edges = new int[starts[rows]];
-        var next = starts[..^1];
-        for (int i = 0; i < corners.Length; i++)
-        {
-            var (low, high) = Rows(i);
-            for (int row = low; row < high; row++) edges[next[row]++] = i;
-        }
-        areas = new double[edges.Length / 2];
+        List<double> allHeights = [ends[0]], allAreas = [];
+        List<int> allStarts = [0], allCrossing = [];
         double total = 0;
-        for (int row = 0; row < rows; row++)
+        for (int row = 0; row < inRow.Length; row++)
         {
-            double middle = (heights[row] + heights[row + 1]) / 2;
-            var crossing = edges.AsSpan(starts[row], starts[row + 1] - starts[row]);
-            crossing.Sort((a, b) => Across(a, middle).CompareTo(Across(b, middle)));
-            for (int k = 0; k + 1 < crossing.Length; k += 2)
-                areas[(starts[row] + k) / 2] = total += (heights[row + 1] - heights[row]) * (Across(crossing[k + 1], middle) - Across(crossing[k], middle));
+            var edges = inRow[row];
+            double low = ends[row], top = ends[row + 1], least = 1e-9 * (top - low);
+            while (low < top)
+            {
+                edges.Sort((a, b) => (Across(a, low), Across(a, top)).CompareTo((Across(b, low), Across(b, top))));
+                // The lowest crossing is always between two edges next to each other.
+                double high = top;
+                for (int k = 1; k < edges.Count; k++)
+                {
+                    double before = Across(edges[k], low) - Across(edges[k - 1], low), after = Across(edges[k - 1], top) - Across(edges[k], top);
+                    if (after > 0 && low + (top - low) * (before / (before + after)) is var height && height > low + least) high = Math.Min(high, height);
+                }
+                allHeights.Add(high);
+                allCrossing.AddRange(edges);
+                allStarts.Add(allCrossing.Count);
+                double middle = (low + high) / 2;
+                for (int k = 0; k + 1 < edges.Count; k += 2)
+                    allAreas.Add(total += (high - low) * Math.Max(0, Across(edges[k + 1], middle) - Across(edges[k], middle)));
+                low = high;
+            }
         }
+        (heights, starts, crossing, areas) = ([.. allHeights], [.. allStarts], [.. allCrossing], [.. allAreas]);
+        if (!(total > 1e-12 * (Max.X - Min.X) * (Max.Y - Min.Y))) throw new ArgumentException("The outlines leave no area between them.");
     }
 
-    private (int Low, int High) Rows(int edge)
+    private IEnumerable<(Point2d, Point2d)> In(PlanarRegion outline)
     {
-        double a = region.Corners[edge].Y, b = Next(edge).Y;
-        return (Array.BinarySearch(heights, Math.Min(a, b)), Array.BinarySearch(heights, Math.Max(a, b)));
+        var corners = outline.Corners;
+        if (outline != frame)
+        {
+            double size = Math.Max(Math.Max(frame.Max.X - frame.Min.X, frame.Max.Y - frame.Min.Y), Math.Max(outline.Max.X - outline.Min.X, outline.Max.Y - outline.Min.Y));
+            corners = Array.ConvertAll(corners, c =>
+            {
+                var p = outline.At(c.X, c.Y);
+                var flat = frame.Coordinates(p);
+                return frame.At(flat.X, flat.Y).DistanceTo(p) <= 1e-6 * size ? flat : throw new ArgumentException("All outlines must lie in one plane.");
+            });
+        }
+        return corners.Select((c, i) => (c, corners[i + 1 == corners.Length ? 0 : i + 1]));
     }
 
-    private Point2d Next(int edge) => region.Corners[edge + 1 == region.Corners.Length ? 0 : edge + 1];
+    internal Point3d At(Point2d p) => frame.At(p.X, p.Y);
 
     private double Across(int edge, double y)
     {
-        Point2d a = Next(edge), b = region.Corners[edge];
+        var (b, a) = Edges[edge];
         return (b.X - a.X) * (y - a.Y) / (b.Y - a.Y) + a.X;
     }
 
-    /// <summary>The same answer as the region gives.</summary>
+    /// <summary>The same answer as a region gives.</summary>
     internal bool Contains(double x, double y)
     {
         int row = Array.BinarySearch(heights, y);
         if (row < 0) row = ~row - 1;
         if (row < 0 || row >= starts.Length - 1) return false;
         bool inside = false;
-        for (int k = starts[row]; k < starts[row + 1]; k++) if (x < Across(edges[k], y)) inside = !inside;
+        for (int k = starts[row]; k < starts[row + 1]; k++) if (x < Across(crossing[k], y)) inside = !inside;
         return inside;
     }
 
@@ -75,10 +107,10 @@ internal sealed class RegionRows
     {
         while (true)
         {
-            int piece = Array.BinarySearch(areas, random.Next() * areas[^1]);
+            int piece = Array.BinarySearch(areas, random.Next() * Area);
             if (piece < 0) piece = ~piece;
             piece = Math.Min(piece, areas.Length - 1);
-            int left = edges[2 * piece], right = edges[2 * piece + 1];
+            int left = crossing[2 * piece], right = crossing[2 * piece + 1];
             int row = Array.BinarySearch(starts, 2 * piece);
             row = row < 0 ? ~row - 1 : row;
             double low = heights[row], high = heights[row + 1];
@@ -88,7 +120,7 @@ internal sealed class RegionRows
                 ? share * (bottom + top) / (bottom + Math.Sqrt(Math.Max(0, bottom * bottom + share * (top * top - bottom * bottom)))) : 0;
             double y = low + Math.Min(t, 1) * (high - low);
             double a = Across(left, y), x = a + random.Next() * (Across(right, y) - a);
-            // Rounding can put a point just outside, and edges that cross each other spoil a row.
+            // Rounding can put a point just outside.
             if (Contains(x, y)) return new(x, y);
         }
     }
@@ -97,16 +129,13 @@ internal sealed class RegionRows
     internal double Clearance(Point2d p)
     {
         double nearest = double.PositiveInfinity;
-        var corners = region.Corners;
-        var a = corners[^1];
-        foreach (var b in corners)
+        foreach (var (a, b) in Edges)
         {
             double x = b.X - a.X, y = b.Y - a.Y, px = p.X - a.X, py = p.Y - a.Y;
             double square = x * x + y * y, t = square > 0 ? Math.Clamp((px * x + py * y) / square, 0, 1) : 0;
             px -= t * x;
             py -= t * y;
             nearest = Math.Min(nearest, px * px + py * py);
-            a = b;
         }
         return Math.Sqrt(nearest);
     }

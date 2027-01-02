@@ -86,7 +86,7 @@ internal static class Voronoi
                 var near = others.AsSpan(starts[i], starts[i + 1] - starts[i]);
                 cell.Cut(frame, points, i, near);
                 // Most cells lie inside. Only the others need the outline itself, which can have many corners.
-                if (cell.Meets(outline.Corners, points[i])) cell.Cut(outline.Corners, points, i, near);
+                if (cell.Meets(outline.Corners, points[i])) cell.CutLargest(outline.Corners, points, i, near);
                 else if (!cell.IsInside(outline, points[i])) cell.Clear();
                 receive(i, points[i], cell.Corners(1e-10 * size));
             }
@@ -101,7 +101,7 @@ internal static class Voronoi
 
         internal void Clear() => count = 0;
 
-        /// <summary>Keep the part of a shape that is closer to one point than to its neighbors.</summary>
+        /// <summary>Keep the part of a convex shape that is closer to one point than to its neighbors.</summary>
         internal void Cut(Point2d[] shape, Point2d[] points, int index, ReadOnlySpan<int> neighbors)
         {
             var p = points[index];
@@ -130,6 +130,75 @@ internal static class Voronoi
                 }
                 (corners, spare, count) = (spare, corners, kept);
             }
+        }
+
+        /// <summary>The same for a shape with dents, which can fall into several parts. Only the largest stays.</summary>
+        internal void CutLargest(Point2d[] shape, Point2d[] points, int index, ReadOnlySpan<int> neighbors)
+        {
+            var p = points[index];
+            List<Point2d[]> parts = [Array.ConvertAll(shape, c => new Point2d(c.X - p.X, c.Y - p.Y))];
+            foreach (int neighbor in neighbors)
+            {
+                var toward = points[neighbor] - p;
+                var kept = new List<Point2d[]>();
+                foreach (var part in parts) Split(part, toward, (toward.X * toward.X + toward.Y * toward.Y) / 2, kept);
+                parts = kept;
+            }
+            count = 0;
+            double largest = 0;
+            foreach (var part in parts)
+                if (Area(part) is var area && area > largest) (largest, corners, count) = (area, part, part.Length);
+        }
+
+        // Cut one part along a line. What stays is a few chains of corners from the line back to the line. Where
+        // the line runs through the inside it joins the end of one chain to the start of another.
+        private static void Split(Point2d[] part, Vector2d toward, double limit, List<Point2d[]> kept)
+        {
+            var beyond = Array.ConvertAll(part, c => c.X * toward.X + c.Y * toward.Y - limit);
+            int first = Array.FindIndex(beyond, b => b > 0);
+            if (first < 0) { kept.Add(part); return; }
+            var chains = new List<List<Point2d>>();
+            List<(double Along, int Chain)> starts = [], ends = [];
+            for (int i = 0; i < part.Length; i++)
+            {
+                int a = (first + i) % part.Length, b = (a + 1) % part.Length;
+                if (beyond[a] > 0 != beyond[b] > 0)
+                {
+                    double t = beyond[a] / (beyond[a] - beyond[b]);
+                    var cut = new Point2d(part[a].X + t * (part[b].X - part[a].X), part[a].Y + t * (part[b].Y - part[a].Y));
+                    bool enters = beyond[b] <= 0;
+                    if (enters) chains.Add([]);
+                    chains[^1].Add(cut);
+                    (enters ? starts : ends).Add((cut.Y * toward.X - cut.X * toward.Y, chains.Count - 1));
+                }
+                if (beyond[b] <= 0) chains[^1].Add(part[b]);
+            }
+            // Along the line the two kinds take turns, so equal places in the order belong together.
+            starts.Sort();
+            ends.Sort();
+            var next = new int[chains.Count];
+            for (int i = 0; i < next.Length; i++) next[ends[i].Chain] = starts[i].Chain;
+            for (int i = 0; i < next.Length; i++)
+            {
+                var loop = new List<Point2d>();
+                for (int chain = i; next[chain] >= 0;)
+                {
+                    loop.AddRange(chains[chain]);
+                    (chain, next[chain]) = (next[chain], -1);
+                }
+                if (loop.Count > 0) kept.Add([.. loop]);
+            }
+        }
+
+        private static double Area(Point2d[] part)
+        {
+            double area = 0;
+            for (int i = 2; i < part.Length; i++)
+            {
+                Vector2d a = part[i - 1] - part[0], b = part[i] - part[0];
+                area += (a.X * b.Y - a.Y * b.X) / 2;
+            }
+            return area;
         }
 
         /// <summary>Whether an edge of the outline can cross this convex cell.</summary>

@@ -184,7 +184,7 @@ public class SpatialTests
     public void RowsAgreeWithTheRegion(string kind)
     {
         var region = Outline(kind);
-        var rows = new RegionRows(region);
+        var rows = new RegionRows([region]);
         var random = new Rng(2);
         for (int i = 0; i < 3000; i++)
         {
@@ -200,20 +200,123 @@ public class SpatialTests
         var region = Outline(kind);
         foreach (int count in new[] { 1, 2, 3, 30, 300 })
         {
-            var points = Scattering.InOutline(region, count, count);
+            var points = Scattering.InOutlines([region], count, count);
             var cells = Voronoi.Cells(points, region);
             Assert.Equal(count, cells.Length);
             Assert.All(cells, c => Assert.True(c.IsClosed));
-            Assert.Equal(region.Area, cells.Sum(c => Area(c.Points)), 1e-6 * region.Area);
+            if (kind is not ("corner" or "star")) Assert.Equal(region.Area, cells.Sum(c => Area(c.Points)), 1e-6 * region.Area);
             var inside = cells.Select(c => PlanarRegion.Of(c.Points)).ToArray();
-            foreach (var q in Scattering.InOutline(region, 200, 9))
+            foreach (var q in Scattering.InOutlines([region], 200, 9))
             {
                 var order = Enumerable.Range(0, count).OrderBy(i => Square(q, points[i])).ToArray();
                 if (count > 1 && Square(q, points[order[1]]) - Square(q, points[order[0]]) < 1e-6) continue;
-                var at = inside[order[0]].Coordinates(q);
-                Assert.True(inside[order[0]].Contains(at.X, at.Y));
+                for (int i = 0; i < count; i++)
+                {
+                    var at = inside[i].Coordinates(q);
+                    bool holds = inside[i].Contains(at.X, at.Y);
+                    // A dent can cut off a part, which then belongs to no cell.
+                    if (i != order[0]) Assert.False(holds);
+                    else if (kind is not ("corner" or "star")) Assert.True(holds);
+                }
             }
         }
+    }
+
+    [Theory]
+    [InlineData("corner")]
+    [InlineData("star")]
+    [InlineData("comb")]
+    public void OfACellInPartsTheLargestStays(string kind)
+    {
+        var region = kind == "comb" ? Region([0, 0, .. Enumerable.Range(0, 5).SelectMany(i => new double[] { 10 - 2 * i, 0.5, 10 - 2 * i, 9 + 0.1 * i, 9 - 2 * i, 9 + 0.1 * i, 9 - 2 * i, 0.5 }), 0, 0.5])
+            : Outline(kind);
+        // Color a fine raster by the nearest point and measure the connected patches.
+        const int size = 250;
+        double step = Math.Max(region.Max.X - region.Min.X, region.Max.Y - region.Min.Y) / size;
+        for (int seed = 0; seed < 4; seed++)
+        {
+            var points = Scattering.InOutlines([region], 9, seed);
+            var owner = new int[size, size];
+            for (int x = 0; x < size; x++)
+                for (int y = 0; y < size; y++)
+                {
+                    var p = new Point2d(region.Min.X + (x + 0.5) * step, region.Min.Y + (y + 0.5) * step);
+                    owner[x, y] = region.Contains(p.X, p.Y) ? Enumerable.Range(0, 9).MinBy(i => Square(region.At(p.X, p.Y), points[i])) : -1;
+                }
+            var largest = new double[9];
+            for (int x = 0; x < size; x++)
+                for (int y = 0; y < size; y++)
+                {
+                    if (owner[x, y] is not (>= 0 and var own)) continue;
+                    var open = new Stack<(int X, int Y)>([(x, y)]);
+                    int patch = 0;
+                    owner[x, y] = -1;
+                    while (open.TryPop(out var at))
+                    {
+                        patch++;
+                        foreach (var (i, j) in new[] { (at.X + 1, at.Y), (at.X - 1, at.Y), (at.X, at.Y + 1), (at.X, at.Y - 1) })
+                            if (i is >= 0 and < size && j is >= 0 and < size && owner[i, j] == own) { owner[i, j] = -1; open.Push((i, j)); }
+                    }
+                    largest[own] = Math.Max(largest[own], patch * step * step);
+                }
+            var cells = Voronoi.Cells(points, region);
+            for (int i = 0; i < 9; i++)
+            {
+                // No line of no width joins what the dents cut apart. The raster misses a neck thinner than its squares.
+                double neck = Neck(cells[i].Points);
+                Assert.True(neck > 1e-6);
+                if (neck > 2 * step) Assert.Equal(largest[i], Area(cells[i].Points), 0.5 * step * cells[i].Length);
+            }
+        }
+    }
+
+    // The smallest distance from a corner to an edge that it is not part of.
+    private static double Neck(Point3d[] closed)
+    {
+        double neck = double.PositiveInfinity;
+        int count = closed.Length - 1;
+        for (int i = 0; i < count; i++)
+            for (int j = 0; j < count; j++)
+            {
+                if (i == j || i == (j + 1) % count) continue;
+                var along = closed[j + 1] - closed[j];
+                double t = Math.Clamp((closed[i] - closed[j]) * along / (along * along), 0, 1);
+                neck = Math.Min(neck, closed[i].DistanceTo(closed[j] + along * t));
+            }
+        return neck;
+    }
+
+    [Fact]
+    public void AnOutlineInsideAnotherIsAHole()
+    {
+        // A square with a round hole and a turned square that sticks out of it, so edges cross.
+        PlanarRegion[] outlines = [Outline("square"), PlanarRegion.From(new Circle(new Point3d(3, 3, 0), 2))!, Region(8, 5, 11, 8, 8, 11, 5, 8)];
+        bool Inside(double x, double y) => outlines.Count(o => o.Contains(x, y)) % 2 == 1;
+        var area = new RegionRows(outlines);
+        var random = new Rng(5);
+        int inside = 0;
+        for (int i = 0; i < 40_000; i++)
+        {
+            double x = random.Next(-1, 12), y = random.Next(-1, 12);
+            Assert.Equal(Inside(x, y), area.Contains(x, y));
+            if (Inside(x, y)) inside++;
+        }
+        Assert.Equal(inside * 169 / 40_000d, area.Area, 2d);
+        var points = Scattering.InOutlines(outlines, 20_000, 1);
+        Assert.All(points, p => Assert.True(Inside(p.X, p.Y)));
+        // The tip outside the square is as densely covered as the rest.
+        double tips = 2 * 1;
+        Assert.Equal(tips / area.Area, points.Count(p => p.X > 10 || p.Y > 10) / 20_000d, 0.005);
+
+        var apart = Scattering.PoissonDisc(outlines, 0.5, 1);
+        Assert.All(apart, p => Assert.True(Inside(p.X, p.Y)));
+        var tree = new PointTree(apart);
+        Assert.All(points, p => Assert.True(p.DistanceTo(apart[tree.Nearest(p)]) <= 0.5 + 1e-5));
+        foreach (var c in Packing.FillWithCircles(outlines, 100, 1))
+            Assert.True(Inside(c.Center.X, c.Center.Y) && area.Clearance(new(c.Center.X, c.Center.Y)) >= c.Radius - 1e-9);
+        var above = PlanarRegion.From(new Circle(new Point3d(3, 3, 1), 2))!;
+        Assert.Contains("one plane", Assert.Throws<ArgumentException>(() => new RegionRows([outlines[0], above])).Message);
+        Assert.Contains("no area", Assert.Throws<ArgumentException>(() => new RegionRows([outlines[0], Outline("square")])).Message);
     }
 
     [Fact]
@@ -234,7 +337,7 @@ public class SpatialTests
     public void RelaxingEvensOutTheCells(string kind)
     {
         var region = Outline(kind);
-        var points = Scattering.InOutline(region, 60, 1);
+        var points = Scattering.InOutlines([region], 60, 1);
         double Spread(Point3d[] p) => Voronoi.Cells(p, region).Max(c => Area(c.Points)) / region.Area * p.Length;
         var relaxed = Voronoi.Relax(points, region, 30);
         Assert.True(Spread(relaxed) < 0.8 * Spread(points));
@@ -245,11 +348,11 @@ public class SpatialTests
     public void ScatteredPointsAreInsideAndEvenlyLikely(string kind)
     {
         var region = Outline(kind);
-        var points = Scattering.InOutline(region, 20_000, 4);
-        Assert.Equal(points, Scattering.InOutline(region, 20_000, 4));
-        Assert.NotEqual(points[0], Scattering.InOutline(region, 1, 5)[0]);
+        var points = Scattering.InOutlines([region], 20_000, 4);
+        Assert.Equal(points, Scattering.InOutlines([region], 20_000, 4));
+        Assert.NotEqual(points[0], Scattering.InOutlines([region], 1, 5)[0]);
         // More points keep the first ones.
-        Assert.Equal(points[..10], Scattering.InOutline(region, 10, 4));
+        Assert.Equal(points[..10], Scattering.InOutlines([region], 10, 4));
         var flat = Array.ConvertAll(points, region.Coordinates);
         Assert.All(flat, p => Assert.True(region.Contains(p.X, p.Y)));
         // Compare the share of each tile with its area, which a fine raster measures.
@@ -287,7 +390,7 @@ public class SpatialTests
         var region = Outline(kind);
         foreach (double distance in new[] { 0.4, 1.5, 40 })
         {
-            var points = Scattering.PoissonDisc(region, distance, 3);
+            var points = Scattering.PoissonDisc([region], distance, 3);
             Assert.NotEmpty(points);
             var tree = new PointTree(points);
             foreach (var p in points)
@@ -296,7 +399,7 @@ public class SpatialTests
                 Assert.Contains(new[] { -1e-9, 1e-9 }, e => region.Contains(at.X + e, at.Y) || region.Contains(at.X, at.Y + e));
                 if (points.Length > 1) Assert.True(p.DistanceTo(points[tree.Nearest(p, 2)[1]]) >= distance * (1 - 1e-9));
             }
-            foreach (var q in Scattering.InOutline(region, 20_000, 8))
+            foreach (var q in Scattering.InOutlines([region], 20_000, 8))
                 Assert.True(q.DistanceTo(points[tree.Nearest(q)]) <= distance * (1 + 1e-5));
         }
     }
@@ -323,10 +426,10 @@ public class SpatialTests
     public void CirclesFillAnOutlineWithoutOverlap(string kind)
     {
         var region = Outline(kind);
-        var rows = new RegionRows(region);
+        var rows = new RegionRows([region]);
         foreach (int count in new[] { 1, 30, 400 })
         {
-            var circles = Packing.FillWithCircles(region, count, 2);
+            var circles = Packing.FillWithCircles([region], count, 2);
             Assert.Equal(count, circles.Length);
             for (int i = 0; i < count; i++)
             {

@@ -79,7 +79,7 @@ These are shared, so an operation does not need its own version:
 | `PlanarRegion` | A parameter type for a closed planar curve: corners in its plane, area, center, inside test |
 | `PointTree` | A parameter type for a list of points: nearest ones and all within a distance |
 | `Triangulation`, `Exact` | Delaunay triangles and neighbors of points in a plane, and exact signs for your own predicates |
-| `RegionRows` | Many inside tests or random points for one `PlanarRegion` |
+| `RegionRows` | Many inside tests or random points for an area with holes, given as `PlanarRegion[]` |
 | `Rng` | Random numbers that depend only on the seed |
 | `Derived` | One search tree or similar per list and evaluation, however often a callback asks |
 

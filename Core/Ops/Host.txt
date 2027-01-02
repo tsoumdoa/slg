@@ -115,9 +115,9 @@ neighbors
   (points: Point[], radius) → Number[][]
 
 pack_circles
-  Fill an outline with circles of varied size, or push circles apart until none overlap.
+  Fill closed outlines with circles of varied size, or push circles apart until none overlap. An outline inside another one is a hole.
   pack_circles(rec(4m, 3m), 20)
-  (outline: Curve, count, [seed = 0]) → Circle[]
+  (outlines: Curve[], count, [seed = 0]) → Circle[]
   (centers: Point[], radii: Number[]) → Circle[]
 
 pack_rectangles
@@ -132,9 +132,9 @@ point
   (vector: Vector) → Point
 
 poisson_disc
-  Fill an outline with random points that keep a distance and leave no gaps.
+  Fill closed outlines with random points that keep a distance and leave no gaps. An outline inside another one is a hole.
   poisson_disc(rec(4m, 3m), 50cm)
-  (outline: Curve, distance, [seed = 0]) → Point[]
+  (outlines: Curve[], distance, [seed = 0]) → Point[]
 
 polygon
   Draw a regular polygon inside a circle of the given radius.
@@ -153,9 +153,9 @@ relax
   (points: Point[], outline: Curve, [count = 10]) → Point[]
 
 scatter
-  Place random points inside an outline or a box, or on a mesh.
+  Place random points inside closed outlines or a box, or on a mesh. An outline inside another one is a hole.
   scatter(rec(4m, 3m), 20)
-  (outline: Curve, count, [seed = 0]) → Point[]
+  (outlines: Curve[], count, [seed = 0]) → Point[]
   (box: Box, count, [seed = 0]) → Point[]
   (mesh: Mesh, count, [seed = 0]) → Point[]
 
@@ -178,6 +178,6 @@ vector
   (from: Point, to: Point) → Vector
 
 voronoi
-  Divide an outline into one closed curve per point, holding everything closest to it.
+  Divide an outline into one closed curve per point, around what is closest to it. Of a cell that a dent in the outline cuts apart, the largest part stays.
   voronoi([point(1m, 1m), point(3m, 2m)], rec(4m, 3m))
   (points: Point[], outline: Curve) → Curve[]
