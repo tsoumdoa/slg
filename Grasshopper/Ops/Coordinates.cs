@@ -49,8 +49,13 @@ internal static class CoordinateKit
 
     private static readonly string[] Pairs =
     [
-        "(a: Point, b: Number|Point) → Point", "(points: Point[]) → Point", "(a: Vector, b: Number|Vector) → Vector", "(vectors: Vector[]) → Vector"
+        .. Twice("(a: Point, b: Number|Point) → Point"), "(a: Number, b: Point) → Point",
+        .. Twice("(a: Vector, b: Number|Vector) → Vector"), "(a: Number, b: Vector) → Vector",
+        "(points: Point[]) → Point", "(vectors: Vector[]) → Vector"
     ];
+
+    // For a function that takes numbers and one that takes another point or vector.
+    private static string[] Twice(params string[] texts) => [.. texts.SelectMany(text => new[] { text, text })];
 
     internal static readonly Op[] All =
     [
@@ -66,11 +71,13 @@ internal static class CoordinateKit
         new("mod", "The remainder of every coordinate, which repeats space like tiles.", "mod(point(7, -1), 5)",
             (Point3d point, Point3d divisor) => Each<Mod>(point, divisor), (Point3d point, double divisor) => Each<Mod>(point, divisor),
             (Vector3d vector, Vector3d divisor) => Each<Mod>(vector, divisor), (Vector3d vector, double divisor) => Each<Mod>(vector, divisor))
-            { Shows = ["(point: Point, divisor: Number|Point) → Point", "(vector: Vector, divisor: Number|Vector) → Vector"] },
+            { Shows = Twice("(point: Point, divisor: Number|Point) → Point",
+                "(vector: Vector, divisor: Number|Vector) → Vector") },
         new("snap", "Move every coordinate to the nearest multiple of a step.", "snap(point(7, 12), 5)",
             (Point3d point, Point3d step) => Each<Snap>(point, step), (Point3d point, double step) => Each<Snap>(point, step),
             (Vector3d vector, Vector3d step) => Each<Snap>(vector, step), (Vector3d vector, double step) => Each<Snap>(vector, step))
-            { Shows = ["(point: Point, step: Number|Point) → Point", "(vector: Vector, step: Number|Vector) → Vector"] },
+            { Shows = Twice("(point: Point, step: Number|Point) → Point",
+                "(vector: Vector, step: Number|Vector) → Vector") },
         new("min", "The smaller of each coordinate.", "min(point(1, 5), point(3, 2))", Extreme<Min>())
             { Shows = Pairs },
         new("max", "The larger of each coordinate.", "max(point(1, 5), point(3, 2))", Extreme<Max>())
@@ -80,15 +87,15 @@ internal static class CoordinateKit
             (Point3d point, Point3d low, Point3d high) => Each<Clamp>(point, low, high),
             (Vector3d vector, double low = 0, double high = 1) => Each<Clamp>(vector, low, high),
             (Vector3d vector, Vector3d low, Vector3d high) => Each<Clamp>(vector, low, high))
-            { Shows = ["(point: Point, [low: Number|Point = 0], [high: Number|Point = 1]) → Point",
-                "(vector: Vector, [low: Number|Vector = 0], [high: Number|Vector = 1]) → Vector"] },
+            { Shows = Twice("(point: Point, [low: Number|Point = 0], [high: Number|Point = 1]) → Point",
+                "(vector: Vector, [low: Number|Vector = 0], [high: Number|Vector = 1]) → Vector") },
         new("smoothstep", "Rise smoothly from 0 to 1 while a coordinate passes from low to high.", "smoothstep(point(2, 5), 0, 10)",
             (Point3d point, double low, double high) => Each<Smoothstep>(point, low, high),
             (Point3d point, Point3d low, Point3d high) => Each<Smoothstep>(point, low, high),
             (Vector3d vector, double low, double high) => Each<Smoothstep>(vector, low, high),
             (Vector3d vector, Vector3d low, Vector3d high) => Each<Smoothstep>(vector, low, high))
-            { Shows = ["(point: Point, low: Number|Point, high: Number|Point) → Point",
-                "(vector: Vector, low: Number|Vector, high: Number|Vector) → Vector"] },
+            { Shows = Twice("(point: Point, low: Number|Point, high: Number|Point) → Point",
+                "(vector: Vector, low: Number|Vector, high: Number|Vector) → Vector") },
         new("lerp", "Go straight from one value to another. t is 0 at the first and 1 at the second.", "lerp(origin, point(4m, 2m), 0.5)",
             (Point3d a, Point3d b, double t) => (1 - t) * a + t * b,
             (Vector3d a, Vector3d b, double t) => (1 - t) * a + t * b),

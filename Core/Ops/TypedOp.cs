@@ -13,6 +13,8 @@ internal sealed class TypedOp
     internal TypedFunction[] Functions { get; }
     /// <summary>Native when every parameter takes one item, so the runtime's own matching applies.</summary>
     internal Delegate Callable { get; }
+    /// <summary>Some argument can be a function of the language.</summary>
+    internal bool TakesFunctions { get; }
 
     internal TypedOp(Op op, Units units, Delegate? fallback = null)
     {
@@ -21,6 +23,7 @@ internal sealed class TypedOp
         this.fallback = fallback;
         Functions = op.Typed;
         overloads = Array.ConvertAll(Functions, f => f.Signature);
+        TakesFunctions = fallback is Raw || overloads.Any(o => o.Parameters.Any(p => p.IsCallback));
         bool items = fallback is not Raw && overloads.All(o => o.Parameters.All(p => p.Rank == 0 && !p.IsWhole && !p.IsCallback));
         Callable = items ? (Native)Invoke : (Raw)Match;
     }
@@ -34,7 +37,7 @@ internal sealed class TypedOp
     {
         var exact = new Attempt(units, converts: false);
         foreach (var f in Functions)
-            if (f.Invoke(args, ref exact) is { } result) return result;
+            if (f.Takes(args.Length) && f.Invoke(args, ref exact) is { } result) return result;
         return TryConvert(args);
     }
 

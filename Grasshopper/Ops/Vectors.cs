@@ -107,7 +107,7 @@ internal static class VectorKit
     private static Vector3d[] RandomVectors(int count, int seed = 0)
     {
         if (count < 0) throw new ArgumentException("count must not be negative.");
-        ExpansionBudget.Reserve(count);
+        ExpansionBudget.Check(count);
         var vectors = new Vector3d[count];
         var random = new Rng(seed);
         for (int i = 0; i < count; i++) vectors[i] = Direction(ref random);

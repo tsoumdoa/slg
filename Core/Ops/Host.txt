@@ -245,16 +245,20 @@ max
   The larger of each coordinate.
   max(point(1, 5), point(3, 2))
   (a: Point, b: Number|Point) → Point
-  (points: Point[]) → Point
+  (a: Number, b: Point) → Point
   (a: Vector, b: Number|Vector) → Vector
+  (a: Number, b: Vector) → Vector
+  (points: Point[]) → Point
   (vectors: Vector[]) → Vector
 
 min
   The smaller of each coordinate.
   min(point(1, 5), point(3, 2))
   (a: Point, b: Number|Point) → Point
-  (points: Point[]) → Point
+  (a: Number, b: Point) → Point
   (a: Vector, b: Number|Vector) → Vector
+  (a: Number, b: Vector) → Vector
+  (points: Point[]) → Point
   (vectors: Vector[]) → Vector
 
 mirror
@@ -328,9 +332,9 @@ polygon
 project
   Flatten onto a plane, straight down or along a direction.
   project(point(1m, 2m, 3m), world_xy)
+  (geometry: Geometry, plane: Plane, [direction: Vector]) → same or general type
   (point: Point, plane: Plane, [direction: Vector]) → Point
   (vector: Vector, plane: Plane, [direction: Vector]) → Vector
-  (geometry: Geometry, plane: Plane, [direction: Vector]) → same or general type
 
 project_vector
   The part of a vector that runs along an axis.
@@ -374,8 +378,8 @@ scale
   Scale from a point, or differently along the axes of a plane. Without one, scale from the world origin.
   scale(point(2m, 1m), 2)
   (geometry: Geometry, factor, [center: Point]) → Geometry
-  (point: Point, x, y, z, [base: Plane]) → Point
   (geometry: Geometry, x, y, z, [base: Plane]) → same or general type
+  (point: Point, x, y, z, [base: Plane]) → Point
 
 scaling
   A transform that scales evenly from a point.

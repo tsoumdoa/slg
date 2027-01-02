@@ -268,7 +268,7 @@ internal readonly struct Affine
     internal object[] Of(ShapeRow row)
     {
         var items = row.Items;
-        ExpansionBudget.Reserve(items.Length);
+        ExpansionBudget.Check(items.Length);
         var output = new object[items.Length];
         var t = this;
         Work.For(items.Length, 20, (from, to) =>

@@ -1149,7 +1149,8 @@ internal sealed class Runtime : IDisposable
             }
 
             var fn = ResolveCallable(call.Target, env);
-            bool builtinRaw = fn is Raw && call.Target is Name opName && !(env.TryGetValue(opName.Id, out var own) && own is Delegate);
+            // Looking up which arguments can be functions costs more than most operations, so skip it when none can.
+            bool builtinRaw = fn is Raw { Target: not TypedOp { TakesFunctions: false } } && call.Target is Name opName && !(env.TryGetValue(opName.Id, out var own) && own is Delegate);
             if (call.Args.Length == 1 && fn is Raw { Target: Closure singleClosure })
             {
                 var arg0 = builtinRaw && call.IsCallback(0)

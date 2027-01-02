@@ -12,7 +12,7 @@ internal static class PlaneKit
             (Point3d origin, Vector3d normal) => VectorMath.Frame(origin, normal),
             (Point3d origin) => VectorMath.Of(origin, Vector3d.XAxis, Vector3d.YAxis, Vector3d.ZAxis),
             (Point3d origin, Vector3d xAxis, Vector3d yAxis) => VectorMath.Frame(origin, xAxis, yAxis))
-            { Shows = ["(origin: Point, [normal: Vector]) → Plane", "(origin: Point, x_axis: Vector, y_axis: Vector) → Plane"] },
+            { Shows = ["(origin: Point, [normal: Vector]) → Plane", "(origin: Point, [normal: Vector]) → Plane", "(origin: Point, x_axis: Vector, y_axis: Vector) → Plane"] },
         new(".origin", "The point where the axes of a plane start.", "world_yz.origin", (Plane plane) => plane.Origin),
         new("decompose_plane", "The origin and the x, y and z axes of a plane, as a list.", "decompose_plane(world_yz)",
             (Plane plane) => new object[] { plane.Origin, plane.XAxis, plane.YAxis, plane.ZAxis }),

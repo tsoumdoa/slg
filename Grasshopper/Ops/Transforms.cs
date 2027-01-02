@@ -27,16 +27,24 @@ internal static class TransformKit
 {
     private const string General = "same or general type";
 
+    private static string[] Turned => Each($"(geometry: Geometry, angle, [around: {Pivot.Types}]) → Geometry",
+        vector: $"(vector: Vector, angle, [around: {Pivot.Types}]) → Vector");
+    private static string[] Stretched => Each("(geometry: Geometry, x, y, z, [base: Plane]) → " + General, point: "(point: Point, x, y, z, [base: Plane]) → Point");
+    private static string[] Flattened => Each("(geometry: Geometry, plane: Plane, [direction: Vector]) → " + General,
+        "(point: Point, plane: Plane, [direction: Vector]) → Point", "(vector: Vector, plane: Plane, [direction: Vector]) → Vector");
+
     internal static readonly Op[] All =
     [
         // Every form of an operation is declared with its own example.
         new("move", "Move by a vector, along an axis, or by x, y and z. A plane with only a distance moves along its normal.",
-            "move(origin, :Z * 2m)", On((Vector3d offset) => Translation(offset)))
-            { Shows = ["(geometry: Geometry, offset: Vector) → Geometry"] },
-        new("move", "Move along an axis.", "move(origin, :Z, 2m)", On((Vector3d axis, double distance) => Translation(VectorMath.Unit(axis) * distance)))
-            { Shows = ["(geometry: Geometry, axis: Vector, distance) → Geometry"] },
-        new("move", "Move by x, y and z.", "move(origin, 0, 0, 2m)", On((double dx, double dy, double dz) => Translation(new(dx, dy, dz))))
-            { Shows = ["(geometry: Geometry, dx, dy, dz) → Geometry"] },
+            "move(origin, :Z * 2m)", On((Vector3d offset) => Translation(offset), (point, offset) => point + offset))
+            { Shows = Each("(geometry: Geometry, offset: Vector) → Geometry") },
+        new("move", "Move along an axis.", "move(origin, :Z, 2m)", On((Vector3d axis, double distance) => Translation(VectorMath.Unit(axis) * distance),
+            (point, axis, distance) => point + VectorMath.Unit(axis) * distance))
+            { Shows = Each("(geometry: Geometry, axis: Vector, distance) → Geometry") },
+        new("move", "Move by x, y and z.", "move(origin, 0, 0, 2m)", On((double dx, double dy, double dz) => Translation(new(dx, dy, dz)),
+            (point, dx, dy, dz) => new(point.X + dx, point.Y + dy, point.Z + dz)))
+            { Shows = Each("(geometry: Geometry, dx, dy, dz) → Geometry") },
         new("move", "Move a plane along its normal.", "move(world_yz, 40mm)", (Shape geometry, double distance) => AlongNormal(geometry.Value, distance))
             { Shows = ["(plane: Plane, distance) → Plane"] },
 
@@ -49,37 +57,35 @@ internal static class TransformKit
                 (Plane plane, double angle, Vector3d axis) => Turn(plane, angle, axis)
             ])
             {
-                Shows = [$"(geometry: Geometry, angle, [around: {Pivot.Types}]) → Geometry",
-                    $"(vector: Vector, angle, [around: {Pivot.Types}]) → Vector", "(plane: Plane, angle, [axis: Vector]) → Plane"]
+                Shows = [.. Turned, .. Turned, "(plane: Plane, angle, [axis: Vector]) → Plane", "(plane: Plane, angle, [axis: Vector]) → Plane"]
             },
         new("scale", "Scale from a point, or differently along the axes of a plane. Without one, scale from the world origin.",
             "scale(point(2m, 1m), 2)",
             [.. On((double factor) => Scaling(Point3d.Origin, factor)), .. On((double factor, Point3d center) => Scaling(center, factor))])
-            { Shows = ["(geometry: Geometry, factor, [center: Point]) → Geometry"] },
+            {
+                Shows = [.. Each("(geometry: Geometry, factor, [center: Point]) → Geometry"), .. Each("(geometry: Geometry, factor, [center: Point]) → Geometry")]
+            },
         new("scale", "Scale differently along the axes of a plane.", "scale(point(2m, 1m), 2, 1, 1)",
             [
                 .. On((double x, double y, double z) => Scaling(Plane.WorldXY, x, y, z)),
                 .. On((double x, double y, double z, Plane plane) => Scaling(plane, x, y, z))
             ])
-            { Shows = ["(point: Point, x, y, z, [base: Plane]) → Point", "(geometry: Geometry, x, y, z, [base: Plane]) → " + General] },
+            { Shows = [.. Stretched, .. Stretched] },
 
         new("mirror", "Mirror to the other side of a plane.", "mirror(point(2m, 1m), world_yz)", On((Plane plane) => Mirroring(plane)))
-            { Shows = ["(geometry: Geometry, plane: Plane) → Geometry", "(vector: Vector, plane: Plane) → Vector"] },
+            { Shows = Each("(geometry: Geometry, plane: Plane) → Geometry", vector: "(vector: Vector, plane: Plane) → Vector") },
 
         new("orient", "Move and turn from one plane to another. With one plane, start from world XY.",
             "orient(circle(1m), world_yz)", On((Plane to) => Orientation(Plane.WorldXY, to)))
-            { Shows = ["(geometry: Geometry, to: Plane) → Geometry", "(vector: Vector, to: Plane) → Vector"] },
+            { Shows = Each("(geometry: Geometry, to: Plane) → Geometry", vector: "(vector: Vector, to: Plane) → Vector") },
         new("orient", "Move and turn from one plane to another.", "orient(circle(1m), world_xy, world_yz)",
             On((Plane from, Plane to) => Orientation(from, to)))
-            { Shows = ["(geometry: Geometry, from: Plane, to: Plane) → Geometry", "(vector: Vector, from: Plane, to: Plane) → Vector"] },
+            { Shows = Each("(geometry: Geometry, from: Plane, to: Plane) → Geometry", vector: "(vector: Vector, from: Plane, to: Plane) → Vector") },
         new("project", "Flatten onto a plane, straight down or along a direction.", "project(point(1m, 2m, 3m), world_xy)",
             [.. On((Plane plane) => Projection(plane, plane.ZAxis)), .. On((Plane plane, Vector3d direction) => Projection(plane, direction))])
-            {
-                Shows = ["(point: Point, plane: Plane, [direction: Vector]) → Point", "(vector: Vector, plane: Plane, [direction: Vector]) → Vector",
-                    "(geometry: Geometry, plane: Plane, [direction: Vector]) → " + General]
-            },
+            { Shows = [.. Flattened, .. Flattened] },
         new("transform", "Apply a transform to a copy.", "transform(origin, translation(:X))", On((Transform transform) => new Affine(transform)))
-            { Shows = ["(geometry: Geometry, transform: Transform) → Geometry", "(vector: Vector, transform: Transform) → Vector"] },
+            { Shows = Each("(geometry: Geometry, transform: Transform) → Geometry", vector: "(vector: Vector, transform: Transform) → Vector") },
 
         new("translation", "A transform that moves by a vector.", "translation(:Y * 3m)", (Vector3d offset) => Translation(offset).ToTransform()),
         new("rotation", "A transform that turns around the vertical axis through a point, the normal of a plane, a line, or a " +
@@ -96,28 +102,31 @@ internal static class TransformKit
             (Transform first, Transform second) => second * first),
     ];
 
+    // What the four functions of On show.
+    private static string[] Each(string geometry, string? point = null, string? vector = null) => [geometry, point ?? geometry, vector ?? geometry, geometry];
+
     // Every operation that makes a transform applies it in four ways: to one point or vector without boxing it
-    // twice, to a whole list of them at once, and to any other shape.
-    private static Delegate[] On<A>(Func<A, Affine> make) =>
+    // twice, to a whole list of them at once, and to any other shape. Moving a point needs no transform at all.
+    private static Delegate[] On<A>(Func<A, Affine> make, Func<Point3d, A, Point3d>? point = null) =>
     [
         (Movable geometry, A a) => make(a).Of(geometry.Value),
-        (Point3d point, A a) => make(a).Of(point),
+        point ?? ((p, a) => make(a).Of(p)),
         (Vector3d vector, A a) => make(a).Of(vector),
         (ShapeRow row, A a) => make(a).Of(row)
     ];
 
-    private static Delegate[] On<A, B>(Func<A, B, Affine> make) =>
+    private static Delegate[] On<A, B>(Func<A, B, Affine> make, Func<Point3d, A, B, Point3d>? point = null) =>
     [
         (Movable geometry, A a, B b) => make(a, b).Of(geometry.Value),
-        (Point3d point, A a, B b) => make(a, b).Of(point),
+        point ?? ((p, a, b) => make(a, b).Of(p)),
         (Vector3d vector, A a, B b) => make(a, b).Of(vector),
         (ShapeRow row, A a, B b) => make(a, b).Of(row)
     ];
 
-    private static Delegate[] On<A, B, C>(Func<A, B, C, Affine> make) =>
+    private static Delegate[] On<A, B, C>(Func<A, B, C, Affine> make, Func<Point3d, A, B, C, Point3d>? point = null) =>
     [
         (Movable geometry, A a, B b, C c) => make(a, b, c).Of(geometry.Value),
-        (Point3d point, A a, B b, C c) => make(a, b, c).Of(point),
+        point ?? ((p, a, b, c) => make(a, b, c).Of(p)),
         (Vector3d vector, A a, B b, C c) => make(a, b, c).Of(vector),
         (ShapeRow row, A a, B b, C c) => make(a, b, c).Of(row)
     ];

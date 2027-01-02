@@ -20,10 +20,12 @@ internal sealed class TypedFunction(string name, Delegate function)
         Array.ConvertAll(Parameters, p => new OpSignature.Parameter(Snake(p.Name!), Conversions.NameOf(p.ParameterType), p.HasDefaultValue, Written(p.DefaultValue))),
         Conversions.NameOf(function.Method.ReturnType));
 
+    internal bool Takes(int count) => count >= required && count <= Parameters.Length;
+
     /// <summary>The boxed result, or null when the arguments have other types.</summary>
     internal object? Invoke(object[] args, ref Attempt attempt)
     {
-        if (args.Length > Parameters.Length || args.Length < required) return null;
+        if (!Takes(args.Length)) return null;
         if (adapter == null)
         {
             // Most overloads of an operator are never used, so rule them out before building an adapter.

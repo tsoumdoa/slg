@@ -148,6 +148,13 @@ public class VectorTests
     }
 
     [Fact]
+    public void EveryFunctionIsDescribed()
+    {
+        Assert.NotEmpty(GeometryIdiomTests.Library);
+        Assert.All(Catalog.Current.Declared.Where(op => op.Shows != null && op.IsTyped), op => Assert.True(op.Typed.Length == op.Shows!.Length, op.Name));
+    }
+
+    [Fact]
     public void TheEditorOffersTheFormThatTakesAValueAsItIs()
     {
         Assert.NotEmpty(GeometryIdiomTests.Library);
