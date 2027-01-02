@@ -4,7 +4,7 @@ namespace Slg;
 
 /// <summary>An immutable polyline. It costs a fraction of a Rhino curve to make and measure, and
 /// becomes one only on a wire or in a kernel operation. Its SLG type is Curve.</summary>
-public sealed class PolyPath : IImmutable
+internal sealed class PolyPath : IImmutable
 {
     private double[]? lengths;
 

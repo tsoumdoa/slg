@@ -4,7 +4,7 @@ namespace Slg;
 
 /// <summary>An immutable triangle and quad mesh in plain arrays, so kernels can read it directly and
 /// in parallel. It becomes a Rhino mesh only on a wire or in a kernel operation. Its SLG type is Mesh.</summary>
-public sealed class PolyMesh : IImmutable
+internal sealed class PolyMesh : IImmutable
 {
     private Mesh? rhino;
 

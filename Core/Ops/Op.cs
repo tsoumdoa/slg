@@ -7,6 +7,10 @@ public readonly record struct Units(double Meter)
     public double Tolerance => Meter * 0.00001;
 }
 
+/// <summary>Any value, taken whole: a list or a tree stays together, such as the state that a function
+/// passes on to its next call. A parameter of type object takes one item instead.</summary>
+public readonly record struct Value(object Inner);
+
 /// <summary>
 /// One operation of the language, declared once as ordinary typed functions. Argument
 /// conversion, list and tree matching, completion, signature help, type inference, the F1
@@ -25,7 +29,6 @@ public sealed class Op
     private readonly Delegate[] functions;
     private OpSignature[]? signatures;
     private TypedFunction[]? typed;
-    private Op[]? parts;
 
     /// <param name="name">Name in the language. Start with a dot to declare a property.</param>
     /// <param name="help">One sentence for the reference.</param>
@@ -39,19 +42,16 @@ public sealed class Op
         Help = help;
         Example = example;
         this.functions = functions;
+        Parts = [this];
     }
 
     public string Name { get; }
     public string Help { get; }
     public string Example { get; }
 
-    /// <summary>Parameters and result to show instead of the derived ones, for example
-    /// "(items: Item[], size) → Item[][]". Required for Native and Raw functions.</summary>
+    /// <summary>Parameters and result to show instead of the derived ones, in the order of the functions, for
+    /// example "(items: Item[], size) → Item[][]". Required for Native and Raw functions.</summary>
     public string[]? Shows { get; init; }
-
-    /// <summary>Types that lack this property although they convert to its parameter, such as "Line" for .area.
-    /// The editor does not offer it there.</summary>
-    public string Except { get; init; } = "";
 
     /// <summary>The example calls the Rhino kernel, so headless tests only compile it.</summary>
     public bool NeedsRhino { get; init; }
@@ -59,18 +59,28 @@ public sealed class Op
     /// <summary>Only known from its description, because the host that runs it is not loaded.</summary>
     internal bool IsDescribed { get; init; }
 
+    /// <summary>The declarations that share this name.</summary>
+    internal Op[] Parts { get; private init; }
+
     internal bool IsTyped => functions[0] is not (Native or Raw);
-    /// <summary>Lists are matched around its parameters.</summary>
-    internal bool Matches => IsTyped || IsDescribed;
-    internal TypedFunction[] Typed => typed ??= parts?.Where(p => p.IsTyped).SelectMany(p => p.Typed).ToArray()
-        ?? Array.ConvertAll(functions, f => new TypedFunction(f));
+    internal TypedFunction[] Typed => typed ??= Parts is [var single] ? Array.ConvertAll(functions, f => new TypedFunction(Name, f))
+        : [.. Parts.Where(p => p.IsTyped).SelectMany(p => p.Typed)];
 
     // Derived on first use, after the host has named its types.
-    internal OpSignature[] Signatures => signatures ??= parts != null ? parts.SelectMany(p => p.Signatures).DistinctBy(s => s.Text).ToArray()
-        : Shows != null
-        ? Array.ConvertAll(Shows, text => OpSignature.Parse(Name + text))
-        : IsTyped ? Typed.Select(f => OpSignature.Parse(Name + f.Describe())).DistinctBy(s => s.Text).ToArray()
+    internal OpSignature[] Signatures => signatures ??= Parts.Length > 1 ? Distinct(Parts.SelectMany(p => p.Signatures))
+        : Shows != null ? Array.ConvertAll(Shows, text => OpSignature.Parse(Name + text))
+        : IsTyped ? Distinct(Typed.Select(f => f.Signature))
         : throw new InvalidOperationException($"{Name} needs Shows to describe its parameters.");
+
+    private static OpSignature[] Distinct(IEnumerable<OpSignature> all) => all.DistinctBy(s => s.Text).ToArray();
+
+    /// <summary>Some overload takes a function here.</summary>
+    internal bool IsCallback(int index)
+    {
+        foreach (var signature in Signatures)
+            if (index < signature.Parameters.Length && signature.Parameters[index].IsCallback) return true;
+        return false;
+    }
 
     /// <summary>The value the runtime calls: Native for item-by-item operations, otherwise Raw.</summary>
     /// <param name="fallback">An older function of this name, tried when no overload fits.</param>
@@ -80,9 +90,11 @@ public sealed class Op
     internal static Op Combine(IEnumerable<Op> declarations)
     {
         var parts = declarations.ToArray();
-        if (parts.Length == 1) return parts[0];
-        if (!parts.All(p => p.Matches)) throw new InvalidOperationException($"{parts[0].Name} has a Raw declaration, so it cannot gain overloads.");
-        return new(parts[0].Name, parts[0].Help, parts[0].Example, parts.Where(p => p.IsTyped).SelectMany(p => p.functions).ToArray())
-            { parts = parts, NeedsRhino = parts[0].NeedsRhino, Except = string.Join(' ', parts.Select(p => p.Except).Where(e => e.Length > 0)) };
+        var first = parts[0];
+        if (parts.Length == 1) return first;
+        if (!parts.All(p => p.IsTyped || p.IsDescribed))
+            throw new InvalidOperationException($"{first.Name} has a Raw declaration, so it cannot gain overloads.");
+        return new(first.Name, first.Help, first.Example, parts.Where(p => p.IsTyped).SelectMany(p => p.functions).ToArray())
+            { Parts = parts, NeedsRhino = first.NeedsRhino };
     }
 }

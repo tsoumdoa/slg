@@ -27,9 +27,9 @@ Assert-SolidFailure 'solid_extrude(rec(1,2), :Z, 0)' 'tolerance'
 Assert-SolidFailure 'cap(point(1,2))' 'surface or Brep'
 Assert-SolidFailure 'cap(origin, -1)' 'tolerance'
 foreach ($op in 'union','intersection','difference') {
-    Assert-SolidFailure "box(5,5,5) |> $op(1)" 'b: Brep'
+    Assert-SolidFailure "box(5,5,5) |> $op(1)" 'closed Breps'
     Assert-SolidFailure "$op(sphere(2), cylinder(3,4), -1)" 'tolerance'
-    Assert-SolidFailure "$op(box(5,5,5), sphere(2), 1, 2)" 'b: Brep'
+    Assert-SolidFailure "$op(box(5,5,5), sphere(2), 1, 2)" 'closed Breps'
 }
 $volumes = [Slg.Script]::Compile('box([1,2],3,4).volume').Run($null, $library)
 if (($volumes -join ',') -ne '12,24') { throw 'Analytic volume regression' }
