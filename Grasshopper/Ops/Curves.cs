@@ -16,7 +16,7 @@ internal static class CurveKit
     {
         if (!(radius > 0)) throw new ArgumentException("radius must be positive.");
         if (sides < 3) throw new ArgumentException("A polygon needs at least 3 sides.");
-        ExpansionBudget.Reserve(sides);
+        ExpansionBudget.Check(sides);
         var points = new Point3d[sides + 1];
         for (int i = 0; i < sides; i++)
         {

@@ -14,6 +14,10 @@ world_yz |> move(4)
 move(origin, 20)
 => error: move(geometry, :Z, distance)
 
+## A list can mix shapes
+[origin, world_yz, circle(2)] |> move(:Z) |> map(type_of)
+=> ["Point", "Plane", "Circle"]
+
 ## A vector has no position
 :X |> move(:Z)
 => (1, 0, 0)

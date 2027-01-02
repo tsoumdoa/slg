@@ -35,6 +35,10 @@ project_vector(vector(2, 3), :X)
 project_vector(:X, :X * 0)
 => error: nonzero
 
+## A point has only its own properties
+[origin, point(3, 4)].length
+=> error: .length: Expected a va
+
 ## Angles
 degrees(angle(:X, [:Y, -:Y, -:X]))
 => [90, 90, 180]

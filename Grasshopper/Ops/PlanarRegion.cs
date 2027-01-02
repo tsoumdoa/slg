@@ -5,7 +5,7 @@ namespace Slg;
 /// <summary>The inside of a closed planar outline, in the coordinates of its own plane. A parameter of this
 /// type accepts closed polylines, rectangles, circles and other closed planar curves. Curved outlines are
 /// divided finely. Its SLG type is Curve.</summary>
-public sealed class PlanarRegion : IImmutable
+internal sealed class PlanarRegion : IImmutable
 {
     private const int CurvedSides = 256;
 
@@ -57,7 +57,7 @@ public sealed class PlanarRegion : IImmutable
         return Of(divided.ToPolyline().ToArray());
     }
 
-    /// <summary>A region from corners in order. The last may repeat the first.</summary>
+    /// <summary>A region from corners in order. The last repeats the first.</summary>
     public static PlanarRegion Of(ReadOnlySpan<Point3d> outline)
     {
         if (outline.Length < 4 || outline[0].DistanceTo(outline[^1]) > 1e-9 * Size(outline)) throw Open();

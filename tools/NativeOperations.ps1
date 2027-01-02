@@ -34,9 +34,10 @@ try {
         $script.CheckNames($library.Keys)
         $result = $script.RunOutputs($null, $library)
         $leaves = @(foreach ($value in $result.Values) { Get-Leaves $value })
-        foreach ($leaf in $leaves) {
+        # Without the kernel, Rhino cannot tell for a plane or a circle.
+        if (!$Managed) { foreach ($leaf in $leaves) {
             if ($leaf.PSObject.Properties['IsValid'] -and !$leaf.IsValid) { throw "returned an invalid $($leaf.GetType().Name)" }
-        }
+        } }
         $names = @($leaves | ForEach-Object { $typeName.Invoke($null, @(, $_.GetType())) } | Sort-Object -Unique)
         [pscustomobject]@{ Count = $leaves.Count; Types = $names -join ', ' }
     }

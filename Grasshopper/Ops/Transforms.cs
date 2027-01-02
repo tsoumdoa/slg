@@ -45,7 +45,7 @@ internal static class TransformKit
             "rotate(point(2m, 0), 30deg)",
             [
                 .. On((double angle) => Rotation(angle)), .. On((double angle, Pivot around) => Rotation(angle, around)),
-                (Plane plane, double angle) => Turn(plane, angle, plane.ZAxis),
+                (Plane plane, double angle) => Turn(plane, angle),
                 (Plane plane, double angle, Vector3d axis) => Turn(plane, angle, axis)
             ])
             {
@@ -135,6 +135,12 @@ internal static class TransformKit
         : throw new ArgumentException("Only a plane has its own direction. Add one, such as move(geometry, :Z, distance).");
 
     // A plane turns around its own origin, which stays exactly where it is.
+    private static Plane Turn(Plane plane, double angle)
+    {
+        var (sin, cos) = Math.SinCos(angle);
+        return VectorMath.Of(plane.Origin, plane.XAxis * cos + plane.YAxis * sin, plane.YAxis * cos - plane.XAxis * sin, plane.ZAxis);
+    }
+
     private static Plane Turn(Plane plane, double angle, Vector3d axis)
     {
         var n = VectorMath.Unit(axis);

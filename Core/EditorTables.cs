@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Text.RegularExpressions;
 
@@ -13,7 +14,7 @@ public static partial class Editing
     internal static string[] KnownOperations => Known.Names;
 
     /// <summary>What the editor shows for the built-in names of one catalogue. Declared functions
-    /// replace the older hand-written entries below and declared members add to them.</summary>
+    /// replace the older hand-written entries for the receivers they take and declared members add to them.</summary>
     internal sealed class Tables
     {
         internal Overload[] Signatures { get; }
@@ -27,8 +28,9 @@ public static partial class Editing
 
         internal Tables(Catalog.Snapshot catalog)
         {
-            Signatures = [.. Editing.Signatures.Where(s => !catalog.ByName.ContainsKey(s.Name)),
-                .. catalog.Ops.Where(op => char.IsAsciiLetter(op.Name[0])).SelectMany(op => op.Signatures.Select(s => new Overload(s, Receivers(s, op))))];
+            var declared = catalog.Ops.Where(op => char.IsAsciiLetter(op.Name[0])).SelectMany(op => op.Signatures)
+                .Select(s => new Overload(s, Receivers(s, catalog.ByName[s.Name]))).ToArray();
+            Signatures = [.. Editing.Signatures.Select(s => catalog.ByName.ContainsKey(s.Name) ? s.Without(declared) : s).OfType<Overload>(), .. declared];
             ByName = Signatures.GroupBy(s => s.Name, StringComparer.Ordinal)
                 .ToFrozenDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
 
@@ -39,10 +41,10 @@ public static partial class Editing
                 string name = property.Name[1..];
                 foreach (var s in property.Signatures)
                     foreach (string receiver in s.Parameters[0].Leaves.Where(IsType)) Add(receiver, name, s.Result, s.Result);
-                // A point also works as a plane, but point.x stays a coordinate.
+                // A point also works as a plane or a vector, but it has only its own properties.
                 foreach (var s in property.Signatures)
                     foreach (string receiver in Receivers(s, property).Split(' ', StringSplitOptions.RemoveEmptyEntries))
-                        if (MemberType(name, receiver) == null) Add(receiver, name, s.Result, s.Result);
+                        if (MemberType(name, receiver) == null && (receiver != "Point" || s.Parameters[0].Leaves.Contains(receiver))) Add(receiver, name, s.Result, s.Result);
             }
 
             void Add(string receiver, string name, string type, string any)
@@ -67,8 +69,7 @@ public static partial class Editing
         internal bool HasMembers(string type) => members.ContainsKey(type);
 
         // The types that can supply the first argument, directly or by conversion. Empty admits all.
-        // A converted type is left out when an overload of the same size takes it as it is: a point also works
-        // as a plane, but origin |> move(distance) only makes sense for a real one.
+        // A converted type is left out when an overload of the same size takes it as it is, since that one runs.
         private static string Receivers(OpSignature signature, Op op)
         {
             if (signature.Parameters is not [var first, ..] || first.IsCallback) return "";
@@ -85,8 +86,12 @@ public static partial class Editing
     /// <summary>A name in a signature that stands for a concrete SLG type. Others are type variables.</summary>
     internal static bool IsType(string name) => Array.IndexOf(SlgTypes.Names, name) >= 0;
 
+    [GeneratedRegex(@"\bItem\b")]
+    private static partial Regex ItemType();
+
     internal sealed class Overload
     {
+        private static readonly ConcurrentDictionary<string, FrozenSet<string>> Sets = new(StringComparer.Ordinal);
         private readonly OpSignature signature;
         private readonly string receivers;
         private readonly FrozenSet<string>? receiverSet;
@@ -105,11 +110,19 @@ public static partial class Editing
             this.signature = signature;
             this.receivers = receivers;
             // The first argument is both the overload discriminator and the pipe receiver.
-            if (receivers.Contains(' ')) receiverSet = receivers.Split(' ').ToFrozenSet(StringComparer.Ordinal);
+            if (receivers.Contains(' ')) receiverSet = Sets.GetOrAdd(receivers, static all => all.Split(' ').ToFrozenSet(StringComparer.Ordinal));
             var first = signature.Parameters.FirstOrDefault();
             Rank = first?.Rank ?? 0;
             FollowsReceiver = signature.Result is "same type" || Name is "trim" or "reverse_curve" or "split_curve"
                 || first?.Leaves is ["Geometry"] or ["Item"];
+        }
+
+        /// <summary>The same for the receivers that no newer overload takes, or null when none are left.</summary>
+        internal Overload? Without(Overload[] newer)
+        {
+            string left = string.Join(' ', receivers.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Where(type => !Array.Exists(newer, o => o.Name == Name && o.Accepts(type))));
+            return left.Length == 0 ? null : new(signature.Text, left);
         }
 
         public bool Accepts(string type) => type.Length == 0 || receivers.Length == 0
@@ -120,7 +133,7 @@ public static partial class Editing
             string text = pipe ? signature.PipeText : signature.Text;
             if (receiver.Length == 0 || !FollowsReceiver) return text;
             if (Name is "trim" or "reverse_curve" or "split_curve" && receiver == "Line") text = text.Replace("→ Curve", "→ Line");
-            if (signature.Parameters.FirstOrDefault()?.Leaves is ["Item"]) text = Regex.Replace(text, @"\bItem\b", receiver);
+            if (signature.Parameters.FirstOrDefault()?.Leaves is ["Item"]) text = ItemType().Replace(text, receiver);
             return text.Replace("→ same type", "→ " + receiver).Replace("→ Geometry", "→ " + receiver);
         }
     }

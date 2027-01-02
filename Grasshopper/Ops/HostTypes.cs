@@ -41,7 +41,7 @@ internal static class HostTypes
         Conversions.Register<Surface>("Surface");
         Conversions.Register<Shape>("Geometry", SlgTypes.Geometry, v => IsGeometry(v) ? new Shape(v) : null, to: s => s.Value);
         // These only exist as parameters. The signatures name them for the reader.
-        Conversions.Register<Movable>("Geometry", from: v => v is Vector3d || IsGeometry(v) ? new Movable(v) : null);
+        Conversions.Register<Movable>("Geometry", from: v => v is Point3d or Vector3d || IsGeometry(v) ? new Movable(v) : null);
         Conversions.Register<ShapeRow>("Geometry[]", from: ShapeRow.From);
         Conversions.Register<Pivot>(Pivot.Types, from: Pivot.From);
         Catalog.Add([.. Types, .. ArithmeticKit.All, .. CoordinateKit.All, .. VectorKit.All, .. PlaneKit.All, .. TransformKit.All, .. CurveKit.All, .. SurfaceKit.All, .. MeshKit.All, .. FieldKit.All, .. SpatialKit.All]);
