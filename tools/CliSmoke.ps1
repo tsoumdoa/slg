@@ -2,6 +2,8 @@
 param([string]$Cli = "$PSScriptRoot/../Cli/bin/Release/net8.0/Slg.Cli.dll")
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
+# The CLI speaks UTF-8. Older console code pages would change characters on the way.
+$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $Cli = (Resolve-Path -LiteralPath $Cli).Path
 $project = [xml](Get-Content -Raw "$PSScriptRoot/../Core/Slg.Core.csproj")
 $version = dotnet $Cli --version

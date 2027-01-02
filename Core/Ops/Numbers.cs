@@ -27,12 +27,12 @@ internal static class NumberKit
         new("radians", "Convert degrees to radians. Write 45deg for a fixed angle.", "radians(180)", (double n) => n * (Math.PI / 180)),
         new("degrees", "Convert radians to degrees.", "degrees(pi)", (double n) => n * (180 / Math.PI)),
         new("min", "The smaller of two numbers, or the smallest in a list.", "min([4, 2, 8])",
-            (double a, double b) => Math.Min(a, b),
-            (double[] items) => items.Length == 0 ? Array.Empty<object>() : (object)items.Min())
+            (double[] items) => items.Length == 0 ? Array.Empty<object>() : (object)items.Min(),
+            (double a, double b) => Math.Min(a, b))
             { Shows = ["(items: Number[]) → Number", "(a, b) → Number"] },
         new("max", "The larger of two numbers, or the largest in a list.", "max([4, 2, 8])",
-            (double a, double b) => Math.Max(a, b),
-            (double[] items) => items.Length == 0 ? Array.Empty<object>() : (object)items.Max())
+            (double[] items) => items.Length == 0 ? Array.Empty<object>() : (object)items.Max(),
+            (double a, double b) => Math.Max(a, b))
             { Shows = ["(items: Number[]) → Number", "(a, b) → Number"] },
         new("remap", "Move a number from one range to another. Values outside the first range land outside the second.",
             "remap(range(5), 0, 4, 10, 20)",
