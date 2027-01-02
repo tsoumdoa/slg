@@ -33,10 +33,11 @@ internal static class HostTypes
         Conversions.Register<Transform>("Transform");
         // A Rhino curve made from an analytic shape or a polyline lasts for one call.
         Conversions.Register<Curve>("Curve", profiles, v => v is Line or Circle or Arc or Ellipse or Rectangle3d or PolyPath ? Geometry.CopyCurve(v) : null);
-        Conversions.Register<PolyPath>("Curve", profiles, v => Geometry.AsPath(v), shared: true);
+        Conversions.Register<PolyPath>("Curve", profiles, v => Geometry.AsPath(v), shared: true, size: p => p.Points.Length);
         Conversions.Register<PlanarRegion>("Curve", profiles, PlanarRegion.From, shared: true, to: r => r.Outline());
         Conversions.Register<Mesh>("Mesh", from: v => (v as PolyMesh)?.ToMesh(), shared: true);
-        Conversions.Register<PolyMesh>("Mesh", from: v => v is Mesh m ? PolyMesh.From(m) : null, shared: true);
+        Conversions.Register<PolyMesh>("Mesh", from: v => v is Mesh m ? PolyMesh.From(m) : null, shared: true,
+            size: m => m.Vertices.Length + m.FaceCount);
         Conversions.Register<Brep>("Brep", "Box Sphere Cylinder Surface", Geometry.AsBrep);
         Conversions.Register<Surface>("Surface");
         Conversions.Register<Shape>("Geometry", SlgTypes.Geometry, v => IsGeometry(v) ? new Shape(v) : null, to: s => s.Value);
