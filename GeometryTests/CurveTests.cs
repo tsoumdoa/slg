@@ -132,6 +132,10 @@ public class CurveTests
         }
     }
 
+    [Fact]
+    public void FunctionsThatDifferOnlyInSpeedShareOneSignature() =>
+        Assert.Equal("point_at(curve: Curve, t) → Point", Assert.Single(Catalog.Current.ByName["point_at"].Signatures).Text);
+
     // Lines, circles and arcs have a short way that makes no curve first.
     [Fact]
     public void ShapesAnswerLikeTheirCurves()
@@ -142,6 +146,7 @@ public class CurveTests
             var curve = CurvePath.Of(shape)!;
             foreach (double t in new[] { 0, 0.3, 0.75, 1 }) Near(curve.At(t), Run<Point3d>("point_at(c, t)", ("c", shape), ("t", t)));
             foreach (var p in Cloud(200, 5, 8)) Near(curve.At(curve.Closest(p)), Run<Point3d>("closest_point(c, p)", ("c", shape), ("p", p)));
+            // The center of a circle is equally far from all of it.
             Near(curve.At(0), shape is Line line ? line.From : Run<Point3d>("closest_point(c, p)", ("c", shape), ("p", Tilted.Origin)));
         }
     }

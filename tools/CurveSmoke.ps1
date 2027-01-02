@@ -46,5 +46,5 @@ if (($closed -join ',') -ne 'False,True,True,False') { throw 'Incorrect closed p
 Assert-CurveFailure 'surface_at(origin,0.2,0.5)' 'single-face Brep'
 Assert-CurveFailure 'normal_at(origin,-1,0.5)' 'between 0 and 1'
 Assert-CurveFailure 'reverse_curve(origin)' 'reverse_curve(curve: Curve)'
-Assert-CurveFailure 'bounds(42)' 'bounds(geometry: Geometry'
+Assert-CurveFailure 'bounds(42)' 'bounds needs geometry'
 Write-Output 'Curve endpoints, sampling, reversal, bounds, closure and validation passed'

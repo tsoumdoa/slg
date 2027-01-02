@@ -9,15 +9,13 @@ internal static class CurveQueries
 
     internal static readonly Op[] All =
     [
-        // Lines, circles and arcs answer directly. They show the signature for curves, so it appears once.
+        // Lines, circles and arcs answer directly, without making a curve first.
         new("point_at", "The point at a position from 0 to 1 along the curve's own parameter. Every side of a polyline or a rectangle "
             + "takes an equal share of it, whatever its length.", "circle(2m)\n  |> point_at(0.25)",
             (Line line, double t) => At(line, Position(t)),
             (Circle circle, double t) => OvalPath.At(circle.Plane, circle.Radius, circle.Radius, Position(t) * Math.Tau),
-            (Arc arc, double t) => OvalPath.At(arc.Plane, arc.Radius, arc.Radius, arc.AngleDomain.ParameterAt(Position(t))))
-            { Shows = ["(curve: Curve, t) → Point", "(curve: Curve, t) → Point", "(curve: Curve, t) → Point"] },
-        new("point_at", "The point at a position on any other curve.", "rec(3m, 2m)\n  |> point_at(0.25)",
-            (CurvePath curve, double t) => curve.At(Position(t))),
+            (Arc arc, double t) => OvalPath.At(arc.Plane, arc.Radius, arc.Radius, arc.AngleDomain.ParameterAt(Position(t))),
+            (CurvePath curve, double t) => curve.At(Position(t))) { Shows = [.. Enumerable.Repeat("(curve: Curve, t) → Point", 4)] },
         new("point_at_length", "The point at a distance along a curve.", "circle(2m)\n  |> point_at_length(1m)",
             (CurvePath curve, double length) => curve.At(AtLength(curve, length))),
         new("divide", "Points that divide a curve into parts of equal length. An open curve has one point more than it has parts.",
@@ -35,10 +33,8 @@ internal static class CurveQueries
         new("closest_point", "The point on a shape that is closest to another point.", "circle(2m)\n  |> closest_point(point(3m, 1m))",
             (Line line, Point3d point) => Closest(line, point),
             (Circle circle, Point3d point) => OvalPath.Closest(circle.Plane, circle.Radius, 0, Math.Tau, point),
-            (Arc arc, Point3d point) => OvalPath.Closest(arc.Plane, arc.Radius, arc.AngleDomain.T0, arc.AngleDomain.T1 - arc.AngleDomain.T0, point))
-            { Shows = ["(curve: Curve, point: Point) → Point", "(curve: Curve, point: Point) → Point", "(curve: Curve, point: Point) → Point"] },
-        new("closest_point", "The closest point on any other curve.", "rec(3m, 2m)\n  |> closest_point(point(4m, 1m))",
-            (CurvePath curve, Point3d point) => curve.At(curve.Closest(point))),
+            (Arc arc, Point3d point) => OvalPath.Closest(arc.Plane, arc.Radius, arc.AngleDomain.T0, arc.AngleDomain.T1 - arc.AngleDomain.T0, point),
+            (CurvePath curve, Point3d point) => curve.At(curve.Closest(point))) { Shows = [.. Enumerable.Repeat("(curve: Curve, point: Point) → Point", 4)] },
         new("closest_parameter", "The position from 0 to 1 where a curve is closest to a point, for use with point_at.",
             "circle(2m)\n  |> closest_parameter(point(3m, 1m))", (CurvePath curve, Point3d point) => curve.Closest(point)),
         new("distance", "The distance between a point and the closest place on a curve.", "distance(point(3m, 4m), circle(2m))",
@@ -46,7 +42,9 @@ internal static class CurveQueries
             (CurvePath curve, Point3d point) => point.DistanceTo(curve.At(curve.Closest(point)))),
         new("intersections", "The points where two curves meet, in the direction of the first. Where they run together, both ends of that stretch.",
             "circle(2m)\n  |> intersections(line(origin, point(3m, 1m)))",
-            (CurvePath curve, CurvePath other, Units units, double? tolerance = null) => Crossings.Of(curve, other, Tolerance(tolerance, units))),
+            (Line line, Line other, Units units, double? tolerance = null) => Crossings.Of(line, other, Tolerance(tolerance, units)),
+            (CurvePath curve, CurvePath other, Units units, double? tolerance = null) => Crossings.Of(curve, other, Tolerance(tolerance, units)))
+            { Shows = [.. Enumerable.Repeat("(curve: Curve, other: Curve, [tolerance]) → Point[]", 2)] },
     ];
 
     internal static double Tolerance(double? given, Units units) => given is not { } tolerance ? units.Tolerance
@@ -54,7 +52,7 @@ internal static class CurveQueries
 
     private static double Position(double t) => t is >= 0 and <= 1 ? t : throw new ArgumentException("t must be between 0 and 1.");
 
-    private static Point3d At(Line line, double t) => t == 1 ? line.To : line.From + (line.To - line.From) * t;
+    internal static Point3d At(Line line, double t) => t == 1 ? line.To : line.From + (line.To - line.From) * t;
 
     private static Point3d Closest(Line line, Point3d point)
     {

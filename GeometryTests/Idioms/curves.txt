@@ -368,7 +368,7 @@ bounds_all([])
 => []
 
 bounds(5)
-=> error: Expected bounds(geometry: Geometry, [plane: Plane])
+=> error: bounds needs geometry, received Number.
 
 bounds_all([5])
 => error: bounds needs geometry, received Number

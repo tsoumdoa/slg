@@ -50,7 +50,8 @@ public sealed class Op
     public string Example { get; }
 
     /// <summary>Parameters and result to show instead of the derived ones, in the order of the functions, for
-    /// example "(items: Item[], size) → Item[][]". Required for Native and Raw functions.</summary>
+    /// example "(items: Item[], size) → Item[][]". Required for Native and Raw functions. Functions that differ
+    /// only in speed repeat the same text, which then appears once.</summary>
     public string[]? Shows { get; init; }
 
     /// <summary>The example calls the Rhino kernel, so headless tests only compile it.</summary>
@@ -68,7 +69,7 @@ public sealed class Op
 
     // Derived on first use, after the host has named its types.
     internal OpSignature[] Signatures => signatures ??= Parts.Length > 1 ? Distinct(Parts.SelectMany(p => p.Signatures))
-        : Shows != null ? Array.ConvertAll(Shows, text => OpSignature.Parse(Name + text))
+        : Shows != null ? Distinct(Shows.Select(text => OpSignature.Parse(Name + text)))
         : IsTyped ? Distinct(Typed.Select(f => f.Signature))
         : throw new InvalidOperationException($"{Name} needs Shows to describe its parameters.");
 

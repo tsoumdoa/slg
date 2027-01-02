@@ -8,19 +8,19 @@ internal static class BoundsKit
     internal static readonly Op[] All =
     [
         new("bounds", "The smallest box around each shape, along the world axes or those of a plane.", "bounds(circle(2m))",
-            (Shape geometry, Plane? plane = null) => Boxed(Of(geometry.Value, plane ?? Plane.WorldXY), plane)),
+            (object geometry) => new Box(Plane.WorldXY, Of(geometry, Plane.WorldXY)),
+            (object geometry, Plane plane) => new Box(plane, Of(geometry, plane)))
+            { Shows = [.. Enumerable.Repeat("(geometry: Geometry, [plane: Plane]) → Box", 2)] },
         new("bounds_all", "One box around everything in a list.", "bounds_all([circle(2m), point(3m, 0, 1m)])", Together)
             { Shows = ["(items: Geometry[], [plane: Plane]) → Box"] },
     ];
-
-    private static Box Boxed(BoundingBox box, Plane? plane) => new(plane ?? Plane.WorldXY, box);
 
     private static object Together(object[] items, Plane? plane = null)
     {
         var frame = plane ?? Plane.WorldXY;
         BoundingBox? all = null;
         Visit(items, 0);
-        return all is { } box ? Boxed(box, plane) : Array.Empty<object>();
+        return all is { } box ? new Box(frame, box) : Array.Empty<object>();
 
         void Visit(object[] list, int depth)
         {

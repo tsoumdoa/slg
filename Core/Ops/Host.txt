@@ -75,9 +75,8 @@ types
 .end
   The last point of a curve, or the last limit of an interval.
   arc(2m, 90deg).end
-  (line: Line) → Point
-  (curve: Curve) → Point
   (interval: Interval) → Number
+  (curve: Curve) → Point
 
 .height
   The size of a rectangle along its y axis.
@@ -87,9 +86,8 @@ types
 .length
   The length of a curve or an interval.
   circle(2m).length
-  (line: Line) → Number
-  (curve: Curve) → Number
   (interval: Interval) → Number
+  (curve: Curve) → Number
 
 .max
   The upper limit of an interval.
@@ -140,9 +138,8 @@ types
 .start
   The first point of a curve, or the first limit of an interval.
   arc(2m, 90deg).start
-  (line: Line) → Point
-  (curve: Curve) → Point
   (interval: Interval) → Number
+  (curve: Curve) → Point
 
 .vertices
   The corners of a polyline or the control points of a smooth curve. A closed curve lists each one once.
@@ -218,6 +215,7 @@ circle
   A circle around the origin or a center. A plane sets its tilt.
   circle(2m)
   (radius) → Circle
+  (center: Point, radius) → Circle
   (center: Plane, radius) → Circle
 
 closest_parameter

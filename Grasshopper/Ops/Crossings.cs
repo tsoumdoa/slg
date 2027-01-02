@@ -24,6 +24,15 @@ internal static class Crossings
         return [.. points];
     }
 
+    internal static Point3d[] Of(Line a, Line b, double tolerance)
+    {
+        double length = a.From.DistanceTo(a.To);
+        if (!(length > 0 && b.From != b.To)) throw new ArgumentException("intersections needs lines with a length.");
+        if (Segments(a.From, a.To, b.From, b.To, tolerance) is not { } hit) return [];
+        var start = CurveQueries.At(a, hit.From / length);
+        return hit.Shared && CurveQueries.At(a, hit.To / length) is var end && end != start ? [start, end] : [start];
+    }
+
     private static Point3d[] Kernel(CurvePath a, CurvePath b, double tolerance) => a.WithCurve(left => b.WithCurve(right =>
     {
         using var events = Intersection.CurveCurve(left, right, tolerance, tolerance)
