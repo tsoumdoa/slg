@@ -35,7 +35,8 @@ try {
         $result = $script.RunOutputs($null, $library)
         $leaves = @(foreach ($value in $result.Values) { Get-Leaves $value })
         foreach ($leaf in $leaves) {
-            if ($leaf.PSObject.Properties['IsValid'] -and !$leaf.IsValid) { throw "returned an invalid $($leaf.GetType().Name)" }
+            # Planes and boxes ask the kernel, so without Rhino this reads as null.
+            if ($leaf.IsValid -eq $false) { throw "returned an invalid $($leaf.GetType().Name)" }
         }
         $names = @($leaves | ForEach-Object { $typeName.Invoke($null, @(, $_.GetType())) } | Sort-Object -Unique)
         [pscustomobject]@{ Count = $leaves.Count; Types = $names -join ', ' }
