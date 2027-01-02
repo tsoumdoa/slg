@@ -37,70 +37,10 @@ public static class Geometry
             ["y"] = Vector3d.YAxis,
             ["z"] = Vector3d.ZAxis,
             ["origin"] = Point3d.Origin,
-            ["circle"] = (Native)(args => args switch
-            {
-                [double r] when r > 0 && double.IsFinite(r) => new Circle(Point3d.Origin, r),
-                [Point3d p, double r] when p.IsValid && r > 0 && double.IsFinite(r) => new Circle(p, r),
-                _ => throw Expected("circle([center,] positive radius)")
-            }),
-            ["line"] = (Native)(args => args switch
-            {
-                [Point3d a, Point3d b] when a.IsValid && b.IsValid && a != b => new Line(a, b),
-                [Point3d p, Vector3d direction, double distance] when p.IsValid && distance != 0 &&
-                    p + VectorOps.Unit(direction) * distance is { IsValid: true } tip && tip != p => new Line(p, tip),
-                _ => throw Expected("line(start, end) with distinct points or line(start, direction, nonzero length)")
-            }),
-            ["rec"] = (Native)(args => args switch
-            {
-                [double w, double h] => Rectangle(Point3d.Origin, w, h),
-                [Point3d corner, double w, double h] => Rectangle(corner, w, h),
-                _ => throw Expected("rec([corner: Point], width, height)")
-            }),
-            ["trim"] = (Native)(args => args switch
-            {
-                [var shape, double a, double b] when a >= 0 && a < b && b <= 1 => Trim(shape, a, b),
-                _ => throw Expected("trim(curve, from, to) with 0 <= from < to <= 1")
-            }),
-            ["point_at"] = (Native)(args => args switch
-            {
-                [var profile, double t] when t is >= 0 and <= 1 => PointAt(profile, t),
-                _ => throw Expected("point_at(profile, t) with 0 <= t <= 1")
-            }),
-            [".direction"] = Member("direction", v => v is Line l ? l.Direction : null),
-            [".closed"] = Member("closed", v => v is Curve c ? GeometrySolveCache.IsClosed(c, static curve => curve.IsClosed) : null),
-            [".corners"] = Member("corners", v => v is Rectangle3d r
-                ? new object[] { r.Corner(0), r.Corner(1), r.Corner(2), r.Corner(3) } : null),
-            [".diameter"] = Member("diameter", v => v is Circle c ? 2 * c.Radius : null),
             [".center"] = Member("center", v => v switch { Circle c => c.Center, Rectangle3d r => r.Center, _ => null }),
             [".area"] = Member("area", v => v switch { Circle c => Math.PI * c.Radius * c.Radius, Rectangle3d r => r.Area, _ => null }),
-            [".width"] = Member("width", v => v is Rectangle3d r ? r.Width : null),
-            [".height"] = Member("height", v => v is Rectangle3d r ? r.Height : null),
-            [".radius"] = Member("radius", v => v is Circle c ? c.Radius : null),
-            [".start"] = Member("start", v => v switch { Line l => l.From, Curve c => c.PointAtStart, _ => null }),
-            [".end"] = Member("end", v => v switch { Line l => l.To, Curve c => c.PointAtEnd, _ => null }),
-            [".length"] = Member("length", v => v switch
-            {
-                Line l => l.Length, Vector3d d => d.Length,
-                Curve c => GeometrySolveCache.Length(c, static curve => curve.GetLength()),
-                Circle c => c.Circumference, Rectangle3d r => r.Circumference, _ => null
-            }),
+            [".length"] = Member("length", v => v is Vector3d d ? d.Length : null),
             ["move"] = (Native)Move,
-            ["polyline"] = (Raw)(args => args is [var points]
-                ? MakePolyline(points) : throw Expected("polyline(points)")),
-            ["divide"] = (Native)(args => args switch
-            {
-                [var profile, double n] when n is >= 1 and <= 100000 && n == Math.Truncate(n)
-                    => WithCurve(profile, curve =>
-                    {
-                        ExpansionBudget.Reserve((long)n + 1);
-                        if (curve.DivideByCount((int)n, true, out var points) == null || points == null)
-                            throw new InvalidOperationException("Could not divide this curve.");
-                        var boxed = new object[points.Length];
-                        for (int i = 0; i < points.Length; i++) boxed[i] = points[i];
-                        return boxed;
-                    }),
-                _ => throw Expected("divide(curve, count) with an integer count from 1 to 100000")
-            }),
             ["extrude"] = (Native)(args => args switch
             {
                 [var profile, Vector3d v] when v.IsValid && !v.IsZero =>
@@ -145,11 +85,11 @@ public static class Geometry
         };
 
         static object[] Convert(object[] items) => Array.Exists(items, IsManaged) ? Array.ConvertAll(items, Item) : items;
-        static bool IsManaged(object item) => item is PolyPath or PolyMesh || item is object[] items && Array.Exists(items, IsManaged)
+        static bool IsManaged(object item) => item is CurvePath or PolyMesh || item is object[] items && Array.Exists(items, IsManaged)
             || item is Tree tree && tree.Branches.Values.Any(branch => Array.Exists(branch, IsManaged));
         static object Item(object item) => item switch
         {
-            PolyPath path => path.ToCurve(),
+            CurvePath path => path.ToCurve(),
             PolyMesh mesh => mesh.ToMesh(),
             object[] items => Convert(items),
             Tree tree => new Tree(tree.Branches.Select(branch => KeyValuePair.Create(branch.Key, Convert(branch.Value)))),
@@ -167,7 +107,7 @@ public static class Geometry
         if (type == typeof(Color)) return "Color";
         if (type == typeof(string)) return "Text";
         if (typeof(Mesh).IsAssignableFrom(type) || type == typeof(PolyMesh)) return "Mesh";
-        if (type == typeof(PolyPath)) return "Curve";
+        if (typeof(CurvePath).IsAssignableFrom(type)) return "Curve";
         if (typeof(Brep).IsAssignableFrom(type)) return "Brep";
         if (type == typeof(Sphere)) return "Sphere";
         if (type == typeof(Cylinder)) return "Cylinder";
@@ -182,56 +122,6 @@ public static class Geometry
         if (type == typeof(bool)) return "Boolean";
         if (type == typeof(double) || type == typeof(int) || type == typeof(float) || type == typeof(long)) return "Number";
         return null;
-    }
-
-    private static bool Finite(double x, double y, double z = 0) =>
-        double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(z);
-
-    // Match the unit interval to the native parameter domain, not arc length.
-    // Each edge of the rectangle's polyline spans one parameter unit.
-    private static Point3d PointAt(object profile, double t)
-    {
-        var point = profile switch
-        {
-            Line l => l.PointAt(t),
-            Rectangle3d r => r.PointAt(4 * t),
-            Circle c => c.PointAt(2 * Math.PI * t),
-            Curve c => c.PointAt(c.Domain.ParameterAt(t)),
-            _ => throw Expected("point_at on a curve, circle, rectangle or line")
-        };
-        return point.IsValid ? point : throw Expected("a valid profile for point_at");
-    }
-
-    private static object Trim(object profile, double start, double end)
-    {
-        if (profile is Line line)
-        {
-            var segment = new Line(PointAt(line, start), PointAt(line, end));
-            return segment.IsValid ? segment : throw Expected("a trim interval with distinct endpoints");
-        }
-
-        return WithCurve(profile, curve =>
-        {
-            var domain = curve.Domain;
-            var a = domain.ParameterAt(start);
-            var b = domain.ParameterAt(end);
-            if (!(a < b)) throw Expected("a trim interval spanning distinct curve parameters");
-            // Return an independent curve even when the full domain was requested.
-            var result = start == 0 && end == 1 ? curve.DuplicateCurve() : curve.Trim(a, b);
-            if (result is { IsValid: true }) return result;
-            result?.Dispose();
-            throw Expected("a valid curve and a nondegenerate trim interval");
-        });
-    }
-
-    private static Rectangle3d Rectangle(Point3d corner, double width, double height)
-    {
-        if (!corner.IsValid) throw Expected("a valid corner for rec");
-        if (!(width > 0 && height > 0 && Finite(width, height)))
-            throw Expected("rec with positive finite width and height");
-        var plane = Plane.WorldXY;
-        plane.Origin = corner;
-        return new Rectangle3d(plane, width, height);
     }
 
     private static Native Member(string name, Func<object, object?> read) => args =>
@@ -281,19 +171,12 @@ public static class Geometry
         Ellipse ellipse => ellipse.ToNurbsCurve() ?? throw Expected("a valid ellipse"),
         Rectangle3d rectangle => new PolylineCurve(rectangle.ToPolyline()),
         Line line => new LineCurve(line),
-        PolyPath path => path.ToCurve(),
+        CurvePath path => path.ToCurve(),
         _ => throw Expected("a curve, circle, rectangle, line, arc or ellipse")
     };
 
     /// <summary>The value as a polyline, or null when it is curved.</summary>
-    internal static PolyPath? AsPath(object profile) => profile switch
-    {
-        PolyPath path => path,
-        Line line => new PolyPath([line.From, line.To]),
-        Rectangle3d r => new PolyPath([r.Corner(0), r.Corner(1), r.Corner(2), r.Corner(3), r.Corner(0)]),
-        Curve curve when curve.TryGetPolyline(out var points) => new PolyPath([.. points]),
-        _ => null
-    };
+    internal static PolyPath? AsPath(object profile) => CurvePath.Of(profile) as PolyPath;
 
     /// <summary>A new Brep for a box, sphere, cylinder or surface. The caller owns it.</summary>
     internal static Brep? AsBrep(object shape) => shape switch
@@ -342,35 +225,6 @@ public static class Geometry
             if (owned != null)
                 foreach (var curve in owned) curve.Dispose();
         }
-    }
-
-    // Consume exactly the innermost point list and retain all enclosing paths.
-    private static object MakePolyline(object value)
-    {
-        if (value is Tree tree)
-            return new Tree(tree.Branches.Select(branch =>
-            {
-                var result = MakePolyline(branch.Value);
-                return KeyValuePair.Create(branch.Key, result as object[] ?? [result]);
-            }));
-
-        if (value is object[] items)
-        {
-            if (items.Length == 0) return Array.Empty<object>();
-            if (items.All(item => item is object[])) return items.Select(MakePolyline).ToArray();
-            if (items.Length >= 2 && items[0] is Point3d)
-            {
-                var polyline = new Polyline(items.Length);
-                bool allPoints = true;
-                for (int i = 0; i < items.Length; i++)
-                {
-                    if (items[i] is not Point3d pt) { allPoints = false; break; }
-                    polyline.Add(pt);
-                }
-                if (allPoints && polyline.IsValid) return new PolylineCurve(polyline);
-            }
-        }
-        throw Expected("polyline(points) with at least two points and no zero-length segments");
     }
 
     private static ArgumentException Expected(string signature) => new($"Expected {signature}.");

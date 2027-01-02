@@ -39,12 +39,12 @@ Assert-SlgNumbers 'line(origin, point(3, 4)).direction.length' 5
 Assert-SlgNumbers 'line(origin, point(3, 4)) |> trim(0.2, 0.6).length' 2
 Assert-SlgNumbers 'line(origin, point(3, 4)) |> trim(0, 1) |> point_at(0.5).y' 2
 Assert-SlgNumbers 'line(origin, point(10, 0)) |> trim([0, 0.2, 0.4], [0.1, 1]).length' @(1, 8, 6)
-Assert-SlgFailure 'line(origin, point(3, 4)) |> trim(1, 1)' '0 <= from < to <= 1'
-Assert-SlgFailure 'line(origin, point(3, 4)) |> trim(-0.01, 1)' '0 <= from < to <= 1'
-Assert-SlgFailure 'line(origin, point(3, 4)) |> trim(0.5, 1.01)' '0 <= from < to <= 1'
-Assert-SlgFailure 'rec(3, 4) |> point_at(2)' '0 <= t <= 1'
-Assert-SlgFailure 'origin |> point_at(0.4)' 'curve, circle, rectangle or line'
+Assert-SlgFailure 'line(origin, point(3, 4)) |> trim(1, 1)' 'from must be less than to, and both between 0 and 1'
+Assert-SlgFailure 'line(origin, point(3, 4)) |> trim(-0.01, 1)' 'from must be less than to, and both between 0 and 1'
+Assert-SlgFailure 'line(origin, point(3, 4)) |> trim(0.5, 1.01)' 'from must be less than to, and both between 0 and 1'
+Assert-SlgFailure 'rec(3, 4) |> point_at(2)' 't must be between 0 and 1'
+Assert-SlgFailure 'origin |> point_at(0.4)' 'point_at(curve: Curve, t)'
 Assert-SlgFailure 'origin.diameter' '.diameter'
-Assert-SlgFailure 'circle(1e308 * 10)' 'positive radius'
+Assert-SlgFailure 'circle(1e308 * 10)' 'finite number'
 Assert-SlgFailure 'point(1e308 * 10, 0)' 'finite number'
 Write-Output "SLG geometry member, sampling, trim and diagnostic checks passed."

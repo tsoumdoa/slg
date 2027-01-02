@@ -46,6 +46,111 @@ types
   (a: Vector) → Vector
   (a: Point) → Point
 
+.angle
+  The angle an arc covers, in radians.
+  arc(2m, 90deg).angle
+  (arc: Arc) → Number
+
+.closed
+  Whether a curve ends where it starts.
+  circle(2m).closed
+  (curve: Curve) → Boolean
+
+.corners
+  The four corners of a rectangle.
+  rec(3m, 2m).corners
+  (rectangle: Rectangle) → Point[]
+
+.diameter
+  Twice the radius.
+  circle(2m).diameter
+  (circle: Circle) → Number
+  (arc: Arc) → Number
+
+.direction
+  The vector from the start of a line to its end.
+  line(origin, point(3m, 2m)).direction
+  (line: Line) → Vector
+
+.end
+  The last point of a curve, or the last limit of an interval.
+  arc(2m, 90deg).end
+  (interval: Interval) → Number
+  (curve: Curve) → Point
+
+.height
+  The size of a rectangle along its y axis.
+  rec(3m, 2m).height
+  (rectangle: Rectangle) → Number
+
+.length
+  The length of a curve or an interval.
+  circle(2m).length
+  (interval: Interval) → Number
+  (curve: Curve) → Number
+
+.max
+  The upper limit of an interval.
+  interval(4, 2).max
+  (interval: Interval) → Number
+
+.mid
+  The point halfway along a curve, or the middle of an interval.
+  arc(2m, 90deg).mid
+  (line: Line) → Point
+  (curve: Curve) → Point
+  (interval: Interval) → Number
+
+.min
+  The lower limit of an interval.
+  interval(4, 2).min
+  (interval: Interval) → Number
+
+.normal
+  The direction a rectangle faces.
+  rec(3m, 2m).normal
+  (rectangle: Rectangle) → Vector
+
+.plane
+  The plane a shape was drawn on.
+  circle(2m).plane
+  (circle: Circle) → Plane
+  (arc: Arc) → Plane
+  (ellipse: Ellipse) → Plane
+  (rectangle: Rectangle) → Plane
+
+.radius
+  The radius of a circle or an arc.
+  circle(2m).radius
+  (circle: Circle) → Number
+  (arc: Arc) → Number
+
+.radius_x
+  The radius along the x axis.
+  ellipse(4m, 2m).radius_x
+  (ellipse: Ellipse) → Number
+
+.radius_y
+  The radius along the y axis.
+  ellipse(4m, 2m).radius_y
+  (ellipse: Ellipse) → Number
+
+.start
+  The first point of a curve, or the first limit of an interval.
+  arc(2m, 90deg).start
+  (interval: Interval) → Number
+  (curve: Curve) → Point
+
+.vertices
+  The corners of a polyline or the control points of a smooth curve. A closed curve lists each one once.
+  polygon(2m, 6).vertices
+  (curve: Curve) → Point[]
+
+.width
+  The size of a rectangle along its x axis.
+  rec(3m, 2m).width
+  (rectangle: Rectangle) → Number
+
 .x
   The first coordinate, or the x axis of a plane.
   point(3, 4, 5).x
@@ -109,6 +214,139 @@ noise
   Smooth random waves from -1 to 1, about one unit wide. Divide the point by a size for wider ones.
   noise(point(1m, 2m) / 5m)
   (point: Point, [seed = 0]) → Number
+arc
+  Part of a circle, counterclockwise from the x axis or through three points.
+  arc(2m, 90deg)
+  (radius, sweep) → Arc
+  (base: Plane, radius, sweep) → Arc
+  (start: Point, via: Point, end: Point) → Arc
+
+bezier
+  A Bezier curve. It starts at the first point, ends at the last and is pulled by those between.
+  bezier([origin, point(1m, 2m), point(3m, 0)])
+  (points: Point[]) → Curve
+
+bounds
+  The smallest box around each shape, along the world axes or those of a plane.
+  bounds(circle(2m))
+  (geometry: Geometry, [plane: Plane]) → Box
+
+bounds_all
+  One box around everything in a list.
+  bounds_all([circle(2m), point(3m, 0, 1m)])
+  (items: Geometry[], [plane: Plane]) → Box
+
+catenary
+  A chain of this length that hangs between two points.
+  catenary(origin, point(4m, 0), 5m)
+  (start: Point, end: Point, length) → Curve
+
+circle
+  A circle around the origin or a center. A plane sets its tilt.
+  circle(2m)
+  (radius) → Circle
+  (center: Point, radius) → Circle
+  (center: Plane, radius) → Circle
+
+closest_parameter
+  The position from 0 to 1 where a curve is closest to a point, for use with point_at.
+  circle(2m) ⏎   |> closest_parameter(point(3m, 1m))
+  (curve: Curve, point: Point) → Number
+
+closest_point
+  The point on a shape that is closest to another point.
+  circle(2m) ⏎   |> closest_point(point(3m, 1m))
+  (curve: Curve, point: Point) → Point
+
+curvature_at
+  How sharply a curve bends at a position from 0 to 1: one divided by the radius there. A straight line has 0.
+  circle(2m) ⏎   |> curvature_at(0.25)
+  (curve: Curve, t) → Number
+
+distance
+  The distance between a point and the closest place on a curve.
+  distance(point(3m, 4m), circle(2m))
+  (point: Point, curve: Curve) → Number
+  (curve: Curve, point: Point) → Number
+
+divide
+  Points that divide a curve into parts of equal length. An open curve has one point more than it has parts.
+  circle(2m) ⏎   |> divide(12)
+  (curve: Curve, count) → Point[]
+
+divide_length
+  Points at every step of this length along a curve. The last part of an open curve can be shorter.
+  circle(2m) ⏎   |> divide_length(500mm)
+  (curve: Curve, length) → Point[]
+
+ellipse
+  An ellipse with a radius along each axis.
+  ellipse(4m, 2m)
+  (radius_x, radius_y) → Ellipse
+  (base: Plane, radius_x, radius_y) → Ellipse
+
+explode
+  Take a curve apart at its corners.
+  polygon(2m, 6) ⏎   |> explode()
+  (curve: Curve) → Curve[]
+
+extend_curve
+  Make an open curve longer by a length at its start and at its end. An arc keeps its radius and other curves continue straight.
+  line(origin, point(4m, 0)) ⏎   |> extend_curve(1m, 500mm)
+  (line: Line, start, end) → Line
+  (curve: Curve, start, end) → Curve
+
+fillet
+  Round the corners of a curve with arcs of a radius.
+  rec(3m, 2m) ⏎   |> fillet(100mm)
+  (curve: Curve, radius, [tolerance]) → Curve
+
+frame_at
+  A plane across a curve at a position from 0 to 1. Its normal follows the curve and its y axis points up.
+  circle(2m) ⏎   |> frame_at(0.25)
+  (curve: Curve, t) → Plane
+
+frames
+  Planes across a curve at the points of divide. They turn as little as possible from one to the next, which suits ribs and sweeps.
+  circle(2m) ⏎   |> frames(12)
+  (curve: Curve, count) → Plane[]
+
+helix
+  A spiral that climbs by the pitch with every turn. A negative pitch goes down.
+  helix(1m, 500mm, 4)
+  (radius, pitch, turns) → Curve
+  (base: Plane, radius, pitch, turns) → Curve
+
+interpolate
+  A smooth curve through all points.
+  interpolate([origin, point(1m, 2m), point(3m, 0)])
+  (points: Point[], [closed: Boolean = false]) → Curve
+
+intersections
+  The points where two curves meet, in the direction of the first. Where they run together, both ends of that stretch.
+  circle(2m) ⏎   |> intersections(line(origin, point(3m, 1m)))
+  (curve: Curve, other: Curve, [tolerance]) → Point[]
+
+interval
+  A range of numbers between two limits.
+  interval(0, 10)
+  (start, end) → Interval
+
+join_curves
+  Connect curves whose ends meet, whatever their order and direction.
+  join_curves([line(origin, point(3m, 0)), line(point(3m, 0), point(3m, 2m))])
+  (curves: Curve[], [tolerance]) → Curve[]
+
+line
+  A straight line between two points, or from a point in a direction.
+  line(origin, point(3m, 2m))
+  (start: Point, end: Point) → Line
+  (start: Point, direction: Vector, length) → Line
+
+nurbs
+  A smooth curve pulled towards its points. With few points the degree is lower.
+  nurbs([origin, point(1m, 2m), point(3m, 2m), point(4m, 0)])
+  (points: Point[], [degree = 3], [closed: Boolean = false]) → Curve
 
 point
   A position in space. Without z it lies on the world XY plane.
@@ -116,8 +354,18 @@ point
   (x, y, [z = 0]) → Point
   (vector: Vector) → Point
 
+point_at
+  The point at a position from 0 to 1 along the curve's own parameter. Every side of a polyline or a rectangle takes an equal share of it, whatever its length.
+  circle(2m) ⏎   |> point_at(0.25)
+  (curve: Curve, t) → Point
+
+point_at_length
+  The point at a distance along a curve.
+  circle(2m) ⏎   |> point_at_length(1m)
+  (curve: Curve, length) → Point
+
 polygon
-  Draw a regular polygon inside a circle of the given radius.
+  A regular polygon inside a circle of the given radius.
   polygon(2m, 6)
   (radius, sides) → Curve
   (plane: Plane, radius, sides) → Curve
@@ -126,6 +374,70 @@ ridged_noise
   Detailed noise with sharp ridges, like mountains or veins. It runs from 0 to 1, with 1 on the ridges.
   ridged_noise(point(1m, 2m) / 5m)
   (point: Point, [octaves = 4], [gain = 0.5], [lacunarity = 2], [seed = 0]) → Number
+polyline
+  Straight lines through points in order. Points that repeat the one before are left out.
+  polyline([origin, point(3m, 0), point(3m, 2m)])
+  (points: Point[], [closed: Boolean = false]) → Curve
+
+rebuild
+  Draw a curve again as a smooth one with this many control points.
+  rec(4m, 3m) ⏎   |> rebuild(12)
+  (curve: Curve, count, [degree = 3]) → Curve
+
+rec
+  A rectangle from its lower left corner.
+  rec(3m, 2m)
+  (width, height) → Rectangle
+  (corner: Plane, width, height) → Rectangle
+
+reverse_curve
+  Turn a curve around, so it starts where it ended.
+  line(origin, point(4m, 0)) ⏎   |> reverse_curve()
+  (line: Line) → Line
+  (curve: Curve) → Curve
+
+simplify_curve
+  Leave out the points of a polyline that it does not need to stay within a tolerance. Other curves become such a polyline.
+  circle(2m) ⏎   |> simplify_curve(10mm)
+  (curve: Curve, tolerance) → Curve
+
+smooth_curve
+  Cut the corners of a polyline again and again, which makes it look smooth.
+  rec(3m, 2m) ⏎   |> smooth_curve(3)
+  (curve: Curve, [count = 1]) → Curve
+
+split_curve
+  Cut a curve in two at a position from 0 to 1, as in point_at.
+  line(origin, point(4m, 0)) ⏎   |> split_curve(0.25)
+  (line: Line, t) → Line[]
+  (curve: Curve, t) → Curve[]
+
+star
+  A star with this many tips, between an outer and an inner radius.
+  star(2m, 1m, 5)
+  (outer, inner, count) → Curve
+  (plane: Plane, outer, inner, count) → Curve
+
+tangent_at
+  The direction of a curve at a position from 0 to 1, as a unit vector. A corner has the direction of the side after it.
+  circle(2m) ⏎   |> tangent_at(0.25)
+  (curve: Curve, t) → Vector
+
+trim
+  Keep the part of a curve between two positions from 0 to 1, as in point_at.
+  line(origin, point(4m, 0)) ⏎   |> trim(0.2, 0.8)
+  (line: Line, from, to) → Line
+  (curve: Curve, from, to) → Curve
+
+turtle
+  Draw with text commands. F draws a step and f skips one. + and - turn left and right, & and ^ pitch down and up, \ and / roll, | turns around, [ and ] save and restore the place. The turtle starts at the origin and looks along y.
+  turtle("F[+F]F[-F]F", 30deg, 1m)
+  (commands: Text, angle, step) → Curve[]
+
+tween
+  A curve between two others. 0 gives the first and 1 the second.
+  tween(circle(1m), rec(4m, 3m), 0.5)
+  (a: Curve, b: Curve, t) → Curve
 
 vector
   A direction with a length, from its coordinates or from one point to another.

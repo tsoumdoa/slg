@@ -12,7 +12,7 @@ Assert-CurveValue 'p = rotate(plane(point(17,6,8)),30deg); b = rec(p,5,2) |> bou
 Assert-CurveValue 'p = rotate(world_xy,60deg); b = bounds_all([rec(p,5,2),circle(p,2)],p); [b.width,b.depth,b.height]' @(7,4,0)
 Assert-CurveValue 'p = world_yz; bounds([box(p,3,4,5),cylinder(p,2,6),ellipse(p,3,2),arc(p,2,180deg)],p).width' @(3,4,6,4)
 Assert-CurveValue 'bounds(line(origin,point(1,3)),[world_xy,world_yz]).width' @(1,3)
-Assert-CurveFailure 'bounds_all([origin,1])' 'finite geometric object'
+Assert-CurveFailure 'bounds_all([origin,1])' 'bounds needs geometry'
 Assert-CurveFailure 'bounds_all([origin],:X)' 'plane'
 Assert-CurveFailure 'bounds(origin,0)' 'plane'
 Write-Output 'Bounding box reductions, explicit frames, empty branches and matching passed'
