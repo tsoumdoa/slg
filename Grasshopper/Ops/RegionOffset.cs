@@ -2,13 +2,6 @@ using Rhino.Geometry;
 
 namespace Slg;
 
-/// <summary>Any curve, kept as the value it is, so an exact circle or a polyline can take its own way.</summary>
-internal readonly record struct Profile(object Value)
-{
-    internal static object? From(object value) =>
-        value is Line or Circle or Arc or Ellipse or Rectangle3d or CurvePath or Curve ? new Profile(value) : null;
-}
-
 /// <summary>Moves closed outlines outward or inward. Open and freeform curves go through the Rhino kernel.</summary>
 internal static class RegionOffset
 {
@@ -19,18 +12,18 @@ internal static class RegionOffset
     {
         Check(distance, corner);
         if (!(tolerance > 0)) throw new ArgumentException("tolerance must be positive.");
-        if (profile.Value is Circle circle)
+        if (profile.Source is Circle circle)
         {
             CheckParallel(plane, circle.Plane);
             return circle.Radius + distance > tolerance ? [new Circle(circle.Plane, circle.Radius + distance)] : [];
         }
-        if (Geometry.AsPath(profile.Value) is { IsClosed: true } path)
+        if (Geometry.AsPath(profile.Source) is { IsClosed: true } path)
         {
             var region = PlanarRegion.Of(path.Points);
             CheckParallel(plane, region.Plane);
             return [.. Offset(OutlineSet.Of(region.Plane, region.Corners), distance, corner, tolerance)];
         }
-        return Geometry.WithCurve(profile.Value, curve => Kernel(profile.Value, curve, distance, corner, plane, tolerance));
+        return Kernel(profile.Source, profile.Curve, distance, corner, plane, tolerance);
     }
 
     private static void Check(double distance, string corner)

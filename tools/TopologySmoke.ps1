@@ -4,7 +4,7 @@ param([string]$Rhino = 'C:/Program Files/Rhino 8')
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/SolverSmoke.ps1" -Rhino $Rhino
 $readTree = [Slg.BlockComponent].GetMethod('ReadData',40)
-$route = [Slg.Geometry].Assembly.GetType('Slg.MeshOps').GetMethod('Route',40)
+$route = [Slg.Geometry].Assembly.GetType('Slg.MeshInput').GetMethod('Route',40)
 $describe = [Func[object[],object[],object]]{
     param($points, $faces)
     if ($points.Count -ne 4 -or $points[0] -isnot [Rhino.Geometry.Point3d]) { throw 'Lost vertices' }

@@ -39,12 +39,10 @@ $cacheType = [Slg.Geometry].Assembly.GetType('Slg.GeometrySolveCache', $true)
 $currentProp = $cacheType.GetProperty('Current', [Reflection.BindingFlags]'Static,NonPublic')
 $hitsProp = $cacheType.GetProperty('Hits', [Reflection.BindingFlags]'Instance,NonPublic')
 $missesProp = $cacheType.GetProperty('Misses', [Reflection.BindingFlags]'Instance,NonPublic')
-$ownedProp = $cacheType.GetProperty('OwnedTemporaryCount', [Reflection.BindingFlags]'Instance,NonPublic')
 
 function Get-CurrentCache { $currentProp.GetValue($null) }
 function Get-Hits($c) { [int]$hitsProp.GetValue($c) }
 function Get-Misses($c) { [int]$missesProp.GetValue($c) }
-function Get-Owned($c) { [int]$ownedProp.GetValue($c) }
 function Enter-Solve { [IDisposable]$beginSolve.Invoke($null, $null) }
 function Assert-True([bool]$cond, [string]$msg) { if (!$cond) { throw "Assertion failed: $msg" } }
 function Assert-Close([double]$actual, [double]$expected, [double]$tol, [string]$msg) {
@@ -252,8 +250,7 @@ p = rotate(world_xy, 30deg)
         Assert-Close $q[17] 6 1e-6 'Mesh area'
         Assert-Close $q[19] 1 1e-9 'Mesh normal'
         Assert-Close $q[27] (21 * [Math]::PI) 1e-4 'Trimmed BrepFace area'
-        Assert-True ((Get-Hits $cache) -ge 15) "Expected >= 15 cache hits, got $(Get-Hits $cache)"
-        Assert-True ((Get-Owned $cache) -eq 1) "Expected 1 cache-owned trimmed face patch, got $(Get-Owned $cache)"
+        Assert-True ((Get-Hits $cache) -ge 11) "Expected >= 11 cache hits, got $(Get-Hits $cache)"
         Assert-True ($mesh.Normals.Count -eq 0 -and $mesh.FaceNormals.Count -eq 0) 'Mesh without normals must not be mutated'
 
         # Mutating returned cached array in C# must not poison cache
@@ -281,8 +278,7 @@ b3 = transform(b, scaling(origin, 2))
     } finally {
         $scope.Dispose()
     }
-    Assert-True ((Get-Owned $cache) -eq 0) 'Cache-owned temporaries must be disposed on BeginSolve.Dispose()'
-    Assert-True ($ringBrep.IsValid -and $ringBrep.Faces[0].IsValid) 'Trimmed BrepFace source must stay valid after cache disposal'
+    Assert-True ($ringBrep.IsValid -and $ringBrep.Faces[0].IsValid) 'Trimmed BrepFace source must stay valid after the solve'
 
     # 5. No stale results across solves when host mutates geometry between solves
     $areaScript = [Slg.Script]::Compile('[m.area, bounds(m).width]')

@@ -49,9 +49,9 @@ public sealed class Op
     public string Help { get; }
     public string Example { get; }
 
-    /// <summary>Parameters and result to show instead of the derived ones, in the order of the functions, for
-    /// example "(items: Item[], size) → Item[][]". Required for Native and Raw functions. Functions that differ
-    /// only in speed repeat the same text, which then appears once.</summary>
+    /// <summary>Parameters and result to show instead of the derived ones, for example
+    /// "(items: Item[], size) → Item[][]": one text for all functions, or one for each in their order. Equal
+    /// texts appear once. Required for Native and Raw functions.</summary>
     public string[]? Shows { get; init; }
 
     /// <summary>The example calls the Rhino kernel, so headless tests only compile it.</summary>
@@ -84,9 +84,7 @@ public sealed class Op
     }
 
     /// <summary>The value the runtime calls: Native for item-by-item operations, otherwise Raw.</summary>
-    /// <param name="fallback">An older function of this name, tried when no overload fits.</param>
-    public Delegate Bind(Units units, Delegate? fallback = null) =>
-        IsTyped ? new TypedOp(this, units, fallback).Callable : functions[0];
+    public Delegate Bind(Units units) => IsTyped ? new TypedOp(this, units).Callable : functions[0];
 
     internal static Op Combine(IEnumerable<Op> declarations)
     {

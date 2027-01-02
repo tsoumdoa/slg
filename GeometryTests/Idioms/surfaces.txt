@@ -1,0 +1,162 @@
+## Surfaces from points: corners, or rows that it passes through
+surface([origin, point(4, 0), point(4, 3, 1), point(0, 3)])
+=> native: Surface
+
+rows = range(6) |> map(i -> range(9) |> map(j -> point(i, j, sin(i) * cos(j))))
+surface(rows)
+=> native: Surface
+
+rows = tree(range(6) |> map(i -> range(9) |> map(j -> point(i, j, sin(i) * cos(j)))))
+surface(rows)
+=> native: Surface
+
+surface(tree([origin, point(4, 0), point(4, 3, 1), point(0, 3)]))
+=> native: Surface
+
+surface(tree([[origin, point(1, 0)], [point(0, 1)]]))
+=> error: Every row needs the same number of points
+
+rows = range(3) |> map(i -> range(4) |> map(j -> point(i, j)))
+[rows, move(rows, :Z)] |> map(surface)
+=> native: Surface
+
+rows = range(3) |> map(i -> range(4) |> map(j -> point(i, j)))
+surface([rows, move(rows, :Z)])
+=> native: Surface
+
+## The last index of the paths counts the rows, and the one before it tells two grids apart
+rows = with_paths([[0, 0], [0, 1], [1, 0], [1, 1]], repeat([[origin, point(1, 0)], [point(0, 1), point(1, 1)]], 2))
+surface(rows)
+=> native: Surface
+
+surface([circle(1), circle(2)])
+=> error: surface needs points
+
+surface([origin, point(1, 0)])
+=> error: three or four corners, or rows of points. Received 2 points
+
+surface([origin, point(1, 0), point(2, 0)])
+=> error: The corners lie on one line
+
+surface([origin, point(1, 0), point(1, 0), point(0, 1)])
+=> error: Two corners are the same point
+
+surface([[origin, point(1, 0)], [point(0, 1)]])
+=> error: Every row needs the same number of points
+
+surface([[origin, point(1, 0)]])
+=> error: at least two rows with two points each
+
+## Surfaces from curves
+extrude(circle(1), :Z * 3)
+=> native: Surface
+
+[circle(1), rec(2, 3)] |> extrude(:Z * 3)
+=> native: Surface
+
+extrude(circle(1), vector(0, 0))
+=> error: direction must not be zero
+
+ruled(line(origin, point(4, 0)), line(point(0, 3, 2), point(4, 3)))
+=> native: Surface
+
+ruled(circle(1), point(0, 0, 3))
+=> error: Expected ruled(a: Curve, b: Curve). Received Circle, Point.
+
+profile = line(point(2, 0), point(1, 0, 3))
+axis = line(origin, point(0, 0, 1))
+revolve(profile, axis)
+=> native: Surface
+
+revolve(line(point(2, 0), point(1, 0, 3)), line(origin, point(0, 0, 1)), 90deg) |> cap()
+=> native: Brep
+
+revolve(circle(point(3, 0), 1), line(origin, point(0, 1)), 400deg)
+=> error: angle must be between -360deg and 360deg
+
+loft([circle(2), circle(point(0, 0, 4), 1)])
+=> native: Brep
+
+loft([circle(2)])
+=> error: at least two sections
+
+loft([circle(2), circle(3)], true)
+=> error: A closed loft needs at least three sections
+
+loft([])
+=> []
+
+## One rail or two
+sweep(line(origin, point(0, 0, 5)), circle(1))
+=> native: Brep
+
+a = line(origin, point(0, 0, 5))
+b = line(point(2, 0), point(4, 0, 5))
+sweep(a, b, [line(origin, point(2, 0)), line(point(0, 0, 5), point(4, 0, 5))])
+=> native: Brep
+
+sweep(line(origin, point(0, 0, 5)), circle(1), -1)
+=> error: tolerance must be positive
+
+sweep(origin, circle(1))
+=> error: Expected sweep(rail: Curve, sections: Curve[], [tolerance])
+
+patch([circle(3), circle(point(0, 0, 1), 1)])
+=> native: Brep
+
+patch([])
+=> error: at least one curve
+
+## Curves inside others are holes
+planar([circle(4), circle(2)])
+=> native: Brep
+
+planar(line(origin, point(0, 1)))
+=> error: Join open segments first
+
+planar(rec(3, 4), 0)
+=> error: tolerance must be positive
+
+## Evaluation. u and v always run from 0 to 1
+wall = extrude(line(origin, point(4, 0)), :Z * 2)
+surface_at(wall, 0.5, 0.5)
+=> native: Point
+
+surface_at(circle(1), 0.5, 0.5)
+=> error: Expected surface_at(surface: Surface, u, v). Received Circle, Number, Number.
+
+normal_at(extrude(circle(4), :Z * 2), [0, 0.25, 0.5], 0.5)
+=> native: Vector
+
+surface_frame(extrude(circle(4), :Z * 2), 0.25, 0.5) |> rec(20, 10)
+=> native: Rectangle
+
+surface_frame(origin, 0.25, 0.5)
+=> error: Expected surface_frame(surface: Surface, u, v)
+
+surface_uv(extrude(circle(4), :Z * 2), point(9, 0, 1))
+=> native: Number
+
+surface_uv(world_xy, origin)
+=> error: Expected surface_uv(surface: Surface, point: Point)
+
+isocurve(extrude(circle(4), :Z * 2), "u", [0.25, 0.75]) |> flatten()
+=> native: Curve
+
+isocurve(circle(4), "u", 0.5)
+=> error: Expected isocurve(surface: Surface, direction: Text, t)
+
+extrude(circle(4), :Z * 2) |> divide_surface(12, 4) |> surface()
+=> native: Surface
+
+divide_surface(circle(4), 12, 4)
+=> error: Expected divide_surface(surface: Surface, u_count, v_count)
+
+extrude(line(origin, point(4, 0)), :Z * 2) |> subdivide_uv(4, 2) |> flatten()
+=> native: Surface
+
+subdivide_uv(rec(3, 2), 4, 1.5)
+=> error: v_count must be a whole number
+
+extrude(line(origin, point(2, 0)), :Z).normal
+=> native: Vector
