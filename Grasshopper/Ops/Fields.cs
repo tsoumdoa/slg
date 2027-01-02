@@ -183,7 +183,7 @@ internal static class FieldKit
     {
         if (step == 0) throw new ArgumentException("step must not be zero.");
         if (count < 1) throw new ArgumentException("count must be at least 1.");
-        ExpansionBudget.Reserve(count + 1L);
+        ExpansionBudget.Check(count + 1L);
         var points = new List<Point3d> { start };
         var at = start;
         if (!Direction(at, out var a)) return null;

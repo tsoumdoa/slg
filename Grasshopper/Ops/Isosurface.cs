@@ -81,7 +81,7 @@ internal sealed class Isosurface
     {
         Sample();
         if (count == 0) return null;
-        ExpansionBudget.Reserve(count);
+        ExpansionBudget.Check(count);
 
         int rows = cells[1] * cells[2];
         var first = new int[rows + 1];

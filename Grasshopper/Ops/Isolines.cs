@@ -68,7 +68,7 @@ internal sealed class Isolines
         for (int i = 1; i < starts.Length; i++) starts[i] += starts[i - 1];
         int count = starts[^1];
         if (count == 0) return [];
-        ExpansionBudget.Reserve(count);
+        ExpansionBudget.Check(count);
 
         var points = new Point3d[count];
         // The crossing that follows each one, and whether one comes before it. Each has a single writer.
