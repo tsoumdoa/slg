@@ -53,8 +53,7 @@ types
   (arc: Arc) → Number
 
 .area
-  The area inside a closed planar curve.
-The area of the whole surface.
+  The area inside a closed planar curve. ⏎ The area of the whole surface.
   polygon(2m, 6).area
   (circle: Circle) → Number
   (ellipse: Ellipse) → Number
@@ -71,8 +70,7 @@ The area of the whole surface.
   (cylinder: Cylinder) → Vector
 
 .center
-  The center of the area inside a closed planar curve.
-The middle of a shape, by volume for a closed Brep and by area for an open one.
+  The center of the area inside a closed planar curve. ⏎ The middle of a shape, by volume for a closed Brep and by area for an open one.
   polygon(2m, 6).center
   (circle: Circle) → Point
   (arc: Arc) → Point
@@ -90,8 +88,7 @@ The middle of a shape, by volume for a closed Brep and by area for an open one.
   (curve: Curve) → Boolean
 
 .corners
-  The four corners of a rectangle.
-The corners of a box, first four below and then four above.
+  The four corners of a rectangle. ⏎ The corners of a box, first four below and then four above.
   rec(3m, 2m).corners
   (rectangle: Rectangle) → Point[]
   (box: Box) → Point[]
@@ -133,8 +130,7 @@ The corners of a box, first four below and then four above.
   (box: Box) → Rectangle[]
 
 .height
-  The size of a rectangle along its y axis.
-The size of a box or cylinder along its z axis.
+  The size of a rectangle along its y axis. ⏎ The size of a box or cylinder along its z axis.
   rec(3m, 2m).height
   (rectangle: Rectangle) → Number
   (box: Box) → Number
@@ -164,15 +160,13 @@ The size of a box or cylinder along its z axis.
   (interval: Interval) → Number
 
 .normal
-  The direction a rectangle faces.
-The direction that a surface faces near its middle.
+  The direction a rectangle faces. ⏎ The direction that a surface faces near its middle.
   rec(3m, 2m).normal
   (rectangle: Rectangle) → Vector
   (surface: Surface) → Vector
 
 .plane
-  The plane a shape was drawn on.
-The plane that a shape stands on. A sphere has one through its center.
+  The plane a shape was drawn on. ⏎ The plane that a shape stands on. A sphere has one through its center.
   circle(2m).plane
   (circle: Circle) → Plane
   (arc: Arc) → Plane
@@ -183,8 +177,7 @@ The plane that a shape stands on. A sphere has one through its center.
   (cylinder: Cylinder) → Plane
 
 .radius
-  The radius of a circle or an arc.
-The distance from the center or axis to the surface.
+  The radius of a circle or an arc. ⏎ The distance from the center or axis to the surface.
   circle(2m).radius
   (circle: Circle) → Number
   (arc: Arc) → Number
@@ -213,8 +206,7 @@ The distance from the center or axis to the surface.
   (curve: Curve) → Point
 
 .vertices
-  The corners of a polyline or the control points of a smooth curve. A closed curve lists each one once.
-The points where edges meet.
+  The corners of a polyline or the control points of a smooth curve. A closed curve lists each one once. ⏎ The points where edges meet.
   polygon(2m, 6).vertices
   (curve: Curve) → Point[]
   (brep: Brep) → Point[]
@@ -229,8 +221,7 @@ The points where edges meet.
   (brep: Brep) → Number
 
 .width
-  The size of a rectangle along its x axis.
-The size of a box along its x axis.
+  The size of a rectangle along its x axis. ⏎ The size of a box along its x axis.
   rec(3m, 2m).width
   (rectangle: Rectangle) → Number
   (box: Box) → Number
@@ -331,8 +322,7 @@ closest_parameter
   (curve: Curve, point: Point) → Number
 
 closest_point
-  The point on a shape that is closest to another point.
-The nearest point on the surface of a shape.
+  The point on a shape that is closest to another point. ⏎ The nearest point on the surface of a shape.
   circle(2m) ⏎   |> closest_point(point(3m, 1m))
   (curve: Curve, point: Point) → Point
   (brep: Brep, point: Point) → Point
@@ -344,8 +334,7 @@ cone
   (base: Plane, radius, height) → Brep
 
 contains
-  Whether a point lies inside closed outlines or on their edge, seen straight onto their plane. An outline inside another one is a hole.
-Whether a closed shape contains a point. Points on its surface count.
+  Whether a point lies inside closed outlines or on their edge, seen straight onto their plane. An outline inside another one is a hole. ⏎ Whether a closed shape contains a point. Points on its surface count.
   contains(rec(4m, 2m), point(1m, 1m))
   (outlines: Curve[], point: Point) → Boolean
   (solid: Brep, point: Point) → Boolean
@@ -378,15 +367,13 @@ cylinder
   (circle: Circle, height) → Cylinder
 
 difference
-  Cut closed outlines out of others. An outline inside another one is a hole. Curved shapes become polylines.
-Cut the second solid out of the first.
+  Cut closed outlines out of others. An outline inside another one is a hole. Curved shapes become polylines. ⏎ Cut the second solid out of the first.
   difference(rec(4m, 2m), rec(point(3m, 1m), 4m, 2m))
   (a: Curve[], b: Curve[]) → Curve[]
   (a: Brep, b: Brep, [tolerance]) → Brep[]
 
 distance
-  The distance between a point and the closest place on a curve.
-The distance from a point to the surface of a shape.
+  The distance between a point and the closest place on a curve. ⏎ The distance from a point to the surface of a shape.
   distance(point(3m, 4m), circle(2m))
   (point: Point, curve: Curve) → Number
   (curve: Curve, point: Point) → Number
@@ -414,8 +401,7 @@ ellipse
   (base: Plane, radius_x, radius_y) → Ellipse
 
 explode
-  Take a curve apart at its corners.
-Split a shape into its faces. Brep faces keep their trims, and a box becomes six rectangles that face outward.
+  Take a curve apart at its corners. ⏎ Split a shape into its faces. Brep faces keep their trims, and a box becomes six rectangles that face outward.
   polygon(2m, 6) ⏎   |> explode()
   (curve: Curve) → Curve[]
   (brep: Brep) → Brep[]
@@ -484,8 +470,7 @@ interpolate
   (points: Point[], [closed: Boolean = false]) → Curve
 
 intersection
-  Keep the area that two sets of closed outlines share. An outline inside another one is a hole. Curved shapes become polylines.
-Keep what two solids have in common.
+  Keep the area that two sets of closed outlines share. An outline inside another one is a hole. Curved shapes become polylines. ⏎ Keep what two solids have in common.
   intersection(rec(4m, 2m), rec(point(3m, 1m), 4m, 2m))
   (a: Curve[], b: Curve[]) → Curve[]
   (a: Brep, b: Brep, [tolerance]) → Brep[]
@@ -761,8 +746,7 @@ tween
   (a: Curve, b: Curve, t) → Curve
 
 union
-  Join closed outlines into the outline around them. In a single list every outline is filled. With two arguments, an outline inside another one is a hole. Curved shapes become polylines.
-Join solids into as few as possible. A whole list at once is fastest.
+  Join closed outlines into the outline around them. In a single list every outline is filled. With two arguments, an outline inside another one is a hole. Curved shapes become polylines. ⏎ Join solids into as few as possible. A whole list at once is fastest.
   union([rec(4m, 2m), rec(point(3m, 1m), 4m, 2m)])
   (outlines: Curve[]) → Curve[]
   (a: Curve[], b: Curve[]) → Curve[]

@@ -162,7 +162,7 @@ box(interval(0, 1), interval(0, 1), interval(0, 1)) |> move(:Z * 2) |> explode()
 => 6
 
 explode(5)
-=> error: Received Number
+=> error: Expected explode(
 
 circle(1).volume
 => error: Received Circle
