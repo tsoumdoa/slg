@@ -151,7 +151,7 @@ internal static class NumberKit
         }
     }
 
-    // Reserve checks the script's limit before the array exists.
+    // The budget refuses an impossible count before the array exists.
     private static double[] Numbers(int count)
     {
         if (count < 0) throw new ArgumentException("count must not be negative.");
