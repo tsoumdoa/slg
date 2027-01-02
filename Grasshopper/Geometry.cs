@@ -44,11 +44,7 @@ public static class Geometry
         VectorOps.Register(lib);
         PlaneOps.Register(lib);
         ShapeOps.Register(lib);
-        CurveOps.Register(lib);
         TransformOps.Register(lib);
-        QueryOps.Register(lib);
-        MeshOps.Register(lib);
-        FaceOps.Register(lib);
         foreach (var (name, value) in lib.ToArray()) lib[name] = ForRhino(value);
         lib["type_of"] = (Native)(args => args is [var value]
             ? TypeName(value.GetType()) ?? "Unknown" : throw Expected("type_of(value)"));

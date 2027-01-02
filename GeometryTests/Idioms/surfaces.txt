@@ -24,9 +24,10 @@ rows = range(3) |> map(i -> range(4) |> map(j -> point(i, j)))
 surface([rows, move(rows, :Z)])
 => native: Surface
 
+## The last index of the paths counts the rows, and the one before it tells two grids apart
 rows = with_paths([[0, 0], [0, 1], [1, 0], [1, 1]], repeat([[origin, point(1, 0)], [point(0, 1), point(1, 1)]], 2))
 surface(rows)
-=> error: These are several grids. Use map
+=> native: Surface
 
 surface([circle(1), circle(2)])
 => error: surface needs points

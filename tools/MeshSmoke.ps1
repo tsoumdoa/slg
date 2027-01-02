@@ -1,4 +1,4 @@
-# -Native needs Rhino's geometry runtime initialized in the calling process.
+# Meshes need no Rhino kernel, so -Native checks nothing more. NativeWorker passes it to every script.
 param(
     [string]$Rhino = 'C:/Program Files/Rhino 8',
     [string]$Bin = "$PSScriptRoot/../Grasshopper/bin/Release/net8.0",
@@ -29,15 +29,14 @@ Assert-MeshFailure 'mesh(rec(1,1).corners, [0,1,2,2])' 'repeats vertex'
 Assert-MeshFailure 'mesh(rec(1,1).corners, [0,1])' 'three or four'
 Assert-MeshFailure 'mesh(point([0,1,2],0), [0,1,2])' 'degenerate'
 Assert-MeshFailure 'mesh(rec(1,1).corners, [0,1,3,2])' 'degenerate'
-Assert-MeshFailure 'set_vertex(origin, 0, origin)' 'zero-based vertex index'
-Assert-MeshFailure 'triangulate(42)' 'triangulate(mesh)'
-Assert-MeshFailure 'flip_mesh(42)' 'flip_mesh(mesh)'
-Assert-MeshFailure 'origin.normals' 'mesh for .normals'
-Assert-MeshFailure 'origin.face_normals' 'mesh for .face_normals'
+Assert-MeshFailure 'set_vertex(origin, 0, origin)' 'set_vertex(mesh: Mesh'
+Assert-MeshFailure 'triangulate(42)' 'triangulate(mesh: Mesh)'
+Assert-MeshFailure 'flip_mesh(42)' 'flip_mesh(mesh: Mesh)'
+Assert-MeshFailure 'origin.normals' '.normals(mesh: Mesh)'
+Assert-MeshFailure 'origin.face_normals' '.face_normals(mesh: Mesh)'
 $empty = [Slg.Script]::Compile('mesh([], [[0,1,2]])').Run($null, $library)
 if ($empty -isnot [object[]] -or $empty.Length) { throw 'Empty input must not produce geometry' }
 Write-Output 'Mesh point, index, winding, degeneracy, signature and empty input checks passed'
-if (!$Native) { Write-Output 'Native mesh construction and editing skipped'; return }
 
 $quad = 'm = mesh(rec(2,3).corners, [[0,1,2,3]]); '
 $checks = @(
@@ -58,6 +57,8 @@ Assert-MeshFailure ($quad + 'set_vertex(m, 1, origin)') 'face 0 is degenerate'
 $tris = 'm = mesh(rec(4,3).corners, [[0,1,2],[0,2,3]]); '
 Assert-MeshFailure ($tris + 'set_vertex(m, 2, point(2,0))') 'face 0 is degenerate'
 Assert-MeshFailure ($tris + 'set_vertex(m, 2, point(0,2))') 'face 1 is degenerate'
-$flatCorner = 'm = mesh(rec(4,3).corners, [0,1,2,3]); triangulate(set_vertex(m,2,point(5,0)))'
-Assert-MeshFailure $flatCorner 'is degenerate'
-Write-Output 'Native mesh construction, normals, immutable edits and reconstruction passed'
+# Only one of the two diagonals divides this quad into triangles with an area.
+$flatCorner = 'm = mesh(rec(4,3).corners, [0,1,2,3]); triangulate(set_vertex(m,2,point(5,0))).area'
+$area = [Slg.Script]::Compile($flatCorner).Run($null, $library)
+if ([Math]::Abs($area - 7.5) -gt 1e-9) { throw "Expected the area 7.5, got $area" }
+Write-Output 'Mesh construction, normals, immutable edits and reconstruction passed'

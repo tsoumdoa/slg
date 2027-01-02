@@ -11,7 +11,10 @@ internal static class SurfaceKit
     internal static readonly Op[] All =
     [
         new("surface", "Make a surface from three or four corners, or a smooth one through rows of points. u runs from row to row and v along each row.",
-            "surface([origin, point(4m, 0), point(4m, 3m, 1m), point(0, 3m)])", Cornered, Through, Branches) { NeedsRhino = true },
+            "surface([origin, point(4m, 0), point(4m, 3m, 1m), point(0, 3m)])", Cornered, Through,
+            // A single branch is no grid, so it holds the corners.
+            (Tree rows) => GridRows.Each(rows, "surface", grid => grid is [var corners] ? Cornered(corners) : Through(grid)))
+            { NeedsRhino = true, Shows = ["(corners: Point[]) → Surface", "(rows: Point[][]) → Surface", "(rows: Tree) → Surface"] },
         new("extrude", "Sweep an open or closed curve along a vector, without caps.", "extrude(circle(1m), :Z * 3m)",
             (Profile curve, Vector3d direction) => Valid(Surface.CreateExtrusion(Free(curve, direction), direction),
                 "This curve could not be extruded.")) { NeedsRhino = true },
@@ -70,18 +73,6 @@ internal static class SurfaceKit
         if (Array.Exists(rows, row => row.Length != length)) throw new ArgumentException("Every row needs the same number of points.");
         return Valid<Surface>(NurbsSurface.CreateThroughPoints(rows.SelectMany(row => row), rowCount, length,
             Math.Min(3, rowCount - 1), Math.Min(3, length - 1), false, false), "No surface goes through these points.");
-    }
-
-    // A grid usually arrives on a wire with one row per branch. A single branch is no grid, so it holds the corners.
-    private static Surface Branches(Tree rows)
-    {
-        var points = rows.Branches.Values.Select(row => Array.ConvertAll(row, item => item is Point3d point ? point
-            : throw new ArgumentException("surface needs points: three or four corners, or rows of points."))).ToArray();
-        if (points is [var corners]) return Cornered(corners);
-        // The rows of one grid count up in one place of their paths. Several grids would silently become one surface.
-        var paths = rows.Branches.Keys.Select(path => path.Split(';')).ToArray();
-        int counting = paths.Length == 0 ? 0 : Enumerable.Range(0, paths.Min(p => p.Length)).Count(k => Array.Exists(paths, p => p[k] != paths[0][k]));
-        return counting <= 1 ? Through(points) : throw new ArgumentException("These are several grids. Use map to make a surface from each.");
     }
 
     // Check the direction before the curve is made.

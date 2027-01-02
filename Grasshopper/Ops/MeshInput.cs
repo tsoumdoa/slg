@@ -2,41 +2,12 @@ using Rhino.Geometry;
 
 namespace Slg;
 
-internal static class MeshOps
+/// <summary>Meshes from lists of vertices and face indices, and the grouping of both in lists and trees.</summary>
+internal static class MeshInput
 {
-    public static void Register(Dictionary<string, object> lib)
-    {
-        lib["mesh"] = (Raw)(args => args is [var vertices, var faces]
-            ? Route(vertices, faces, Create)
-            : throw new ArgumentException("Expected mesh(vertices, faces)."));
-        lib["set_vertex"] = (Native)(args => args switch
-        {
-            [Mesh mesh, double i, Point3d p] when p.IsValid && i >= 0 && i == Math.Truncate(i)
-                && i < mesh.Vertices.Count => Edit(mesh, copy =>
-                {
-                    if (!copy.Vertices.SetVertex((int)i, p))
-                        throw new ArgumentException($"Could not change vertex {i}.");
-                    // Rhino accepts collinear faces as valid. Check the stored
-                    // positions, since a single-precision mesh may round p.
-                    foreach (int index in copy.Vertices.GetVertexFaces((int)i) ?? [])
-                        ValidateFace(copy, index);
-                }),
-            _ => throw new ArgumentException("Expected set_vertex(mesh, zero-based vertex index, point).")
-        });
-        lib["triangulate"] = (Native)(args => args is [Mesh mesh] ? Edit(mesh, copy =>
-        {
-            if (copy.Faces.QuadCount > 0 && !copy.Faces.ConvertQuadsToTriangles())
-                throw new ArgumentException("Could not triangulate the mesh.");
-            // A nonzero quad normal does not guarantee both triangles have area.
-            int count = copy.Faces.Count;
-            for (int i = 0; i < count; i++) ValidateFace(copy, i);
-        }) : throw new ArgumentException("Expected triangulate(mesh)."));
-        lib["flip_mesh"] = (Native)(args => args is [Mesh mesh]
-            ? Edit(mesh, copy => copy.Flip(true, true, true))
-            : throw new ArgumentException("Expected flip_mesh(mesh)."));
-        lib[".normals"] = (Native)(args => Normals(args, false));
-        lib[".face_normals"] = (Native)(args => Normals(args, true));
-    }
+    internal static object Create(object[] args) => args is [var vertices, var faces]
+        ? Route(vertices, faces, Create)
+        : throw new ArgumentException("Expected mesh(vertices: Point[], faces: Number[][]).");
 
     // A vertex list and a set of triangle/quad index lists are each one operand.
     // Let the normal matcher handle only the surrounding collections and paths.
@@ -111,7 +82,7 @@ internal static class MeshOps
         return new Group(faces && items[0] is not object[] ? [items] : items);
     }
 
-    private static Mesh Create(object[] vertices, object[] faces)
+    private static PolyMesh Create(object[] vertices, object[] faces)
     {
         if (vertices.Length < 3)
             throw new ArgumentException("Expected at least three valid mesh vertices (points).");
@@ -122,12 +93,12 @@ internal static class MeshOps
                 throw new ArgumentException("Expected at least three valid mesh vertices (points).");
             points[i] = pt;
         }
-        var indices = new MeshFace[faces.Length];
-        Span<int> ids = stackalloc int[4];
+        var indices = new int[4 * faces.Length];
         for (int i = 0; i < faces.Length; i++)
         {
             if (faces[i] is not object[] { Length: 3 or 4 } face)
                 throw new ArgumentException($"Mesh face {i} needs three or four vertex indices.");
+            var ids = indices.AsSpan(4 * i, 4);
             for (int j = 0; j < face.Length; j++)
             {
                 if (face[j] is not double n || !(n >= 0 && n < points.Length && n == Math.Truncate(n)))
@@ -136,75 +107,18 @@ internal static class MeshOps
                     throw new ArgumentException($"Mesh face {i} repeats vertex {n}.");
                 ids[j] = (int)n;
             }
-            var a = points[ids[0]];
-            var b = points[ids[1]];
-            var c = points[ids[2]];
-            ValidateFace(i, a, b, c, face.Length == 4 ? points[ids[3]] : null);
-            indices[i] = face.Length == 3 ? new MeshFace(ids[0], ids[1], ids[2])
-                : new MeshFace(ids[0], ids[1], ids[2], ids[3]);
+            if (face.Length == 3) ids[3] = ids[2];
         }
-        return Edit(null, copy =>
-        {
-            copy.Vertices.UseDoublePrecisionVertices = true;
-            copy.Vertices.AddVertices(points);
-            copy.Faces.AddFaces(indices);
-            if (copy.Faces.Count != indices.Length)
-                throw new ArgumentException("Could not add all mesh faces.");
-        });
+        var mesh = new PolyMesh(points, indices);
+        for (int i = 0; i < mesh.FaceCount; i++) RequireArea(mesh, i);
+        return mesh;
     }
 
-    private static void ValidateFace(Mesh mesh, int index)
+    internal static void RequireArea(PolyMesh mesh, int face)
     {
-        var points = mesh.Vertices;
-        var face = mesh.Faces[index];
-        ValidateFace(index, points.Point3dAt(face.A), points.Point3dAt(face.B),
-            points.Point3dAt(face.C), face.IsQuad ? points.Point3dAt(face.D) : null);
-    }
-
-    private static void ValidateFace(int i, Point3d a, Point3d b, Point3d c, Point3d? d)
-    {
-        var normal = Vector3d.CrossProduct(c - a, (d ?? c) - b);
-        if (!normal.IsValid || normal.IsZero || (d.HasValue && (a == b || b == c || c == d || d == a)))
-            throw new ArgumentException($"Mesh face {i} is degenerate. Check point positions and winding.");
-    }
-
-    private static Mesh Edit(Mesh? original, Action<Mesh> change)
-    {
-        var copy = original == null ? new Mesh() : original.DuplicateMesh();
-        try
-        {
-            change(copy);
-            copy.RebuildNormals();
-            if (!copy.IsValid)
-                throw new ArgumentException("Invalid mesh. Check for degenerate faces and invalid vertices.");
-            return copy;
-        }
-        catch
-        {
-            copy.Dispose();
-            throw;
-        }
-    }
-
-    private static object[] Normals(object[] args, bool faces)
-    {
-        if (args is not [Mesh mesh])
-            throw new ArgumentException(faces ? "Expected a mesh for .face_normals." : "Expected a mesh for .normals.");
-        return GeometrySolveCache.MeshNormals(mesh, faces, ComputeNormals);
-    }
-
-    private static object[] ComputeNormals(Mesh mesh, bool faces)
-    {
-        int count = faces ? mesh.Faces.Count : mesh.Vertices.Count;
-        bool missing = (faces ? mesh.FaceNormals.Count : mesh.Normals.Count) != count;
-        using var copy = missing ? mesh.DuplicateMesh() : null;
-        copy?.RebuildNormals();
-        var source = copy ?? mesh;
-        if ((faces ? source.FaceNormals.Count : source.Normals.Count) != count)
-            throw new ArgumentException("Could not calculate mesh normals.");
-        var normals = new object[count];
-        for (int i = 0; i < count; i++)
-            normals[i] = (Vector3d)(faces ? source.FaceNormals[i] : source.Normals[i]);
-        return normals;
+        var (a, b, c, d) = mesh.Corners(face);
+        var normal = mesh.FaceVector(face);
+        if (!normal.IsValid || normal.IsZero || !mesh.IsTriangle(face) && (a == b || b == c || c == d || d == a))
+            throw new ArgumentException($"Mesh face {face} is degenerate. Check point positions and winding.");
     }
 }

@@ -53,7 +53,7 @@ types
   (arc: Arc) → Number
 
 .area
-  The area inside a closed planar curve. ⏎ The area of the whole surface.
+  The area inside a closed planar curve. ⏎ The area of the whole surface. ⏎ The area of a mesh.
   polygon(2m, 6).area
   (circle: Circle) → Number
   (ellipse: Ellipse) → Number
@@ -63,14 +63,20 @@ types
   (sphere: Sphere) → Number
   (cylinder: Cylinder) → Number
   (brep: Brep) → Number
+  (mesh: Mesh) → Number
 
 .axis
   The direction of a cylinder.
   cylinder(1m, 3m).axis
   (cylinder: Cylinder) → Vector
 
+.boundary
+  The open borders of a mesh as curves. A closed mesh has none.
+  mesh_grid(grid(3, 3, (r, c) -> point(c, r))).boundary
+  (mesh: Mesh) → Curve[]
+
 .center
-  The center of the area inside a closed planar curve. ⏎ The middle of a shape, by volume for a closed Brep and by area for an open one.
+  The center of the area inside a closed planar curve. ⏎ The middle of a shape, by volume for a closed Brep and by area for an open one. ⏎ The middle of a mesh's surface, with every face weighed by its area.
   polygon(2m, 6).center
   (circle: Circle) → Point
   (arc: Arc) → Point
@@ -81,11 +87,18 @@ types
   (sphere: Sphere) → Point
   (cylinder: Cylinder) → Point
   (brep: Brep) → Point
+  (mesh: Mesh) → Point
 
 .closed
-  Whether a curve ends where it starts.
+  Whether a curve ends where it starts. ⏎ Whether a mesh has no open borders.
   circle(2m).closed
   (curve: Curve) → Boolean
+  (mesh: Mesh) → Boolean
+
+.colors
+  One color per vertex of a mesh, or an empty list.
+  color_mesh(icosphere(1), rgb(200, 80, 40)).colors
+  (mesh: Mesh) → Color[]
 
 .corners
   The four corners of a rectangle. ⏎ The corners of a box, first four below and then four above.
@@ -112,10 +125,11 @@ types
   (line: Line) → Vector
 
 .edges
-  The edges of a shape. Each is listed once.
+  The edges of a shape. Each is listed once. ⏎ The edges of a mesh. Each is listed once.
   solid_extrude(rec(4m, 3m), :Z * 2m).edges
   (brep: Brep) → Curve[]
   (box: Box) → Line[]
+  (mesh: Mesh) → Line[]
 
 .end
   The last point of a curve, or the last limit of an interval.
@@ -123,11 +137,17 @@ types
   (interval: Interval) → Number
   (curve: Curve) → Point
 
+.face_normals
+  The normal of each face of a mesh.
+  icosphere(1).face_normals
+  (mesh: Mesh) → Vector[]
+
 .faces
-  The faces of a Brep with their trims, or six rectangles for a box. A mesh gives the vertex indices of each face.
+  The faces of a Brep with their trims, or six rectangles for a box. A mesh gives the vertex indices of each face. ⏎ The vertex indices of each face of a mesh.
   solid_extrude(rec(4m, 3m), :Z * 2m).faces
   (brep: Brep) → Brep[]
   (box: Box) → Rectangle[]
+  (mesh: Mesh) → Number[][]
 
 .height
   The size of a rectangle along its y axis. ⏎ The size of a box or cylinder along its z axis.
@@ -160,10 +180,16 @@ types
   (interval: Interval) → Number
 
 .normal
-  The direction a rectangle faces. ⏎ The direction that a surface faces near its middle.
+  The direction a rectangle faces. ⏎ The direction that a surface faces near its middle. ⏎ The normal of a mesh with a single face.
   rec(3m, 2m).normal
   (rectangle: Rectangle) → Vector
   (surface: Surface) → Vector
+  (mesh: Mesh) → Vector
+
+.normals
+  The normal at each vertex of a mesh.
+  icosphere(1).normals
+  (mesh: Mesh) → Vector[]
 
 .plane
   The plane a shape was drawn on. ⏎ The plane that a shape stands on. A sphere has one through its center.
@@ -195,9 +221,10 @@ types
   (ellipse: Ellipse) → Number
 
 .solid
-  Whether a shape is closed.
+  Whether a shape is closed. ⏎ Whether a mesh is closed and all its faces point to the same side.
   solid_extrude(rec(4m, 3m), :Z * 2m).solid
   (brep: Brep) → Boolean
+  (mesh: Mesh) → Boolean
 
 .start
   The first point of a curve, or the first limit of an interval.
@@ -206,19 +233,21 @@ types
   (curve: Curve) → Point
 
 .vertices
-  The corners of a polyline or the control points of a smooth curve. A closed curve lists each one once. ⏎ The points where edges meet.
+  The corners of a polyline or the control points of a smooth curve. A closed curve lists each one once. ⏎ The points where edges meet. ⏎ The vertices of a mesh.
   polygon(2m, 6).vertices
   (curve: Curve) → Point[]
   (brep: Brep) → Point[]
   (box: Box) → Point[]
+  (mesh: Mesh) → Point[]
 
 .volume
-  The volume that a closed shape encloses.
+  The volume that a closed shape encloses. ⏎ The volume that a closed mesh encloses.
   box(4m, 2m, 3m).volume
   (box: Box) → Number
   (sphere: Sphere) → Number
   (cylinder: Cylinder) → Number
   (brep: Brep) → Number
+  (mesh: Mesh) → Number
 
 .width
   The size of a rectangle along its x axis. ⏎ The size of a box along its x axis.
@@ -322,10 +351,17 @@ closest_parameter
   (curve: Curve, point: Point) → Number
 
 closest_point
-  The point on a shape that is closest to another point. ⏎ The nearest point on the surface of a shape.
+  The point on a shape that is closest to another point. ⏎ The nearest point on the surface of a shape. ⏎ The nearest point on a mesh. ⏎ The point on a plane closest to another point.
   circle(2m) ⏎   |> closest_point(point(3m, 1m))
   (curve: Curve, point: Point) → Point
   (brep: Brep, point: Point) → Point
+  (mesh: Mesh, point: Point) → Point
+  (plane: Plane, point: Point) → Point
+
+color_mesh
+  Give a mesh one color per vertex, or a single color.
+  color_mesh(icosphere(1), rgb(200, 80, 40))
+  (mesh: Mesh, colors: Color[]) → Mesh
 
 cone
   Draw a closed cone that stands on a point or plane.
@@ -334,15 +370,18 @@ cone
   (base: Plane, radius, height) → Brep
 
 contains
-  Whether a point lies inside closed outlines or on their edge, seen straight onto their plane. An outline inside another one is a hole. ⏎ Whether a closed shape contains a point. Points on its surface count.
+  Whether a point lies inside closed outlines or on their edge, seen straight onto their plane. An outline inside another one is a hole. ⏎ Whether a closed shape contains a point. Points on its surface count. ⏎ Whether a closed mesh contains a point. Points on its surface count.
   contains(rec(4m, 2m), point(1m, 1m))
   (outlines: Curve[], point: Point) → Boolean
   (solid: Brep, point: Point) → Boolean
+  (mesh: Mesh, point: Point) → Boolean
 
 contours
-  The curves where parallel planes cut a shape. They lie at whole multiples of the spacing from the world origin, upward or along a direction.
+  The curves where parallel planes cut a shape. They lie at whole multiples of the spacing from the world origin, upward or along a direction. ⏎ Cut a mesh into level curves at every multiple of the spacing, upward or along a direction.
   contours(sphere(2m), 50cm)
   (brep: Brep, spacing, [direction: Vector]) → Curve[]
+  (mesh: Mesh, spacing) → Curve[]
+  (mesh: Mesh, spacing, direction: Vector) → Curve[]
 
 convex_hull
   Draw the tightest outline without dents around points, in the plane that fits them.
@@ -366,6 +405,11 @@ cylinder
   (base: Plane, radius, height) → Cylinder
   (circle: Circle, height) → Cylinder
 
+decimate
+  Simplify a mesh to about this many triangles and keep its shape.
+  icosphere(1, 4) ⏎   |> decimate(200)
+  (mesh: Mesh, face_count) → Mesh
+
 difference
   Cut closed outlines out of others. An outline inside another one is a hole. Curved shapes become polylines. ⏎ Cut the second solid out of the first.
   difference(rec(4m, 2m), rec(point(3m, 1m), 4m, 2m))
@@ -373,11 +417,12 @@ difference
   (a: Brep, b: Brep, [tolerance]) → Brep[]
 
 distance
-  The distance between a point and the closest place on a curve. ⏎ The distance from a point to the surface of a shape.
+  The distance between a point and the closest place on a curve. ⏎ The distance from a point to the surface of a shape. ⏎ The distance from a point to a mesh.
   distance(point(3m, 4m), circle(2m))
   (point: Point, curve: Curve) → Number
   (curve: Curve, point: Point) → Number
   (point: Point, brep: Brep) → Number
+  (point: Point, mesh: Mesh) → Number
 
 divide
   Points that divide a curve into parts of equal length. An open curve has one point more than it has parts.
@@ -394,6 +439,11 @@ divide_surface
   divide_surface(extrude(circle(2m), :Z * 1m), 12, 4)
   (surface: Surface, u_count, v_count) → Point[][]
 
+dual_mesh
+  Draw a closed outline around each vertex of a mesh, through the centers of its faces.
+  icosphere(1) ⏎   |> dual_mesh()
+  (mesh: Mesh) → Curve[]
+
 ellipse
   An ellipse with a radius along each axis.
   ellipse(4m, 2m)
@@ -401,11 +451,12 @@ ellipse
   (base: Plane, radius_x, radius_y) → Ellipse
 
 explode
-  Take a curve apart at its corners. ⏎ Split a shape into its faces. Brep faces keep their trims, and a box becomes six rectangles that face outward.
+  Take a curve apart at its corners. ⏎ Split a shape into its faces. Brep faces keep their trims, and a box becomes six rectangles that face outward. ⏎ Separate a mesh into one mesh per face.
   polygon(2m, 6) ⏎   |> explode()
   (curve: Curve) → Curve[]
   (brep: Brep) → Brep[]
   (box: Box) → Rectangle[]
+  (mesh: Mesh) → Mesh[]
 
 extend_curve
   Make an open curve longer by a length at its start and at its end. An arc keeps its radius and other curves continue straight.
@@ -432,6 +483,11 @@ fit_rectangle
   Find the smallest rectangle around points, turned to fit them, in the plane that fits them.
   fit_rectangle([point(1m, 0), point(3m, 2m), point(2m, 3m), point(0, 1m)])
   (points: Point[]) → Rectangle
+
+flip_mesh
+  Turn all faces of a mesh to the other side.
+  icosphere(1) ⏎   |> flip_mesh()
+  (mesh: Mesh) → Mesh
 
 fractal_noise
   Noise with finer and finer detail, like clouds or terrain. It stays between -1 and 1, mostly within half of that.
@@ -464,6 +520,12 @@ helix
   (radius, pitch, turns) → Curve
   (base: Plane, radius, pitch, turns) → Curve
 
+icosphere
+  A sphere of nearly equal triangles. Each level has four times as many.
+  icosphere(2m)
+  (radius, [level = 2]) → Mesh
+  (plane: Plane, radius, [level = 2]) → Mesh
+
 interpolate
   A smooth curve through all points.
   interpolate([origin, point(1m, 2m), point(3m, 0)])
@@ -495,6 +557,11 @@ join_curves
   join_curves([line(origin, point(3m, 0)), line(point(3m, 0), point(3m, 2m))])
   (curves: Curve[], [tolerance]) → Curve[]
 
+join_mesh
+  Combine meshes into one. Use weld to connect vertices that touch.
+  [icosphere(1), icosphere(point(3, 0), 1)] ⏎   |> join_mesh()
+  (meshes: Mesh[]) → Mesh
+
 lerp
   Blend from one point or vector to another.
   lerp(origin, point(4, 0), 0.5)
@@ -511,6 +578,22 @@ loft
   Build Breps through two or more sections in order.
   loft([circle(2m), circle(point(0, 0, 4m), 1m)])
   (sections: Curve[], [closed: Boolean = false]) → Brep[]
+
+mesh
+  Make a mesh from vertices and the vertex indices of each face, three or four per face.
+  mesh(rec(3m, 2m).corners, [[0, 1, 2, 3]])
+  (vertices: Point[], faces: Number[][]) → Mesh
+
+mesh_grid
+  Make a mesh of quads from rows of points.
+  grid(5, 8, (r, c) -> point(c, r, sin(c))) ⏎   |> mesh_grid()
+  (rows: Point[][]) → Mesh
+  (rows: Tree) → Mesh
+
+mesh_hull
+  Wrap points in the smallest convex mesh.
+  mesh_hull([origin, point(3, 0), point(0, 3), point(1, 1, 2)])
+  (points: Point[]) → Mesh
 
 noise
   Smooth random waves from -1 to 1, about one unit wide. Divide the point by a size for wider ones.
@@ -583,6 +666,11 @@ polyline
   polyline([origin, point(3m, 0), point(3m, 2m)])
   (points: Point[], [closed: Boolean = false]) → Curve
 
+raycast
+  The points where a ray meets a mesh, nearest first. A surface it starts on does not count.
+  icosphere(2) ⏎   |> raycast(point(-5, 0), :X)
+  (mesh: Mesh, origin: Point, direction: Vector) → Point[]
+
 rebuild
   Draw a curve again as a smooth one with this many control points.
   rec(4m, 3m) ⏎   |> rebuild(12)
@@ -593,6 +681,11 @@ rec
   rec(3m, 2m)
   (width, height) → Rectangle
   (corner: Plane, width, height) → Rectangle
+
+relax_mesh
+  Hang a mesh from anchor points, or inflate it with an upward load. Edges pull like springs, and the load acts per area.
+  mesh_grid(grid(5, 5, (r, c) -> point(c, r))) ⏎   |> relax_mesh([origin, point(4, 0), point(4, 4), point(0, 4)], vector(0, 0, -0.1))
+  (mesh: Mesh, anchors: Point[], load: Vector, [stiffness = 1]) → Mesh
 
 reverse_curve
   Turn a curve around, so it starts where it ended.
@@ -616,9 +709,15 @@ ruled
   (a: Curve, b: Curve) → Surface
 
 section
-  The curves where a plane cuts a shape.
+  The curves where a plane cuts a shape. ⏎ Cut a mesh with a plane. Returns the curves of the cut.
   section(sphere(2m), world_xy)
   (brep: Brep, plane: Plane) → Curve[]
+  (mesh: Mesh, plane: Plane) → Curve[]
+
+set_vertex
+  Move one vertex of a mesh, counted from zero.
+  mesh_grid(grid(3, 3, (r, c) -> point(c, r))) ⏎   |> set_vertex(4, point(1, 1, 1))
+  (mesh: Mesh, index, point: Point) → Mesh
 
 simplify_curve
   Leave out the points of a polyline that it does not need to stay within a tolerance. Other curves become such a polyline.
@@ -629,6 +728,11 @@ smooth_curve
   Cut the corners of a polyline again and again, which makes it look smooth.
   rec(3m, 2m) ⏎   |> smooth_curve(3)
   (curve: Curve, [count = 1]) → Curve
+
+smooth_mesh
+  Move each vertex toward the middle of its neighbors. Open borders stay.
+  icosphere(1) ⏎   |> smooth_mesh(3)
+  (mesh: Mesh, [count = 1], [strength = 0.5]) → Mesh
 
 solid_extrude
   Extrude a closed planar curve into a closed solid.
@@ -663,6 +767,11 @@ star
   star(2m, 1m, 5)
   (outer, inner, count) → Curve
   (plane: Plane, outer, inner, count) → Curve
+
+subdivide_mesh
+  Divide each face into quads and round the shape (Catmull-Clark). Open borders become smooth curves.
+  mesh_hull([origin, point(3, 0), point(0, 3), point(1, 1, 2)]) ⏎   |> subdivide_mesh(2)
+  (mesh: Mesh, [count = 1]) → Mesh
 
 subdivide_uv
   Divide an untrimmed surface into rows of panels.
@@ -703,9 +812,10 @@ tangent_at
   (curve: Curve, t) → Vector
 
 thicken
-  Make a surface solid with a thickness on the side its normals point to. A negative distance uses the other side.
+  Make a surface solid with a thickness on the side its normals point to. A negative distance uses the other side. ⏎ Give a mesh a thickness on the side its normals point to, and close it. A negative distance uses the other side.
   thicken(extrude(line(origin, point(3m, 0)), :Z * 2m), 20cm)
   (surface: Brep, distance) → Brep
+  (mesh: Mesh, distance) → Mesh
 
 to_brep
   Turn a surface, box, sphere, cylinder or mesh into a Brep.
@@ -728,6 +838,12 @@ torus
   torus(3m, 50cm)
   (radius, tube_radius) → Brep
   (base: Plane, radius, tube_radius) → Brep
+
+triangulate
+  Divide the quads of a mesh into triangles, or fill closed planar outlines. An outline inside another is a hole.
+  triangulate([circle(3), circle(1)])
+  (outlines: Curve[]) → Mesh
+  (mesh: Mesh) → Mesh
 
 trim
   Keep the part of a curve between two positions from 0 to 1, as in point_at.
@@ -759,3 +875,9 @@ vector
   (x, y, [z = 0]) → Vector
   (point: Point) → Vector
   (from: Point, to: Point) → Vector
+
+weld
+  Merge mesh vertices within a tolerance, and drop faces and vertices this leaves without use.
+  [mesh_hull([origin, :X, :Y, :Z]), mesh_hull([origin, :X, :Y, -:Z])] ⏎   |> join_mesh() ⏎   |> weld()
+  (mesh: Mesh) → Mesh
+  (mesh: Mesh, tolerance) → Mesh

@@ -18,10 +18,10 @@ function Assert-FaceFailure([string]$source, [string]$expected) {
     }
     throw "Expected failure for $source"
 }
-Assert-FaceFailure 'explode()' 'explode(brep)'
-Assert-FaceFailure 'explode(5)' 'explode(brep)'
-Assert-FaceFailure 'rec(10, 20).faces' 'geometry for .faces'
-Assert-FaceFailure 'origin.normal' 'surface or single-face Brep'
+Assert-FaceFailure 'explode()' 'explode(brep: Brep)'
+Assert-FaceFailure 'explode(5)' 'explode(brep: Brep)'
+Assert-FaceFailure 'rec(10, 20).faces' 'Expected .faces(brep: Brep)'
+Assert-FaceFailure 'origin.normal' 'Expected .normal(rectangle: Rectangle)'
 Assert-FaceFailure 'normal_at(origin, 0.5, 0.5)' 'surface: Surface'
 $empty = [Slg.Script]::Compile('tree([[], []]) |> explode()').Run($null, $library)
 if ($empty.Branches.Count -ne 2 -or $empty.Branches['0'].Length -or $empty.Branches['1'].Length) {

@@ -12,7 +12,6 @@ namespace Slg;
 internal sealed class GeometrySolveCache
 {
     private const int MaxPlaneBoundsPerObject = 4;
-    private const int MaxCachedArrayLength = 65_536;
 
     [ThreadStatic] private static GeometrySolveCache? current;
     internal static GeometrySolveCache? Current => current;
@@ -65,9 +64,6 @@ internal sealed class GeometrySolveCache
         public bool? IsSolid;
         public BoundingBox? WorldBounds;
         public List<(PlaneKey Key, BoundingBox Box)>? PlaneBounds;
-        public object[]? Vertices;
-        public object[]? VertexNormals;
-        public object[]? FaceNormals;
     }
 
     private readonly struct PlaneKey : IEquatable<PlaneKey>
@@ -111,9 +107,6 @@ internal sealed class GeometrySolveCache
         p.XAxis.X == 1 && p.XAxis.Y == 0 && p.XAxis.Z == 0 &&
         p.YAxis.X == 0 && p.YAxis.Y == 1 && p.YAxis.Z == 0 &&
         p.ZAxis.X == 0 && p.ZAxis.Y == 0 && p.ZAxis.Z == 1;
-
-    private static object[] CloneArray(object[] source) =>
-        source.Length == 0 ? Array.Empty<object>() : (object[])source.Clone();
 
     internal static double Area<T>(T geometry, Func<T, double> compute) where T : GeometryBase
     {
@@ -243,45 +236,5 @@ internal sealed class GeometrySolveCache
             if (list.Count < MaxPlaneBoundsPerObject) list.Add((key, box));
         }
         return box;
-    }
-
-    internal static object[] Vertices<T>(T geometry, Func<T, object[]> compute) where T : GeometryBase
-    {
-        if (current is not { disposed: false } cache) return compute(geometry);
-        var entry = cache.Entries.GetOrCreateValue(geometry);
-        if (entry.Vertices is { } cached)
-        {
-            cache.Hits++;
-            return CloneArray(cached);
-        }
-        cache.Misses++;
-        var computed = compute(geometry);
-        if (computed.Length <= MaxCachedArrayLength)
-        {
-            entry.Vertices = computed;
-            return CloneArray(computed);
-        }
-        return computed;
-    }
-
-    internal static object[] MeshNormals(Mesh mesh, bool faces, Func<Mesh, bool, object[]> compute)
-    {
-        if (current is not { disposed: false } cache) return compute(mesh, faces);
-        var entry = cache.Entries.GetOrCreateValue(mesh);
-        var cached = faces ? entry.FaceNormals : entry.VertexNormals;
-        if (cached != null)
-        {
-            cache.Hits++;
-            return CloneArray(cached);
-        }
-        cache.Misses++;
-        var computed = compute(mesh, faces);
-        if (computed.Length <= MaxCachedArrayLength)
-        {
-            if (faces) entry.FaceNormals = computed;
-            else entry.VertexNormals = computed;
-            return CloneArray(computed);
-        }
-        return computed;
     }
 }
