@@ -122,7 +122,7 @@ section(sphere(2), plane(origin, [:X, :Y, :Z]))
 => native: Curve
 
 section(sphere(2), 1)
-=> error: Expected section(geometry: Brep, plane: Plane)
+=> error: Expected section(brep: Brep, plane: Plane)
 
 contours(sphere(2), 0.5)
 => native: Curve

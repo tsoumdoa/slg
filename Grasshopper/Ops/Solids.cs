@@ -36,7 +36,7 @@ internal static class SolidKit
         new("cap", "Close the planar openings of a surface or Brep, which makes it a solid.", "cap(extrude(circle(2m), :Z * 1m))",
             (Body surface, Units units, double? tolerance = null) => { double within = Tolerance(tolerance, units); return Capped(surface.Brep, within); })
             { NeedsRhino = true },
-        new("thicken", "Give a surface a thickness, which makes it a solid. A negative distance goes to the other side.",
+        new("thicken", "Make a surface solid with a thickness on the side its normals point to. A negative distance uses the other side.",
             "thicken(extrude(line(origin, point(3m, 0)), :Z * 2m), 20cm)", Thicken) { NeedsRhino = true },
         new("fillet_edges", "Round all sharp edges of a solid.", "fillet_edges(box(4m, 2m, 3m), 20cm)", FilletEdges) { NeedsRhino = true },
 
@@ -48,61 +48,61 @@ internal static class SolidKit
             "split_brep(box(4m, 2m, 3m), plane(point(1m, 0), :X))",
             (Body brep, Plane cutter, Units units) => { using var cut = Across(brep, cutter); return Split(brep, cut, units.Tolerance); },
             (Body brep, Body cutter, Units units) => Split(brep, cutter.Brep, units.Tolerance)) { NeedsRhino = true },
-        new("section", "The curves where a plane cuts a surface or solid.", "section(sphere(2m), world_xy)", Section) { NeedsRhino = true },
-        new("contours", "Cut with parallel planes. They lie at whole multiples of the spacing from the world origin, along z unless a direction is given.",
+        new("section", "The curves where a plane cuts a shape.", "section(sphere(2m), world_xy)", Section) { NeedsRhino = true },
+        new("contours", "The curves where parallel planes cut a shape. They lie at whole multiples of the spacing from the world origin, upward or along a direction.",
             "contours(sphere(2m), 50cm)", Contours) { NeedsRhino = true },
 
-        new("explode", "Split a Brep into its faces, keeping their trims. A box becomes six rectangles that face outward.",
+        new("explode", "Split a shape into its faces. Brep faces keep their trims, and a box becomes six rectangles that face outward.",
             "explode(solid_extrude(rec(4m, 3m), :Z * 2m))", Faces, SolidMath.Faces) { NeedsRhino = true },
-        new("contains", "Whether a closed solid contains a point. Its surface counts as inside.", "contains(box(4m, 2m, 3m), point(1m, 1m, 1m))",
+        new("contains", "Whether a closed shape contains a point. Points on its surface count.", "contains(box(4m, 2m, 3m), point(1m, 1m, 1m))",
             (Box solid, Point3d point, Units units) => SolidMath.Contains(solid, point, units.Tolerance),
             (Sphere solid, Point3d point, Units units) => SolidMath.Contains(solid, point, units.Tolerance),
             (Cylinder solid, Point3d point, Units units) => SolidMath.Contains(solid, point, units.Tolerance),
             (Body solid, Point3d point, Units units) => Contains(solid, point, units.Tolerance))
             { Shows = ["(solid: Brep, point: Point) → Boolean"] },
-        new("closest_point", "The nearest point on the surface of a solid, surface or Brep.", "closest_point(sphere(2m), point(3m, 0))",
-            (Box geometry, Point3d point) => SolidMath.Closest(geometry, point),
-            (Sphere geometry, Point3d point) => SolidMath.Closest(geometry, point),
-            (Cylinder geometry, Point3d point) => SolidMath.Closest(geometry, point),
-            (Body geometry, Point3d point) => Closest(geometry, point)) { Shows = ["(geometry: Brep, point: Point) → Point"] },
-        new("distance", "The shortest distance from a point to the surface of a solid, surface or Brep.", "distance(point(3m, 4m), sphere(2m))",
-            (Point3d point, Box geometry) => point.DistanceTo(SolidMath.Closest(geometry, point)),
-            (Point3d point, Sphere geometry) => Math.Abs(point.DistanceTo(geometry.Center) - geometry.Radius),
-            (Point3d point, Cylinder geometry) => point.DistanceTo(SolidMath.Closest(geometry, point)),
-            (Point3d point, Body geometry) => point.DistanceTo(Closest(geometry, point)))
-            { Shows = ["(point: Point, geometry: Brep) → Number"] },
+        new("closest_point", "The nearest point on the surface of a shape.", "closest_point(sphere(2m), point(3m, 0))",
+            (Box box, Point3d point) => SolidMath.Closest(box, point),
+            (Sphere sphere, Point3d point) => SolidMath.Closest(sphere, point),
+            (Cylinder cylinder, Point3d point) => SolidMath.Closest(cylinder, point),
+            (Body brep, Point3d point) => Closest(brep, point)) { Shows = ["(brep: Brep, point: Point) → Point"] },
+        new("distance", "The distance from a point to the surface of a shape.", "distance(point(3m, 4m), sphere(2m))",
+            (Point3d point, Box box) => point.DistanceTo(SolidMath.Closest(box, point)),
+            (Point3d point, Sphere sphere) => Math.Abs(point.DistanceTo(sphere.Center) - sphere.Radius),
+            (Point3d point, Cylinder cylinder) => point.DistanceTo(SolidMath.Closest(cylinder, point)),
+            (Point3d point, Body brep) => point.DistanceTo(Closest(brep, point)))
+            { Shows = ["(point: Point, brep: Brep) → Number"] },
 
         new("to_mesh", "Turn a solid or surface into a mesh. size is the longest edge. Boxes, spheres and cylinders become closed meshes of quads.",
             "to_mesh(sphere(2m), 50cm)",
-            (Box geometry, double? size = null) => SolidMesh.Box(geometry, Size(size)),
-            (Sphere geometry, double? size = null) => SolidMesh.Sphere(geometry, Size(size)),
-            (Cylinder geometry, double? size = null) => SolidMesh.Cylinder(geometry, Size(size)),
-            (Body geometry, double? size = null) => Mesh(geometry, Size(size))) { Shows = ["(geometry: Brep, [size]) → Mesh"] },
+            (Box box, double? size = null) => SolidMesh.Box(box, Size(size)),
+            (Sphere sphere, double? size = null) => SolidMesh.Sphere(sphere, Size(size)),
+            (Cylinder cylinder, double? size = null) => SolidMesh.Cylinder(cylinder, Size(size)),
+            (Body brep, double? size = null) => Mesh(brep, Size(size))) { Shows = ["(brep: Brep, [size]) → Mesh"] },
         new("to_brep", "Turn a surface, box, sphere, cylinder or mesh into a Brep.", "to_brep(box(4m, 2m, 3m))",
-            (Body geometry) => geometry.Brep.DuplicateBrep(),
+            (Body brep) => brep.Brep.DuplicateBrep(),
             (Mesh mesh) => Valid(Brep.CreateFromMesh(mesh, true), "This mesh could not be turned into a Brep.")) { NeedsRhino = true },
         new("to_curve", "Turn a line, circle, arc, ellipse or rectangle into a curve.", "to_curve(rec(3m, 2m))",
-            (PolyPath geometry) => geometry,
-            (Profile geometry) => geometry.Curve.DuplicateCurve()),
+            (PolyPath curve) => curve,
+            (Profile curve) => curve.Curve.DuplicateCurve()),
 
         new(".plane", "The plane that a shape stands on. A sphere has one through its center.", "box(4m, 2m, 3m).plane",
             (Box box) => box.Plane, (Sphere sphere) => sphere.EquatorialPlane, (Cylinder cylinder) => cylinder.BasePlane),
-        new(".center", "The middle of a shape. For a Brep it is the center of its volume, or of its area when it is open.", "box(4m, 2m, 3m).center",
+        new(".center", "The middle of a shape, by volume for a closed Brep and by area for an open one.", "box(4m, 2m, 3m).center",
             (Box box) => SolidMath.At(box, box.X.Mid, box.Y.Mid, box.Z.Mid), (Sphere sphere) => sphere.Center,
             (Cylinder cylinder) => SolidMath.Center(cylinder), (Body brep) => Center(brep)),
         new(".area", "The area of the whole surface.", "box(4m, 2m, 3m).area",
             (Box box) => box.Area, (Sphere sphere) => 4 * Math.PI * sphere.Radius * sphere.Radius,
             (Cylinder cylinder) => 2 * Math.PI * cylinder.Radius * (cylinder.Radius + SolidMath.Finite(cylinder).TotalHeight),
             (Body brep) => GeometrySolveCache.Area(brep.Brep, Area)),
-        new(".volume", "The volume of a closed solid.", "box(4m, 2m, 3m).volume",
+        new(".volume", "The volume that a closed shape encloses.", "box(4m, 2m, 3m).volume",
             (Box box) => box.Volume, (Sphere sphere) => 4 * Math.PI / 3 * sphere.Radius * sphere.Radius * sphere.Radius,
             (Cylinder cylinder) => Math.PI * cylinder.Radius * cylinder.Radius * SolidMath.Finite(cylinder).TotalHeight,
             (Body brep) => GeometrySolveCache.Volume(brep.Solid, Volume)),
-        new(".solid", "Whether a Brep is closed.", "solid_extrude(rec(4m, 3m), :Z * 2m).solid",
+        new(".solid", "Whether a shape is closed.", "solid_extrude(rec(4m, 3m), :Z * 2m).solid",
             (Body brep) => GeometrySolveCache.IsSolid(brep.Brep, static b => b.IsSolid)) { NeedsRhino = true },
-        new(".faces", "The faces of a Brep with their trims, or six rectangles for a box.", "solid_extrude(rec(4m, 3m), :Z * 2m).faces",
+        new(".faces", "The faces of a Brep with their trims, or six rectangles for a box. A mesh gives the vertex indices of each face.", "solid_extrude(rec(4m, 3m), :Z * 2m).faces",
             Faces, SolidMath.Faces) { NeedsRhino = true },
-        new(".edges", "The edges of a Brep as curves, or twelve lines for a box.", "solid_extrude(rec(4m, 3m), :Z * 2m).edges",
+        new(".edges", "The edges of a shape. Each is listed once.", "solid_extrude(rec(4m, 3m), :Z * 2m).edges",
             (Body brep) => Each(brep.Brep.Edges.Count, i => brep.Brep.Edges[i].DuplicateCurve(), "An edge could not be copied."),
             (Box box) => SolidMath.Edges(box)) { NeedsRhino = true },
         new(".vertices", "The points where edges meet.", "solid_extrude(rec(4m, 3m), :Z * 2m).vertices",
@@ -267,9 +267,9 @@ internal static class SolidKit
         return pieces is { Length: > 0 } ? Valid(pieces, "The Brep could not be split.") : [brep.Brep.DuplicateBrep()];
     }
 
-    private static Curve[] Section(Body geometry, Plane plane, Units units)
+    private static Curve[] Section(Body brep, Plane plane, Units units)
     {
-        if (!Intersection.BrepPlane(geometry.Brep, plane, units.Tolerance, out var curves, out _))
+        if (!Intersection.BrepPlane(brep.Brep, plane, units.Tolerance, out var curves, out _))
             throw new ArgumentException("The section failed. Move the plane a little.");
         if (curves is not { Length: > 1 }) return curves ?? [];
         var joined = Curve.JoinCurves(curves, units.Tolerance);
@@ -277,19 +277,19 @@ internal static class SolidKit
         return Valid(joined, "The section curves could not be joined.");
     }
 
-    private static Curve[] Contours(Body geometry, double spacing, Vector3d? direction = null)
+    private static Curve[] Contours(Body brep, double spacing, Vector3d? direction = null)
     {
         Positive(spacing, "spacing");
         var normal = direction is not { } given ? Vector3d.ZAxis
             : given.IsZero ? throw new ArgumentException("direction must not be zero.") : VectorMath.Unit(given);
-        var brep = geometry.Brep;
-        var extent = brep.GetBoundingBox(VectorMath.Frame(Point3d.Origin, normal));
+        var extent = brep.Brep.GetBoundingBox(VectorMath.Frame(Point3d.Origin, normal));
         if (!extent.IsValid) throw new ArgumentException("This shape has no size.");
         double first = Math.Ceiling(extent.Min.Z / spacing - 1e-9), last = Math.Floor(extent.Max.Z / spacing + 1e-9);
         if (last < first) return [];
-        if (last - first >= MaximumLevels) throw new ArgumentException($"spacing is too small. It gives more than {MaximumLevels} levels.");
+        if (last - first >= MaximumLevels)
+            throw new ArgumentException($"spacing would give {last - first + 1:0} contours. Up to {MaximumLevels} are possible.");
         // End between two levels, so rounding cannot drop the last one.
-        var curves = Brep.CreateContourCurves(brep, Point3d.Origin + normal * (first * spacing),
+        var curves = Brep.CreateContourCurves(brep.Brep, Point3d.Origin + normal * (first * spacing),
             Point3d.Origin + normal * ((last + 0.25) * spacing), spacing);
         return curves is { Length: > 0 } ? Valid(curves, "The contours failed.") : [];
     }

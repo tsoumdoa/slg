@@ -61,7 +61,7 @@ types
   (cylinder: Cylinder) → Vector
 
 .center
-  The middle of a shape. For a Brep it is the center of its volume, or of its area when it is open.
+  The middle of a shape, by volume for a closed Brep and by area for an open one.
   box(4m, 2m, 3m).center
   (box: Box) → Point
   (sphere: Sphere) → Point
@@ -85,13 +85,13 @@ types
   (cylinder: Cylinder) → Number
 
 .edges
-  The edges of a Brep as curves, or twelve lines for a box.
+  The edges of a shape. Each is listed once.
   solid_extrude(rec(4m, 3m), :Z * 2m).edges
   (brep: Brep) → Curve[]
   (box: Box) → Line[]
 
 .faces
-  The faces of a Brep with their trims, or six rectangles for a box.
+  The faces of a Brep with their trims, or six rectangles for a box. A mesh gives the vertex indices of each face.
   solid_extrude(rec(4m, 3m), :Z * 2m).faces
   (brep: Brep) → Brep[]
   (box: Box) → Rectangle[]
@@ -121,7 +121,7 @@ types
   (cylinder: Cylinder) → Number
 
 .solid
-  Whether a Brep is closed.
+  Whether a shape is closed.
   solid_extrude(rec(4m, 3m), :Z * 2m).solid
   (brep: Brep) → Boolean
 
@@ -132,7 +132,7 @@ types
   (box: Box) → Point[]
 
 .volume
-  The volume of a closed solid.
+  The volume that a closed shape encloses.
   box(4m, 2m, 3m).volume
   (box: Box) → Number
   (sphere: Sphere) → Number
@@ -191,9 +191,9 @@ cap
   (surface: Brep, [tolerance]) → Brep
 
 closest_point
-  The nearest point on the surface of a solid, surface or Brep.
+  The nearest point on the surface of a shape.
   closest_point(sphere(2m), point(3m, 0))
-  (geometry: Brep, point: Point) → Point
+  (brep: Brep, point: Point) → Point
 
 cone
   Draw a closed cone that stands on a point or plane.
@@ -202,14 +202,14 @@ cone
   (base: Plane, radius, height) → Brep
 
 contains
-  Whether a closed solid contains a point. Its surface counts as inside.
+  Whether a closed shape contains a point. Points on its surface count.
   contains(box(4m, 2m, 3m), point(1m, 1m, 1m))
   (solid: Brep, point: Point) → Boolean
 
 contours
-  Cut with parallel planes. They lie at whole multiples of the spacing from the world origin, along z unless a direction is given.
+  The curves where parallel planes cut a shape. They lie at whole multiples of the spacing from the world origin, upward or along a direction.
   contours(sphere(2m), 50cm)
-  (geometry: Brep, spacing, [direction: Vector]) → Curve[]
+  (brep: Brep, spacing, [direction: Vector]) → Curve[]
 
 cylinder
   Draw a cylinder that stands on a point, plane or circle.
@@ -224,9 +224,9 @@ difference
   (a: Brep, b: Brep, [tolerance]) → Brep[]
 
 distance
-  The shortest distance from a point to the surface of a solid, surface or Brep.
+  The distance from a point to the surface of a shape.
   distance(point(3m, 4m), sphere(2m))
-  (point: Point, geometry: Brep) → Number
+  (point: Point, brep: Brep) → Number
 
 divide_surface
   Rows of points on a surface, with one more in each direction than the count. Trims are ignored.
@@ -234,7 +234,7 @@ divide_surface
   (surface: Surface, u_count, v_count) → Point[][]
 
 explode
-  Split a Brep into its faces, keeping their trims. A box becomes six rectangles that face outward.
+  Split a shape into its faces. Brep faces keep their trims, and a box becomes six rectangles that face outward.
   explode(solid_extrude(rec(4m, 3m), :Z * 2m))
   (brep: Brep) → Brep[]
   (box: Box) → Rectangle[]
@@ -309,9 +309,9 @@ ruled
   (a: Curve, b: Curve) → Surface
 
 section
-  The curves where a plane cuts a surface or solid.
+  The curves where a plane cuts a shape.
   section(sphere(2m), world_xy)
-  (geometry: Brep, plane: Plane) → Curve[]
+  (brep: Brep, plane: Plane) → Curve[]
 
 solid_extrude
   Extrude a closed planar curve into a closed solid.
@@ -364,25 +364,25 @@ sweep
   (rail_a: Curve, rail_b: Curve, sections: Curve[], [tolerance]) → Brep[]
 
 thicken
-  Give a surface a thickness, which makes it a solid. A negative distance goes to the other side.
+  Make a surface solid with a thickness on the side its normals point to. A negative distance uses the other side.
   thicken(extrude(line(origin, point(3m, 0)), :Z * 2m), 20cm)
   (surface: Brep, distance) → Brep
 
 to_brep
   Turn a surface, box, sphere, cylinder or mesh into a Brep.
   to_brep(box(4m, 2m, 3m))
-  (geometry: Brep) → Brep
+  (brep: Brep) → Brep
   (mesh: Mesh) → Brep
 
 to_curve
   Turn a line, circle, arc, ellipse or rectangle into a curve.
   to_curve(rec(3m, 2m))
-  (geometry: Curve) → Curve
+  (curve: Curve) → Curve
 
 to_mesh
   Turn a solid or surface into a mesh. size is the longest edge. Boxes, spheres and cylinders become closed meshes of quads.
   to_mesh(sphere(2m), 50cm)
-  (geometry: Brep, [size]) → Mesh
+  (brep: Brep, [size]) → Mesh
 
 torus
   Draw a ring. radius reaches the middle of its tube.
