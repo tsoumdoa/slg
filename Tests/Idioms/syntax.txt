@@ -116,6 +116,9 @@ if(1 > 0) then "yes" else "no"
 if (1 + 1) * 2 > 3 and 2 > 1 then "yes" else "no"
 => "yes"
 
+if not if(1 > 0, 3, 4) == 3 then "yes" else "no"
+=> "no"
+
 ## then and else stay ordinary names everywhere else.
 then = 1
 then + 1
@@ -294,7 +297,15 @@ endless = n -> endless(n + 1)
 endless(0)
 => error: A function that calls itself needs a condition that ends it.
 
-## A built-in function keeps its meaning inside a function of the same name.
+## A function can have the name of a built-in one. Where calling itself would never end, the name means that one.
+split = n -> if n < 2 then [n] else [..split(n - 1), n]
+split(3)
+=> [1, 2, 3]
+
+branch = n -> range(n) |> map(i -> branch(i))
+branch(3)
+=> [[], [[]], [[], [[]]]]
+
 abs = n -> abs(n) + 1
 abs(-3)
 => 4

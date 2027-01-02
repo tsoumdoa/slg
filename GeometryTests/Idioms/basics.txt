@@ -24,6 +24,6 @@ polygon(1, 2)
 polygon(2, 6) |> move(:Z, 3)
 => native: Curve
 
-## The corners of a polyline count toward the evaluation budget
-map(range(30), i -> polygon(1, 100000))
-=> error: expansion budget
+## The corners of a polyline count as items
+map(range(30), i -> polygon(1, 1000000))
+=> error: more than 20 million list items

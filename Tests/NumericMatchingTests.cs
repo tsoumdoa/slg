@@ -263,7 +263,7 @@ public class NumericMatchingTests
         rem = 0;
         var budgetErr = Assert.Throws<LimitException>(() =>
             NumericMatching.TryLift(globals, div, [new object[] { 1d }, 0d], ref rem, out _));
-        Assert.Contains("Evaluation budget exceeded", budgetErr.Message);
+        Assert.Contains("more than 100 million steps", budgetErr.Message);
 
         // Wrong arity, null operators, or non-builtin returns false so caller falls back to Shapes.Lift.
         rem = 10;
@@ -305,7 +305,7 @@ public class NumericMatchingTests
             ExpansionBudget.Reserve(ExpansionBudget.Limit - 2);
             var ex = Assert.Throws<LimitException>(() =>
                 NumericMatching.TryLift(globals, add, [new object[] { 1d, 2d, 3d }, 1d], ref rem, out _));
-            Assert.Contains("Collection expansion budget exceeded", ex.Message);
+            Assert.Contains("more than 20 million list items", ex.Message);
         }
     }
 

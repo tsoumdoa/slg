@@ -114,7 +114,7 @@ public sealed partial class Script
             {
                 // A direct pipe receiver such as plane |> out(frame) still
                 // denotes the input even after lowering the output binding.
-                Visit(let.Value, let.Recursive && !known.Contains(let.Id) ? scope.Add(let.Id) : scope, data: let.Id.StartsWith('$'));
+                Visit(let.Value, let.Recursive ? scope.Add(let.Id) : scope, data: let.Id.StartsWith('$'));
                 if (seen.TryGetValue(let.Id, out var reference) && reference.Order >= start)
                     throw new FormatException($"{reference.Site.Location}: '{let.Id}' is used before its binding. Move the binding above this expression.");
                 scope = scope.Add(let.Id, let.Value);
@@ -278,9 +278,6 @@ internal sealed partial class Runtime : IDisposable
     private Dictionary<string, object>? dynamicOperators;
     private Dictionary<string, object>? instanceGlobals;
     private Dictionary<string, object>? extensions;
-    private DataOps.Instance? sequences;
-    private int deferredSequenceCost;
-    private int SequenceRemaining => sequences != null ? sequences.Remaining : DataOps.Instance.Limit - deferredSequenceCost;
     private SolveCache? cache;
     private readonly CachePlan? plan;
     internal CachePlan Plan => plan!;
@@ -313,7 +310,7 @@ internal sealed partial class Runtime : IDisposable
     private readonly double meter;
     private int depth;
     private int maxDepth;
-    // Interpreting this much takes a few seconds. The host can stop an evaluation earlier.
+    // Interpreting this many steps takes a few seconds. The host can stop an evaluation earlier.
     internal const int Limit = 100_000_000;
     private int remaining = Limit;
     // Work of compiled callbacks that the count above leaves out.
@@ -576,12 +573,7 @@ internal sealed partial class Runtime : IDisposable
         {
             if (extensions != null) return extensions;
             extensions = new(50, StringComparer.Ordinal);
-            sequences = DataOps.Register(extensions, Invoke);
-            if (deferredSequenceCost > 0)
-            {
-                sequences.Charge(deferredSequenceCost);
-                deferredSequenceCost = 0;
-            }
+            DataOps.Register(extensions, Invoke);
             ParentMatching.Register(extensions, Invoke);
             TreeAccess.Register(extensions, Invoke);
             return extensions;
@@ -868,6 +860,7 @@ internal sealed partial class Runtime : IDisposable
                 if (SlgTypes.Score(actual, expected0) < 0)
                     throw new InvalidOperationException($"Parameter '{lambda.Parameters[0]}' expects {expected0}, received {actual}.");
             }
+            long before = ExpansionBudget.Remaining;
             var inner = env.SetItem(lambda.Parameters[0], arg);
             for (int i = 1; i < paramCount; i++)
             {
@@ -880,7 +873,19 @@ internal sealed partial class Runtime : IDisposable
                 }
                 inner = inner.SetItem(lambda.Parameters[i], value);
             }
-            return runtime.Eval(lambda.Body, inner, localBlock: true);
+            return Keep(runtime.Eval(lambda.Body, inner, localBlock: true), before);
+        }
+
+        // A number or a point holds none of the lists that were made on the way to it. They count as work instead.
+        private object Keep(object result, long before)
+        {
+            long made = before - ExpansionBudget.Remaining;
+            if (made > 0 && result is (ValueType or string))
+            {
+                ExpansionBudget.Release(before);
+                runtime.ChargeTicks((int)made);
+            }
+            return result;
         }
 
         internal object Call(object[] args) =>
@@ -895,6 +900,7 @@ internal sealed partial class Runtime : IDisposable
                 if (lambda.Defaults.LastOrDefault() == null) Arity("Function", args, lambda.Parameters.Length);
                 throw new InvalidOperationException($"Function expects {lambda.Signature}, received {args.Length} arguments.");
             }
+            long before = ExpansionBudget.Remaining;
             var inner = env;
             for (int i = 0; i < lambda.Parameters.Length; i++)
             {
@@ -907,7 +913,7 @@ internal sealed partial class Runtime : IDisposable
                 }
                 inner = inner.SetItem(lambda.Parameters[i], value);
             }
-            return runtime.Eval(lambda.Body, inner, localBlock: true);
+            return Keep(runtime.Eval(lambda.Body, inner, localBlock: true), before);
         }
     }
 
@@ -968,7 +974,7 @@ internal sealed partial class Runtime : IDisposable
 
     private void Pause()
     {
-        if (remaining < 0) throw new LimitException("Evaluation budget exceeded.");
+        if (remaining < 0) throw LimitException.TooLong();
         Poll();
         pollAt = Math.Max(0, remaining - TicksBetweenPolls);
     }
@@ -995,7 +1001,7 @@ internal sealed partial class Runtime : IDisposable
     private void ChargeTicks(int count)
     {
         remaining -= count;
-        if (remaining < 0) throw new LimitException("Evaluation budget exceeded.");
+        if (remaining < 0) throw LimitException.TooLong();
     }
 
     private static bool Boolean(object value, string op) => value is bool flag ? flag :
@@ -1003,8 +1009,7 @@ internal sealed partial class Runtime : IDisposable
 
     internal Scope Bind(Let binding, Scope env, bool program)
     {
-        // An outer value or a built-in function of the same name keeps its meaning inside the function.
-        if (binding.Recursive && !env.ContainsKey(binding.Id) && !TryGlobal(binding.Id, out _))
+        if (binding.Recursive)
         {
             var self = env.SetItem(binding.Id, CacheValues.Absent);
             self.Complete(binding.Id, Eval(binding.Value, self));
@@ -1053,19 +1058,12 @@ internal sealed partial class Runtime : IDisposable
             if (!sameInputs) site.Probes++;
         }
         if (cache!.TryGet(slot.Index, slot.Dependencies, env, this,
-            sameInputs ? site!.LastValue : null, out var cached, out int tickCost, out long expansionCost, out int depthCost, out int sequenceCost))
+            sameInputs ? site!.LastValue : null, out var cached, out int tickCost, out long expansionCost, out int depthCost))
         {
             if (depth + depthCost > MaxDepth)
                 throw TooDeep();
             maxDepth = Math.Max(maxDepth, depth + depthCost);
             ChargeTicks(tickCost);
-            if (sequenceCost > 0)
-            {
-                if (sequences != null) sequences.Charge(sequenceCost);
-                else if (sequenceCost > DataOps.Instance.Limit - deferredSequenceCost)
-                    throw new LimitException("Sequence budget exceeded.");
-                else deferredSequenceCost += sequenceCost;
-            }
             if (expansionCost > 0) ExpansionBudget.Reserve(expansionCost);
             if (site != null) site.LastValue = cached;
             return cached;
@@ -1077,13 +1075,12 @@ internal sealed partial class Runtime : IDisposable
         int beforeTicks = remaining;
         long beforeSteps = compiledSteps;
         long beforeExpansion = ExpansionBudget.Remaining;
-        int beforeSequence = SequenceRemaining;
         try
         {
             var result = Eval(expr, env, localBlock);
             int usedDepth = Math.Max(0, maxDepth - depth);
             int usedTicks = Math.Max(1, beforeTicks - remaining);
-            cache.Store(slot.Index, slot.Dependencies, env, this, result, localBlock, usedTicks, (compiledSteps - beforeSteps) / StepsPerTick, usedDepth, beforeExpansion - ExpansionBudget.Remaining, beforeSequence - SequenceRemaining);
+            cache.Store(slot.Index, slot.Dependencies, env, this, result, localBlock, usedTicks, (compiledSteps - beforeSteps) / StepsPerTick, usedDepth, beforeExpansion - ExpansionBudget.Remaining);
             if (site != null) site.LastValue = result;
             return result;
         }

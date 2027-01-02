@@ -73,11 +73,10 @@ internal static class SpatialKit
         double reach = radius + units.Tolerance;
         var rows = new int[points.Count][];
         long total = 0;
-        const long limit = 2_000_000;
         Work.For(rows.Length, 500, (from, to) =>
         {
             var found = new List<int>();
-            for (int i = from; i < to && Volatile.Read(ref total) <= limit; i++)
+            for (int i = from; i < to && Volatile.Read(ref total) <= ExpansionBudget.Limit; i++)
             {
                 found.Clear();
                 points.Within(points.Points[i], reach, found);

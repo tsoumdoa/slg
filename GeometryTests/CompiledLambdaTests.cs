@@ -81,7 +81,7 @@ public class CompiledLambdaTests(ITestOutputHelper log)
                 expected = Run(() => Script.Compile(source).Run(inputs, Interpreted));
                 string actual = Run(() => script.Run(inputs, Compiled));
                 // Compiled code works out once what is the same for every item, so it can stay below a limit.
-                if (expected.Contains("budget exceeded", StringComparison.Ordinal)) continue;
+                if (expected.Contains("This makes more than", StringComparison.Ordinal) || expected.Contains("This takes more than", StringComparison.Ordinal)) continue;
                 Assert.True(expected == actual, $"Seed {seed}, solve {solve}\n{source}\n\nInterpreted: {Short(expected)}\nCompiled:    {Short(actual)}");
             }
             bool used = HasCode(program);

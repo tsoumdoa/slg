@@ -90,7 +90,7 @@ public class DataOpsTests
     [Theory]
     [InlineData("range(1,3,0)")]
     [InlineData("series(0, 1, 1.5)")]
-    [InlineData("range(100001)")]
+    [InlineData("range(1e9)")]
     [InlineData("partition([1, 2], n -> n)")]
     [InlineData("dispatch([1,2],[true,0])")]
     [InlineData("all([false,1])")]

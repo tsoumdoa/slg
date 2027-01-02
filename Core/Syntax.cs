@@ -37,7 +37,7 @@ public sealed record Items(Expr[] Values) : Expr
 }
 public sealed record Let(string Id, Expr Value, Expr Body) : Expr
 {
-    /// <summary>The value is a function that may call itself by this name.</summary>
+    /// <summary>The value is a function that calls itself by this name.</summary>
     internal bool Recursive { get; init; }
 }
 public sealed record Lambda(string[] Parameters, Expr Body) : Expr

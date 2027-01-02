@@ -376,6 +376,6 @@ bounds_all([5])
 interpolate([origin, point(3, 1), point(4, 5)]) |> bounds_all(world_yz).height
 => 4.06366
 
-## The points of every kind of curve count toward the evaluation budget
-map(range(30), i -> helix(1, 1, 4000))
-=> error: expansion budget
+## The points of every kind of curve count as items
+map(range(30), i -> helix(1, 1, 40000))
+=> error: more than 20 million list items

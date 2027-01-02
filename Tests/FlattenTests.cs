@@ -41,12 +41,12 @@ public class FlattenTests
     {
         var library = new Dictionary<string, object>
         {
-            ["reserve"] = (Native)(_ => { ExpansionBudget.Reserve(1_999_997); return 0d; })
+            ["leave"] = (Native)(a => { ExpansionBudget.Reserve(ExpansionBudget.Remaining - (long)(double)a[0]); return 0d; })
         };
         var inputs = new Dictionary<string, object> { ["rows"] = new object[] { 1d, 2d } };
-        var script = Script.Compile("n = reserve(0); flatten([rows, rows])");
+        var script = Script.Compile("n = leave(3); flatten([rows, rows])");
         var budget = Assert.Throws<InvalidOperationException>(() => script.Run(inputs, library));
-        Assert.Contains("Collection expansion budget exceeded", budget.Message);
+        Assert.Contains("more than 20 million list items", budget.Message);
 
         object nested = 1d;
         for (int i = 0; i < 140; i++) nested = new object[] { nested };

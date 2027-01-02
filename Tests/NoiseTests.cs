@@ -157,6 +157,6 @@ public class NoiseTests
     }
 
     [Fact]
-    public void RandomListsRespectTheLimitOfAnEvaluation() => Assert.Contains("budget",
+    public void RandomListsRespectTheLimitOfAnEvaluation() => Assert.Contains("list items",
         Assert.ThrowsAny<Exception>(() => Script.Compile("random(2000000000)").Run()).Message);
 }

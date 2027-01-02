@@ -224,13 +224,12 @@ public class OpMatchingTests
     [Fact]
     public void EveryListCountsTowardTheLimit()
     {
-        // A list of anything is no exception: 25 copies hold 2.5 million items.
-        var copy = Named((object[] items) => items.ToArray());
-        Assert.Equal("[100000]", Show(Run("items = range(100000); map(range(1), i -> len(f(items)))", copy)));
-        Assert.Contains("expansion budget", Assert.Throws<InvalidOperationException>(() =>
-            Run("items = range(100000); map(range(25), i -> len(f(items)))", copy)).Message);
-        // Checking a count before the work does not count it twice: 5 times 300,000 fit.
-        Assert.Equal("99999", Show(Run("items = range(100000); map(range(5), i -> len(window(items, 2))) |> last()")));
+        // A list of anything is no exception: 25 copies hold 25 million items.
+        var copies = Named((object[] items, int count) => Enumerable.Repeat(items, count).ToArray());
+        Assert.Equal("15", Show(Run("items = range(1000000); f(items, 15) |> len()", copies)));
+        Assert.Contains("list items", Assert.Throws<InvalidOperationException>(() => Run("items = range(1000000); f(items, 25)", copies)).Message);
+        // Checking a count before the work does not count it twice: 6 times 3 million fit.
+        Assert.Equal("999999", Show(Run("items = range(1000000); map(range(6), i -> window(items, 2)) |> last() |> len()")));
     }
 
     [Theory]

@@ -354,7 +354,7 @@ public sealed partial class Parser
         return new Call(Located(token, "." + ReadName()), [value]);
     }
 
-    // "if" alone can be the function of if(c, a, b), so "then" has to follow for a condition in parentheses.
+    // if(c, a, b) is a function call. Only after a space can a list in parentheses be a point that is compared.
     private bool IsConditional()
     {
         var next = tokens[index + 1];
@@ -367,7 +367,7 @@ public sealed partial class Parser
             while (closing[i] > 0) i = closing[i];
             list = tokens[i].Text == ",";
         }
-        if (list && tokens[close + 1].Text == "then") return false;
+        if (list && (next.Position == Current.End || tokens[close + 1].Text == "then")) return false;
         for (int i = index + 1; ; i++)
         {
             if (closing[i] > 0)

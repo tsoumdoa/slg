@@ -137,8 +137,8 @@ poisson_disc(rec(1, 1), 2) |> len()
 poisson_disc(circle(5), 0)
 => error: distance must be positive
 
-poisson_disc(rec(1m, 1m), 0.01)
-=> error: budget exceeded
+poisson_disc(rec(1m, 1m), 0.001)
+=> error: more than 20 million list items
 
 ## Hexagons that fit together
 hex_grid(2, 2, 2)

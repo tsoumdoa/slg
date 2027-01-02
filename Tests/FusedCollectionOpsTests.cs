@@ -6,9 +6,9 @@ public class FusedCollectionOpsTests
 {
     private static readonly Dictionary<string, object> TestLibrary = new()
     {
-        ["reserve"] = (Native)(args =>
+        ["leave"] = (Native)(args =>
         {
-            ExpansionBudget.Reserve((long)(double)args[0]);
+            ExpansionBudget.Reserve(ExpansionBudget.Remaining - (long)(double)args[0]);
             return 0d;
         }),
         ["nan"] = (Native)(_ => double.NaN),
@@ -243,11 +243,11 @@ public class FusedCollectionOpsTests
     [InlineData("filter_map([1, 2, 3], n -> true, n -> n)")]
     public void ExpansionBudgetAppliesAndResetsAfterErrors(string expression)
     {
-        var script = Script.Compile("start = reserve(1999998)\n" + expression);
+        var script = Script.Compile("start = leave(2)\n" + expression);
         var error = Assert.Throws<InvalidOperationException>(() => script.Run(null, TestLibrary));
-        Assert.Contains("Collection expansion budget exceeded", error.Message);
+        Assert.Contains("more than 20 million list items", error.Message);
         Assert.Contains("Line 2", error.Message);
-        Assert.Equal(0d, Script.Compile("reserve(2000000)").Run(null, TestLibrary));
+        Assert.Equal(0d, Script.Compile("leave(0)").Run(null, TestLibrary));
     }
 
     [Fact]
@@ -262,15 +262,11 @@ public class FusedCollectionOpsTests
         };
 
         Assert.Throws<InvalidOperationException>(() =>
-            Run("start = reserve(1999999); tabulate(2, touch1)", library: library));
+            Run("start = leave(1); tabulate(2, touch1)", library: library));
         Assert.Equal(0, calls);
 
         Assert.Throws<InvalidOperationException>(() =>
-            Run("start = reserve(1999993); grid(2, 3, touch2)", library: library));
-        Assert.Equal(0, calls);
-
-        Assert.Throws<InvalidOperationException>(() =>
-            Run("grid(1000, 1000, touch2)", library: library));
+            Run("start = leave(7); grid(2, 3, touch2)", library: library));
         Assert.Equal(0, calls);
 
         Assert.Throws<InvalidOperationException>(() =>
@@ -278,50 +274,27 @@ public class FusedCollectionOpsTests
         Assert.Equal(0, calls);
 
         Assert.Throws<InvalidOperationException>(() =>
-            Run("start = reserve(1999999); filter_map([1, 2], pred, touch1)", library: library));
+            Run("start = leave(1); filter_map([1, 2], pred, touch1)", library: library));
         Assert.Equal(0, calls);
 
         // Exact fit for grid(2, 3, ...) requires 2 + 6 = 8 slots.
-        Assert.Equal(2, List("start = reserve(1999992); grid(2, 3, touch2)", library: library).Length);
+        Assert.Equal(2, List("start = leave(8); grid(2, 3, touch2)", library: library).Length);
         Assert.Equal(6, calls);
-    }
-
-    [Fact]
-    public void SequenceBudgetIsSharedAcrossTabulateAndGrid()
-    {
-        // 10 * 100,000 = 1,000,000 succeeds; one more item exceeds the shared sequence budget.
-        var error = Assert.Throws<InvalidOperationException>(() => Run("""
-            a = tabulate(100000, abs)
-            b = tabulate(100000, abs)
-            c = tabulate(100000, abs)
-            d = tabulate(100000, abs)
-            e = tabulate(100000, abs)
-            f = tabulate(100000, abs)
-            g = tabulate(100000, abs)
-            h = tabulate(100000, abs)
-            i = tabulate(100000, abs)
-            j = tabulate(100000, abs)
-            tabulate(1, x -> x)
-            """));
-        Assert.Contains("Sequence budget exceeded", error.Message);
-
-        var gridError = Assert.Throws<InvalidOperationException>(() => Run("grid(1000, 1000, (i, j) -> 0)"));
-        Assert.Contains("Sequence budget exceeded", gridError.Message);
     }
 
     [Fact]
     public void FusedPrimitivesAvoidIntermediateExpansionCharges()
     {
-        // Reserve all but 10 slots out of 2,000,000; 10-item input + reduction succeeds without expanding.
+        // A reduction needs no slots at all.
         var items = Enumerable.Range(1, 10).Select(i => (object)(double)i).ToArray();
         var inputs = new Dictionary<string, object> { ["xs"] = items };
-        Assert.Equal(55d, Run("start = reserve(2000000); sum_by(xs, n -> n)", inputs, TestLibrary));
-        Assert.Equal(1d, Run("start = reserve(2000000); min_by(xs, n -> n)", inputs, TestLibrary));
-        Assert.Equal(10d, Run("start = reserve(2000000); max_by(xs, n -> n)", inputs, TestLibrary));
+        Assert.Equal(55d, Run("start = leave(0); sum_by(xs, n -> n)", inputs, TestLibrary));
+        Assert.Equal(1d, Run("start = leave(0); min_by(xs, n -> n)", inputs, TestLibrary));
+        Assert.Equal(10d, Run("start = leave(0); max_by(xs, n -> n)", inputs, TestLibrary));
         // tabulate(10, ...) needs only 10 slots (vs 20 for range(10) |> map(...))
-        Assert.Equal(10, List("start = reserve(1999990); tabulate(10, i -> i)", inputs, TestLibrary).Length);
+        Assert.Equal(10, List("start = leave(10); tabulate(10, i -> i)", inputs, TestLibrary).Length);
         // filter_map on 10 items needs only 10 slots (vs 10 + 10 for filter |> map)
-        Assert.Equal(10, List("start = reserve(1999990); filter_map(xs, n -> true, n -> n * 2)", inputs, TestLibrary).Length);
+        Assert.Equal(10, List("start = leave(10); filter_map(xs, n -> true, n -> n * 2)", inputs, TestLibrary).Length);
     }
 
     [Theory]
@@ -348,14 +321,14 @@ public class FusedCollectionOpsTests
     [InlineData("sum_by([1, \"a\"], x -> x)", "Expected a number")]
     [InlineData("sum_by([1], x -> [x])", "Expected a number")]
     [InlineData("sum_by([1e308, 1e308], x -> x)", "finite real number")]
-    [InlineData("tabulate(-1, i -> i)", "integer between 0 and 100000")]
-    [InlineData("tabulate(1.5, i -> i)", "integer between 0 and 100000")]
-    [InlineData("tabulate(100001, i -> i)", "integer between 0 and 100000")]
+    [InlineData("tabulate(-1, i -> i)", "count must not be negative")]
+    [InlineData("tabulate(1.5, i -> i)", "count must be a whole number, received 1.5")]
+    [InlineData("tabulate(1e9, i -> i)", "more than 20 million list items")]
     [InlineData("tabulate(\"3\", i -> i)", "Expected a number")]
-    [InlineData("grid(0, -1, (i, j) -> 0)", "integer between 0 and 100000")]
-    [InlineData("grid(-1, 0, (i, j) -> 0)", "integer between 0 and 100000")]
-    [InlineData("grid(2, 1.5, (i, j) -> 0)", "integer between 0 and 100000")]
-    [InlineData("grid(100001, 0, (i, j) -> 0)", "integer between 0 and 100000")]
+    [InlineData("grid(0, -1, (i, j) -> 0)", "columns must not be negative")]
+    [InlineData("grid(-1, 0, (i, j) -> 0)", "rows must not be negative")]
+    [InlineData("grid(2, 1.5, (i, j) -> 0)", "columns must be a whole number")]
+    [InlineData("grid(1e5, 1e5, (i, j) -> 0)", "more than 20 million list items")]
     [InlineData("filter_map([1, 2], x -> x, x -> x)", "boolean predicate")]
     [InlineData("filter_map([1], x -> [true], x -> x)", "boolean predicate")]
     public void InvalidArgumentsReportClearLocatedDiagnostics(string code, string expectedMessage)
@@ -443,7 +416,7 @@ public class FusedCollectionOpsTests
         Assert.Equal(6d, Run("sum_by([3, 1, 2], spy)", library: library));
         Assert.Equal(new object[] { 3d, 1d, 2d }, seen.Select(a => a[0]).ToArray());
 
-        // Repeated runs of a compiled script with changing inputs have isolated sequence budgets and results.
+        // Repeated runs of a compiled script with changing inputs have separate results.
         var script = Script.Compile("out { t: tabulate(n, i -> i * 2), g: grid(n, 2, (i, j) -> i + j) }");
         var r1 = script.RunOutputs(new Dictionary<string, object> { ["n"] = 2d });
         var r2 = script.RunOutputs(new Dictionary<string, object> { ["n"] = 3d });

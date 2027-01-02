@@ -39,7 +39,7 @@ pad_left("7", 3, "ab")
 => error: fill must be a single character.
 
 pad_left("7", 2000000000)
-=> error: budget exceeded
+=> error: more than 20 million list items
 
 [upper("a"), lower("B"), strip("  c \n")]
 => ["A", "b", "c"]
@@ -139,4 +139,4 @@ rewrite("A", [["A", "B"], ["A", "C"]])
 => error: rules has two replacements for "A".
 
 rewrite("A", [["A", "AA"]], 1000)
-=> error: budget exceeded
+=> error: more than 20 million list items
